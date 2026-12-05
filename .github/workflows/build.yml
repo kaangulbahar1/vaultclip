@@ -1,0 +1,85 @@
+name: Build VaultClip (Windows & macOS)
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Build Windows .exe (Installer & Portable)
+        working-directory: app
+        run: npm run dist:win
+
+      - name: Package Browser Extension
+        shell: pwsh
+        run: Compress-Archive -Path extension\* -DestinationPath app\release\VaultClip-Extension.zip -Force
+
+      - name: Upload Windows Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: VaultClip-Windows
+          path: |
+            app/release/*.exe
+            app/release/VaultClip-Extension.zip
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: VaultClip Latest Build
+          prerelease: false
+          files: |
+            app/release/*.exe
+            app/release/VaultClip-Extension.zip
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Build macOS .dmg
+        working-directory: app
+        run: npm run dist:mac
+
+      - name: Upload macOS Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: VaultClip-macOS
+          path: app/release/*.dmg
+
+      - name: Publish macOS to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: VaultClip Latest Build
+          files: |
+            app/release/*.dmg

@@ -1,0 +1,85 @@
+export type Platform = 'twitter' | 'instagram' | 'tiktok' | 'other';
+
+export type OrganizationPreset =
+  | 'platform_creator_month'
+  | 'platform_creator'
+  | 'collection_platform_creator'
+  | 'date_platform';
+
+export type CookiesBrowser = 'none' | 'chrome' | 'safari' | 'edge' | 'firefox' | 'brave';
+
+export type VideoQuality = 'best' | '1080p' | '720p';
+
+export interface AppSettings {
+  downloadRoot: string;
+  organizationPreset: OrganizationPreset;
+  defaultCollection: string;
+  collections: string[];
+  autoWatchClipboard: boolean;
+  autoDownloadOnPaste: boolean;
+  cookiesBrowser: CookiesBrowser;
+  quality: VideoQuality;
+  bridgePort: number;
+  language: 'tr' | 'en';
+}
+
+export interface LibraryItem {
+  id: string;
+  videoKey: string;
+  url: string;
+  platform: Platform;
+  creatorHandle: string;
+  creatorName: string;
+  title: string;
+  collection: string;
+  tags: string[];
+  filePath: string;
+  fileName: string;
+  fileSize: number;
+  duration: number | null;
+  thumbnailUrl: string | null;
+  downloadedAt: string;
+  source: 'app' | 'clipboard' | 'extension';
+}
+
+export type JobStatus =
+  | 'queued'
+  | 'fetching_info'
+  | 'downloading'
+  | 'organizing'
+  | 'completed'
+  | 'duplicate'
+  | 'failed';
+
+export interface DownloadJob {
+  id: string;
+  url: string;
+  platform: Platform;
+  collection: string;
+  tags: string[];
+  source: 'app' | 'clipboard' | 'extension';
+  status: JobStatus;
+  progress: number;
+  title?: string;
+  creatorHandle?: string;
+  filePath?: string;
+  error?: string;
+  createdAt: string;
+}
+
+export interface EngineStatus {
+  ytDlpInstalled: boolean;
+  ytDlpPath: string | null;
+  ytDlpVersion: string | null;
+  ffmpegInstalled: boolean;
+  ffmpegPath: string | null;
+  installing: boolean;
+}
+
+export interface EnqueueRequest {
+  url: string;
+  collection?: string;
+  tags?: string[];
+  source?: 'app' | 'clipboard' | 'extension';
+  force?: boolean;
+}

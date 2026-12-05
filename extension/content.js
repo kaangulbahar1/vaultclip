@@ -1,0 +1,166 @@
+(() => {
+  const PROCESSED_ATTR = 'data-vaultclip-attached';
+
+  function sendMessage(msg) {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage(msg, (response) => {
+          if (chrome.runtime.lastError) {
+            resolve({ ok: false, error: chrome.runtime.lastError.message });
+          } else {
+            resolve(response || { ok: false });
+          }
+        });
+      } catch {
+        resolve({ ok: false });
+      }
+    });
+  }
+
+  function createButton(getUrl, extraClass = '') {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `vaultclip-btn ${extraClass}`.trim();
+    btn.textContent = 'Save';
+
+    btn.addEventListener('click', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      const targetUrl = getUrl();
+      if (!targetUrl) {
+        btn.textContent = 'No URL';
+        btn.classList.add('error');
+        return;
+      }
+
+      btn.textContent = 'Saving...';
+      btn.classList.remove('error', 'saved');
+
+      const res = await sendMessage({ type: 'ENQUEUE_DOWNLOAD', url: targetUrl });
+      if (res && res.ok) {
+        const status = res.data?.job?.status;
+        btn.textContent = status === 'duplicate' ? 'Already Saved ✓' : 'Queued ✓';
+        btn.classList.add('saved');
+      } else {
+        btn.textContent = 'Open App';
+        btn.classList.add('error');
+        btn.title = res?.error || 'Open VaultClip Desktop app first';
+      }
+    });
+
+    return btn;
+  }
+
+  function scanTwitter() {
+    const tweets = document.querySelectorAll(`article[data-testid="tweet"]:not([${PROCESSED_ATTR}])`);
+    for (const tweet of tweets) {
+      const hasVideo = Boolean(
+        tweet.querySelector('video, [data-testid="videoPlayer"], [data-testid="videoComponent"]')
+      );
+      if (!hasVideo) continue;
+
+      const actionBar = tweet.querySelector('div[role="group"]');
+      if (!actionBar) continue;
+
+      tweet.setAttribute(PROCESSED_ATTR, '1');
+
+      const getTweetUrl = () => {
+        const links = tweet.querySelectorAll('a[href*="/status/"]');
+        for (const a of links) {
+          const href = a.getAttribute('href') || '';
+          const match = href.match(/^\/[^/]+\/status\/\d+/);
+          if (match) {
+            return `${window.location.origin}${match[0]}`;
+          }
+        }
+        return window.location.href.includes('/status/') ? window.location.href : null;
+      };
+
+      const btn = createButton(getTweetUrl);
+      btn.style.marginLeft = '8px';
+      actionBar.appendChild(btn);
+    }
+  }
+
+  function scanInstagram() {
+    const videos = document.querySelectorAll(`video:not([${PROCESSED_ATTR}])`);
+    for (const video of videos) {
+      const container = video.closest('article') || video.parentElement;
+      if (!container) continue;
+      if (container.querySelector('.vaultclip-btn')) {
+        video.setAttribute(PROCESSED_ATTR, '1');
+        continue;
+      }
+
+      video.setAttribute(PROCESSED_ATTR, '1');
+      const style = window.getComputedStyle(container);
+      if (style.position === 'static') {
+        container.style.position = 'relative';
+      }
+
+      const getIgUrl = () => {
+        const link = container.querySelector('a[href*="/reel/"], a[href*="/p/"], a[href*="/reels/"]');
+        if (link) {
+          const href = link.getAttribute('href');
+          if (href) return new URL(href, window.location.origin).toString();
+        }
+        return window.location.href;
+      };
+
+      const btn = createButton(getIgUrl, 'vaultclip-floating');
+      container.appendChild(btn);
+    }
+  }
+
+  function scanTikTok() {
+    const videos = document.querySelectorAll(`video:not([${PROCESSED_ATTR}])`);
+    for (const video of videos) {
+      const container =
+        video.closest('[data-e2e="feed-video"]') ||
+        video.closest('[data-e2e="browse-video"]') ||
+        video.parentElement;
+      if (!container) continue;
+      if (container.querySelector('.vaultclip-btn')) {
+        video.setAttribute(PROCESSED_ATTR, '1');
+        continue;
+      }
+
+      video.setAttribute(PROCESSED_ATTR, '1');
+      const style = window.getComputedStyle(container);
+      if (style.position === 'static') {
+        container.style.position = 'relative';
+      }
+
+      const getTikTokUrl = () => {
+        const card = video.closest('[data-e2e="user-post-item"], [data-e2e="feed-video"]') || container;
+        const link = card.querySelector('a[href*="/video/"]');
+        if (link) {
+          const href = link.getAttribute('href');
+          if (href) return new URL(href, window.location.origin).toString();
+        }
+        return window.location.href;
+      };
+
+      const btn = createButton(getTikTokUrl, 'vaultclip-floating');
+      container.appendChild(btn);
+    }
+  }
+
+  function scanPage() {
+    const host = window.location.hostname;
+    if (host.includes('x.com') || host.includes('twitter.com')) {
+      scanTwitter();
+    } else if (host.includes('instagram.com')) {
+      scanInstagram();
+    } else if (host.includes('tiktok.com')) {
+      scanTikTok();
+    }
+  }
+
+  scanPage();
+  const observer = new MutationObserver(() => {
+    scanPage();
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+})();

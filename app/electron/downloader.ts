@@ -1,0 +1,240 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DownloadJob, EnqueueRequest, LibraryItem } from '../shared/types';
+import { DownloadEngine, VideoMetadata } from './engine';
+import { buildOrganizedPath, detectPlatform, extractVideoKey } from './organizer';
+import { AppStore } from './store';
+
+type Listener = () => void;
+
+function moveFileSafe(src: string, dest: string): void {
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  try {
+    fs.renameSync(src, dest);
+  } catch (err: unknown) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'EXDEV') {
+      fs.copyFileSync(src, dest);
+      fs.unlinkSync(src);
+    } else {
+      throw err;
+    }
+  }
+}
+
+function getUniqueFilePath(targetPath: string): string {
+  if (!fs.existsSync(targetPath)) return targetPath;
+  const parsed = path.parse(targetPath);
+  let counter = 2;
+  while (counter < 1000) {
+    const candidate = path.join(parsed.dir, `${parsed.name}_${counter}${parsed.ext}`);
+    if (!fs.existsSync(candidate)) return candidate;
+    counter += 1;
+  }
+  return path.join(parsed.dir, `${parsed.name}_${Date.now()}${parsed.ext}`);
+}
+
+export class DownloadManager {
+  private jobs: DownloadJob[] = [];
+  private activeCount = 0;
+  private readonly maxConcurrency = 2;
+  private listeners = new Set<Listener>();
+
+  constructor(
+    private readonly store: AppStore,
+    private readonly engine: DownloadEngine
+  ) {}
+
+  subscribe(listener: Listener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emit(): void {
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+
+  getJobs(): DownloadJob[] {
+    return [...this.jobs];
+  }
+
+  clearFinishedJobs(): void {
+    this.jobs = this.jobs.filter(
+      (j) => j.status === 'queued' || j.status === 'fetching_info' || j.status === 'downloading' || j.status === 'organizing'
+    );
+    this.emit();
+  }
+
+  enqueue(req: EnqueueRequest): DownloadJob {
+    const cleanUrl = req.url.trim();
+    const settings = this.store.getSettings();
+    const platform = detectPlatform(cleanUrl);
+    const collection = (req.collection || settings.defaultCollection || 'Inbox').trim();
+    const tags = Array.isArray(req.tags) ? req.tags.filter(Boolean) : [];
+    const source = req.source || 'app';
+
+    const videoKey = extractVideoKey(cleanUrl, platform);
+    if (!req.force) {
+      const existing = this.store.findByVideoKey(videoKey);
+      if (existing) {
+        const dupJob: DownloadJob = {
+          id: crypto.randomUUID(),
+          url: cleanUrl,
+          platform,
+          collection,
+          tags,
+          source,
+          status: 'duplicate',
+          progress: 100,
+          title: existing.title,
+          creatorHandle: existing.creatorHandle,
+          filePath: existing.filePath,
+          createdAt: new Date().toISOString()
+        };
+        this.jobs = [dupJob, ...this.jobs].slice(0, 100);
+        this.emit();
+        return dupJob;
+      }
+
+      const activeSame = this.jobs.find(
+        (j) =>
+          j.url === cleanUrl &&
+          (j.status === 'queued' || j.status === 'fetching_info' || j.status === 'downloading' || j.status === 'organizing')
+      );
+      if (activeSame) {
+        return activeSame;
+      }
+    }
+
+    const job: DownloadJob = {
+      id: crypto.randomUUID(),
+      url: cleanUrl,
+      platform,
+      collection,
+      tags,
+      source,
+      status: 'queued',
+      progress: 0,
+      createdAt: new Date().toISOString()
+    };
+
+    this.jobs = [job, ...this.jobs].slice(0, 100);
+    this.emit();
+    this.processQueue();
+    return job;
+  }
+
+  private updateJob(id: string, patch: Partial<DownloadJob>): void {
+    const idx = this.jobs.findIndex((j) => j.id === id);
+    if (idx === -1) return;
+    this.jobs[idx] = { ...this.jobs[idx], ...patch };
+    this.emit();
+  }
+
+  private processQueue(): void {
+    if (this.activeCount >= this.maxConcurrency) return;
+    const nextJob = [...this.jobs].reverse().find((j) => j.status === 'queued');
+    if (!nextJob) return;
+
+    this.activeCount += 1;
+    void this.runJob(nextJob).finally(() => {
+      this.activeCount -= 1;
+      this.processQueue();
+    });
+  }
+
+  private async runJob(job: DownloadJob): Promise<void> {
+    const settings = this.store.getSettings();
+    const stagingDir = path.join(settings.downloadRoot, '.tmp', job.id);
+
+    try {
+      this.updateJob(job.id, { status: 'fetching_info', progress: 5 });
+
+      let meta: VideoMetadata | null = null;
+      try {
+        meta = await this.engine.fetchMetadata(job.url, settings);
+        this.updateJob(job.id, {
+          title: meta.title,
+          creatorHandle: meta.creatorHandle
+        });
+      } catch {
+        // Fallback to direct download if metadata pre-fetch fails
+      }
+
+      this.updateJob(job.id, { status: 'downloading', progress: 10 });
+      const downloadedPath = await this.engine.downloadToDir(job.url, stagingDir, settings, (pct) => {
+        const mapped = 10 + Math.round(pct * 0.8);
+        this.updateJob(job.id, { progress: mapped });
+      });
+
+      this.updateJob(job.id, { status: 'organizing', progress: 95 });
+
+      const ext = path.extname(downloadedPath) || '.mp4';
+      const shortId = meta?.id || path.basename(downloadedPath, ext) || job.id.slice(0, 8);
+      const creatorHandle = meta?.creatorHandle || `${job.platform}_user`;
+      const creatorName = meta?.creatorName || creatorHandle;
+      const title = meta?.title || `${job.platform} video`;
+
+      const organized = buildOrganizedPath({
+        downloadRoot: settings.downloadRoot,
+        preset: settings.organizationPreset,
+        platform: job.platform,
+        creatorHandle,
+        collection: job.collection,
+        title,
+        shortId,
+        extension: ext,
+        date: meta?.uploadDate || new Date()
+      });
+
+      const finalPath = getUniqueFilePath(organized.fullPath);
+      moveFileSafe(downloadedPath, finalPath);
+      const stats = fs.statSync(finalPath);
+
+      const item: LibraryItem = {
+        id: crypto.randomUUID(),
+        videoKey: extractVideoKey(job.url, job.platform, meta?.id),
+        url: job.url,
+        platform: job.platform,
+        creatorHandle: creatorHandle.startsWith('@') ? creatorHandle : `@${creatorHandle}`,
+        creatorName,
+        title,
+        collection: job.collection,
+        tags: job.tags,
+        filePath: finalPath,
+        fileName: path.basename(finalPath),
+        fileSize: stats.size,
+        duration: meta?.duration ?? null,
+        thumbnailUrl: meta?.thumbnailUrl ?? null,
+        downloadedAt: new Date().toISOString(),
+        source: job.source
+      };
+
+      this.store.addLibraryItem(item);
+      this.updateJob(job.id, {
+        status: 'completed',
+        progress: 100,
+        title: item.title,
+        creatorHandle: item.creatorHandle,
+        filePath: item.filePath
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.updateJob(job.id, {
+        status: 'failed',
+        error: message
+      });
+    } finally {
+      try {
+        fs.rmSync(stagingDir, { recursive: true, force: true });
+      } catch {
+        // ignore cleanup error
+      }
+    }
+  }
+}
