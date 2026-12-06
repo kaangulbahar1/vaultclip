@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Clipboard,
+  Copy,
   Download,
   ExternalLink,
   FolderOpen,
@@ -9,6 +10,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Scissors,
   Search,
   Settings as SettingsIcon,
   Sparkles,
@@ -32,80 +34,96 @@ type Tab = 'download' | 'library' | 'settings';
 
 const STRINGS = {
   tr: {
-    subtitle: 'X · Instagram · TikTok — Organize Video İndirici',
+    subtitle: 'X · Instagram · TikTok · YouTube · Reddit — Organize Video İndirici',
     tabDownload: 'İndir & Kuyruk',
     tabLibrary: 'Organize Kütüphane',
-    tabSettings: 'Ayarlar & Eklenti',
+    tabSettings: 'Ayarlar & Kurallar',
     clipboardOn: 'Pano Takibi: AÇIK',
     clipboardOff: 'Pano Takibi: KAPALI',
     engineMissing: 'İndirme motoru (yt-dlp) henüz kurulu değil. Tek tıkla kurup hemen indirmeye başlayabilirsin.',
     installEngine: 'Motoru Kur (yt-dlp)',
     installing: 'Kuruluyor...',
-    pastePlaceholder: 'Bir veya birden fazla Twitter/X, Instagram veya TikTok linki yapıştır (her satıra bir link)...',
+    pastePlaceholder: 'Bir veya birden fazla X, Instagram, TikTok, YouTube Shorts veya Reddit linki yapıştır...',
     downloadBtn: 'İndir',
     activeQueue: 'İndirme Kuyruğu',
     clearDone: 'Tamamlananları Temizle',
-    emptyQueue: 'Henüz aktif indirme yok. Yukarıya link yapıştır veya tarayıcı eklentisinden tıkla.',
-    searchPlaceholder: 'Başlık, @kullanıcı, #etiket veya dosya ara...',
+    emptyQueue: 'Henüz aktif indirme yok. Yukarıya link yapıştır veya Cmd/Ctrl+Shift+V kullan.',
+    searchPlaceholder: 'Başlık, @kullanıcı, #etiket veya video içi konuşma ara...',
     allPlatforms: 'Tüm Platformlar',
     allCollections: 'Tüm Koleksiyonlar',
     allCreators: 'Tüm Üreticiler',
     emptyLibrary: 'Kütüphanede henüz video yok.',
     reveal: 'Klasörde Göster',
+    copyFile: 'Dosyayı Kopyala',
+    copied: 'Kopyalandı ✓',
     openFolder: 'Ana Klasörü Aç',
     saveRoot: 'İndirme Ana Klasörü',
     chooseFolder: 'Klasör Seç',
     orgPreset: 'Klasör Organizasyon Yapısı',
     quality: 'Video Kalitesi',
-    cookies: 'Tarayıcı Çerezleri (Özel/Yaş Sınırlı Gönderiler için)',
+    cookies: 'Tarayıcı Çerezleri (Otomatik)',
+    cookiesFile: 'Netscape cookies.txt (Windows Chrome için önerilen)',
+    chooseFile: 'Dosya Seç',
+    clear: 'Temizle',
     collections: 'Koleksiyonlar',
     newCollectionPlaceholder: 'Yeni koleksiyon adı...',
+    rulesTitle: 'Otomatik Yönlendirme Kuralları',
+    ruleMatchPlaceholder: '@kullanıcı veya platform (ör. naval, tiktok)',
     add: 'Ekle',
     autoPaste: 'Link yapıştırınca otomatik indir',
     minimizeToTray: 'Pencereyi kapatınca sistem tepsisinde (arka planda) çalışmaya devam et',
     notifyOnComplete: 'İndirme tamamlanınca masaüstü bildirimi göster',
+    launchAtStartup: 'Bilgisayar açılışında otomatik başlat',
     language: 'Dil / Language',
-    extensionGuideTitle: 'Tarayıcı Eklentisi (Chrome / Edge / Brave / Arc)',
+    extensionGuideTitle: 'Tarayıcı Eklentisi & Global Kısayol',
     extensionGuideBody:
-      'Twitter/X, Instagram ve TikTok üzerinde gezerken videoların yanında doğrudan "Save" butonu görmek için extension/ klasörünü tarayıcına yükle (chrome://extensions -> Geliştirici Modu -> Paketlenmemiş öğe yükle).'
+      'X, Instagram, TikTok, YouTube ve Reddit üzerinde "Save" butonu için extension/ klasörünü chrome://extensions üzerinden yükle. Herhangi bir yerden Cmd/Ctrl+Shift+V ile panodaki linki anında indirebilirsin.'
   },
   en: {
-    subtitle: 'X · Instagram · TikTok — Organized Video Downloader',
+    subtitle: 'X · Instagram · TikTok · YouTube · Reddit — Organized Video Downloader',
     tabDownload: 'Download & Queue',
     tabLibrary: 'Organized Library',
-    tabSettings: 'Settings & Extension',
+    tabSettings: 'Settings & Rules',
     clipboardOn: 'Clipboard Watch: ON',
     clipboardOff: 'Clipboard Watch: OFF',
     engineMissing: 'Download engine (yt-dlp) is not installed yet. Install it in one click to start downloading.',
     installEngine: 'Install Engine (yt-dlp)',
     installing: 'Installing...',
-    pastePlaceholder: 'Paste one or multiple X/Twitter, Instagram, or TikTok URLs (one per line)...',
+    pastePlaceholder: 'Paste one or multiple X, Instagram, TikTok, YouTube Shorts, or Reddit URLs...',
     downloadBtn: 'Download',
     activeQueue: 'Download Queue',
     clearDone: 'Clear Finished',
-    emptyQueue: 'No downloads yet. Paste a link above or click Save from the browser extension.',
-    searchPlaceholder: 'Search title, @creator, #tag, or file...',
+    emptyQueue: 'No downloads yet. Paste a link above or press Cmd/Ctrl+Shift+V.',
+    searchPlaceholder: 'Search title, @creator, #tag, or spoken transcript...',
     allPlatforms: 'All Platforms',
     allCollections: 'All Collections',
     allCreators: 'All Creators',
     emptyLibrary: 'No videos in your library yet.',
     reveal: 'Show in Folder',
+    copyFile: 'Copy File',
+    copied: 'Copied ✓',
     openFolder: 'Open Root Folder',
     saveRoot: 'Download Root Folder',
     chooseFolder: 'Choose Folder',
     orgPreset: 'Folder Organization Structure',
     quality: 'Video Quality',
-    cookies: 'Browser Cookies (for login-gated X/Instagram posts)',
+    cookies: 'Browser Cookies (Auto)',
+    cookiesFile: 'Netscape cookies.txt (Recommended on Windows Chrome)',
+    chooseFile: 'Choose File',
+    clear: 'Clear',
     collections: 'Collections',
     newCollectionPlaceholder: 'New collection name...',
+    rulesTitle: 'Auto-Routing Rules',
+    ruleMatchPlaceholder: '@creator or platform (e.g. naval, tiktok)',
     add: 'Add',
     autoPaste: 'Auto-download immediately on paste',
     minimizeToTray: 'Keep running in system tray / menu bar when window is closed',
     notifyOnComplete: 'Show desktop notification when a download completes',
+    launchAtStartup: 'Launch automatically at system startup',
     language: 'Language / Dil',
-    extensionGuideTitle: 'Browser Extension (Chrome / Edge / Brave / Arc)',
+    extensionGuideTitle: 'Browser Extension & Global Shortcut',
     extensionGuideBody:
-      'To see a 1-click "Save" button directly on X/Twitter, Instagram, and TikTok posts, load the extension/ folder in your browser (chrome://extensions -> Developer Mode -> Load unpacked).'
+      'Load extension/ in chrome://extensions for 1-click Save buttons on X, Instagram, TikTok, YouTube & Reddit. Press Cmd/Ctrl+Shift+V anywhere to download the link in your clipboard.'
   }
 } as const;
 
@@ -126,6 +144,8 @@ function platformLabel(p: Platform): string {
   if (p === 'twitter') return 'X / Twitter';
   if (p === 'instagram') return 'Instagram';
   if (p === 'tiktok') return 'TikTok';
+  if (p === 'youtube') return 'YouTube';
+  if (p === 'reddit') return 'Reddit';
   return 'Other';
 }
 
@@ -162,12 +182,19 @@ export default function App() {
   const [selectedCollection, setSelectedCollection] = useState('Inbox');
   const [selectedFormat, setSelectedFormat] = useState<DownloadFormat>('mp4');
   const [newCollection, setNewCollection] = useState('');
+  const [ruleMatch, setRuleMatch] = useState('');
+  const [ruleCollection, setRuleCollection] = useState('Inbox');
 
   const [search, setSearch] = useState('');
   const [filterPlatform, setFilterPlatform] = useState<'all' | Platform>('all');
   const [filterCollection, setFilterCollection] = useState('all');
   const [filterCreator, setFilterCreator] = useState('all');
+
   const [playingItem, setPlayingItem] = useState<LibraryItem | null>(null);
+  const [trimStart, setTrimStart] = useState('0');
+  const [trimEnd, setTrimEnd] = useState('10');
+  const [trimming, setTrimming] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useEffect(() => {
     void Promise.all([
@@ -179,6 +206,7 @@ export default function App() {
       setSettings(s);
       setSelectedCollection(s.defaultCollection || 'Inbox');
       setSelectedFormat(s.defaultFormat || 'mp4');
+      setRuleCollection(s.collections[0] || 'Inbox');
       setEngine(e);
       setJobs(j);
       setLibrary(l);
@@ -213,6 +241,7 @@ export default function App() {
         item.creatorHandle.toLowerCase().includes(q) ||
         item.fileName.toLowerCase().includes(q) ||
         item.collection.toLowerCase().includes(q) ||
+        (item.transcript || '').toLowerCase().includes(q) ||
         (item.tags || []).some((tag) => tag.toLowerCase().includes(q))
       );
     });
@@ -258,6 +287,41 @@ export default function App() {
     }
   };
 
+  const openPlayer = (item: LibraryItem) => {
+    setPlayingItem(item);
+    setTrimStart('0');
+    setTrimEnd(String(item.duration && item.duration > 1 ? Math.min(item.duration, 15) : 10));
+  };
+
+  const handleCopyFile = async (item: LibraryItem) => {
+    try {
+      await window.vaultclip.copyFileToClipboard(item.filePath);
+      setCopiedId(item.id);
+      setTimeout(() => setCopiedId((prev) => (prev === item.id ? null : prev)), 1800);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleTrim = async () => {
+    if (!playingItem) return;
+    const s = Number(trimStart);
+    const e = Number(trimEnd);
+    if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) {
+      alert('End time must be greater than start time.');
+      return;
+    }
+    setTrimming(true);
+    try {
+      const trimmed = await window.vaultclip.trimLibraryItem(playingItem.id, s, e);
+      setPlayingItem(trimmed);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTrimming(false);
+    }
+  };
+
   if (!settings) {
     return <div className="empty-state">VaultClip loading...</div>;
   }
@@ -279,7 +343,7 @@ export default function App() {
           <button
             className={`toggle-pill ${settings.autoWatchClipboard ? 'on' : ''}`}
             onClick={() => void updateSettings({ autoWatchClipboard: !settings.autoWatchClipboard })}
-            title="Auto-download copied X/IG/TikTok links"
+            title="Auto-download copied links"
           >
             <Clipboard size={13} />
             {settings.autoWatchClipboard ? t.clipboardOn : t.clipboardOff}
@@ -464,6 +528,8 @@ export default function App() {
                 <option value="twitter">X / Twitter</option>
                 <option value="instagram">Instagram</option>
                 <option value="tiktok">TikTok</option>
+                <option value="youtube">YouTube</option>
+                <option value="reddit">Reddit</option>
               </select>
 
               <select
@@ -499,7 +565,7 @@ export default function App() {
               <div className="library-grid">
                 {filteredLibrary.map((item) => (
                   <div className="lib-card" key={item.id}>
-                    <div className="lib-thumb-wrap" onClick={() => setPlayingItem(item)}>
+                    <div className="lib-thumb-wrap" onClick={() => openPlayer(item)}>
                       {item.thumbnailUrl ? (
                         <img className="lib-thumb-img" src={item.thumbnailUrl} alt={item.title} loading="lazy" />
                       ) : (
@@ -547,10 +613,33 @@ export default function App() {
                     </div>
 
                     <div className="lib-footer">
-                      <span className="hint">
-                        {formatBytes(item.fileSize)} · {item.collection}
-                      </span>
-                      <div style={{ display: 'flex', gap: 6 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span className="hint">{formatBytes(item.fileSize)}</span>
+                        <select
+                          className="select"
+                          style={{ padding: '3px 6px', fontSize: 11 }}
+                          value={item.collection}
+                          onChange={(e) =>
+                            void window.vaultclip.updateLibraryItem(item.id, { collection: e.target.value })
+                          }
+                        >
+                          {settings.collections.map((col) => (
+                            <option key={col} value={col}>
+                              {col}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 5 }}>
+                        <button
+                          className="btn btn-sm"
+                          onClick={() => void handleCopyFile(item)}
+                          title={t.copyFile}
+                        >
+                          <Copy size={13} />
+                          {copiedId === item.id ? '✓' : ''}
+                        </button>
                         <button
                           className="btn btn-sm"
                           onClick={() => void window.vaultclip.revealFile(item.filePath)}
@@ -649,11 +738,37 @@ export default function App() {
                   <option value="firefox">Firefox</option>
                 </select>
               </div>
+
+              <div className="field">
+                <label className="field-label">{t.cookiesFile}</label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    className="input input-grow"
+                    value={settings.cookiesFilePath || ''}
+                    placeholder="cookies.txt..."
+                    readOnly
+                  />
+                  <button
+                    className="btn"
+                    onClick={async () => {
+                      const picked = await window.vaultclip.selectCookiesFile();
+                      if (picked) await updateSettings({ cookiesFilePath: picked });
+                    }}
+                  >
+                    {t.chooseFile}
+                  </button>
+                  {settings.cookiesFilePath && (
+                    <button className="btn" onClick={() => void updateSettings({ cookiesFilePath: '' })}>
+                      {t.clear}
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
 
             <div className="card">
               <div className="section-title" style={{ marginBottom: 14 }}>
-                {t.collections} & Engine
+                {t.collections} & {t.rulesTitle}
               </div>
 
               <div className="field">
@@ -679,6 +794,64 @@ export default function App() {
                       if (!trimmed || settings.collections.includes(trimmed)) return;
                       void updateSettings({ collections: [...settings.collections, trimmed] });
                       setNewCollection('');
+                    }}
+                  >
+                    <Plus size={14} />
+                    {t.add}
+                  </button>
+                </div>
+              </div>
+
+              <div className="field">
+                <label className="field-label">{t.rulesTitle}</label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 8 }}>
+                  {(settings.rules || []).map((r) => (
+                    <div className="rule-row" key={r.id}>
+                      <span>
+                        <strong>{r.match}</strong> → {r.collection}
+                      </span>
+                      <button
+                        className="btn btn-sm btn-danger"
+                        onClick={() =>
+                          void updateSettings({
+                            rules: (settings.rules || []).filter((x) => x.id !== r.id)
+                          })
+                        }
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    className="input input-grow"
+                    value={ruleMatch}
+                    onChange={(e) => setRuleMatch(e.target.value)}
+                    placeholder={t.ruleMatchPlaceholder}
+                  />
+                  <select
+                    className="select"
+                    value={ruleCollection}
+                    onChange={(e) => setRuleCollection(e.target.value)}
+                  >
+                    {settings.collections.map((col) => (
+                      <option key={col} value={col}>
+                        {col}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      const m = ruleMatch.trim();
+                      if (!m) return;
+                      const next = [
+                        ...(settings.rules || []),
+                        { id: String(Date.now()), match: m, collection: ruleCollection }
+                      ];
+                      void updateSettings({ rules: next });
+                      setRuleMatch('');
                     }}
                   >
                     <Plus size={14} />
@@ -717,6 +890,17 @@ export default function App() {
                     onChange={(e) => void updateSettings({ notifyOnComplete: e.target.checked })}
                   />
                   {t.notifyOnComplete}
+                </label>
+              </div>
+
+              <div className="field">
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13 }}>
+                  <input
+                    type="checkbox"
+                    checked={settings.launchAtStartup}
+                    onChange={(e) => void updateSettings({ launchAtStartup: e.target.checked })}
+                  />
+                  {t.launchAtStartup}
                 </label>
               </div>
 
@@ -797,17 +981,56 @@ export default function App() {
               />
             )}
 
+            {playingItem.format !== 'gif' && (
+              <div className="trim-bar">
+                <Scissors size={14} color="#a5b4fc" />
+                <span className="hint">Quick Trim (s):</span>
+                <input
+                  className="input"
+                  style={{ width: 72, padding: '5px 8px' }}
+                  type="number"
+                  min={0}
+                  value={trimStart}
+                  onChange={(e) => setTrimStart(e.target.value)}
+                />
+                <span className="hint">→</span>
+                <input
+                  className="input"
+                  style={{ width: 72, padding: '5px 8px' }}
+                  type="number"
+                  min={1}
+                  value={trimEnd}
+                  onChange={(e) => setTrimEnd(e.target.value)}
+                />
+                <button className="btn btn-sm btn-primary" disabled={trimming} onClick={() => void handleTrim()}>
+                  {trimming ? 'Trimming...' : 'Save Clip'}
+                </button>
+              </div>
+            )}
+
+            {playingItem.transcript && (
+              <div className="transcript-box">
+                <strong>Transcript:</strong> {playingItem.transcript}
+              </div>
+            )}
+
             <div className="lib-footer">
               <span className="hint">
                 {playingItem.fileName} · {formatBytes(playingItem.fileSize)}
               </span>
-              <button
-                className="btn btn-sm"
-                onClick={() => void window.vaultclip.revealFile(playingItem.filePath)}
-              >
-                <FolderOpen size={13} />
-                {t.reveal}
-              </button>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn btn-sm" onClick={() => void handleCopyFile(playingItem)}>
+                  <Copy size={13} />
+                  {copiedId === playingItem.id ? t.copied : t.copyFile}
+                </button>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => void window.vaultclip.revealFile(playingItem.filePath)}
+                >
+                  <FolderOpen size={13} />
+                  {t.reveal}
+                </button>
+              </div>
             </div>
           </div>
         </div>

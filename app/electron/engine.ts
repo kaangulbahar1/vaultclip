@@ -18,11 +18,43 @@ export interface VideoMetadata {
   tags: string[];
 }
 
+export interface DownloadDirResult {
+  files: string[];
+  transcript: string;
+}
+
 function extractHashtags(text: string): string[] {
   const matches = text.match(/#([a-zA-Z0-9_\u00C0-\u024F]{2,30})/g);
   if (!matches) return [];
   const unique = new Set(matches.map((m) => m.slice(1).toLowerCase()));
   return Array.from(unique).slice(0, 8);
+}
+
+function parseVttToText(vttContent: string): string {
+  const lines = vttContent.split(/\r?\n/);
+  const seen = new Set<string>();
+  const out: string[] = [];
+
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (
+      !line ||
+      line === 'WEBVTT' ||
+      line.startsWith('Kind:') ||
+      line.startsWith('Language:') ||
+      /^\d+$/.test(line) ||
+      /^\d{2}:\d{2}/.test(line) ||
+      line.includes('-->')
+    ) {
+      continue;
+    }
+    const clean = line.replace(/<[^>]+>/g, '').trim();
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return out.join(' ').slice(0, 8000);
 }
 
 export class DownloadEngine {
@@ -152,11 +184,13 @@ export class DownloadEngine {
   }
 
   private buildCommonArgs(settings: AppSettings, ffmpegPath: string | null): string[] {
-    const args: string[] = ['--no-playlist', '--no-warnings'];
+    const args: string[] = ['--no-warnings'];
     if (ffmpegPath) {
       args.push('--ffmpeg-location', path.dirname(ffmpegPath));
     }
-    if (settings.cookiesBrowser && settings.cookiesBrowser !== 'none') {
+    if (settings.cookiesFilePath && fs.existsSync(settings.cookiesFilePath)) {
+      args.push('--cookies', settings.cookiesFilePath);
+    } else if (settings.cookiesBrowser && settings.cookiesBrowser !== 'none') {
       args.push('--cookies-from-browser', settings.cookiesBrowser);
     }
     return args;
@@ -170,6 +204,7 @@ export class DownloadEngine {
     const ffmpegPath = await this.findFfmpeg();
     const args = [
       ...this.buildCommonArgs(settings, ffmpegPath),
+      '--no-playlist',
       '--dump-single-json',
       '--skip-download',
       url
@@ -190,7 +225,7 @@ export class DownloadEngine {
 
     let creatorHandle = uploaderId || uploader || 'unknown';
     if (data.uploader_url && typeof data.uploader_url === 'string') {
-      const m = data.uploader_url.match(/(?:x\.com|twitter\.com|tiktok\.com|instagram\.com)\/(@?[A-Za-z0-9_.-]+)/);
+      const m = data.uploader_url.match(/(?:x\.com|twitter\.com|tiktok\.com|instagram\.com|youtube\.com|reddit\.com)\/(@?[A-Za-z0-9_.-]+)/);
       if (m && m[1]) {
         creatorHandle = m[1];
       }
@@ -231,7 +266,7 @@ export class DownloadEngine {
     format: DownloadFormat,
     settings: AppSettings,
     onProgress: (percent: number) => void
-  ): Promise<string> {
+  ): Promise<DownloadDirResult> {
     const ytDlpPath = await this.findYtDlp();
     if (!ytDlpPath) {
       throw new Error('yt-dlp is not installed. Click "Install Engine" in Settings.');
@@ -242,11 +277,17 @@ export class DownloadEngine {
     }
 
     fs.mkdirSync(stagingDir, { recursive: true });
-    const outputTemplate = path.join(stagingDir, '%(id)s.%(ext)s');
+    const outputTemplate = path.join(stagingDir, '%(id)s_%(autonumber)s.%(ext)s');
     const args = [
       ...this.buildCommonArgs(settings, ffmpegPath),
       '--newline',
       '--progress',
+      '--write-subs',
+      '--write-auto-subs',
+      '--sub-langs',
+      'en.*,tr.*',
+      '--sub-format',
+      'vtt',
       '-o',
       outputTemplate
     ];
@@ -299,43 +340,85 @@ export class DownloadEngine {
       });
     });
 
-    const files = fs.readdirSync(stagingDir).filter((f) => !f.endsWith('.part') && !f.endsWith('.ytdl'));
-    if (files.length === 0) {
+    const allFiles = fs.readdirSync(stagingDir);
+    const vttFiles = allFiles.filter((f) => f.toLowerCase().endsWith('.vtt'));
+    let transcript = '';
+    if (vttFiles.length > 0) {
+      try {
+        transcript = parseVttToText(fs.readFileSync(path.join(stagingDir, vttFiles[0]), 'utf-8'));
+      } catch {
+        transcript = '';
+      }
+    }
+
+    const mediaFiles = allFiles
+      .filter((f) => {
+        const lower = f.toLowerCase();
+        return (
+          !lower.endsWith('.part') &&
+          !lower.endsWith('.ytdl') &&
+          !lower.endsWith('.vtt') &&
+          !lower.endsWith('.srt')
+        );
+      })
+      .sort()
+      .map((f) => path.join(stagingDir, f));
+
+    if (mediaFiles.length === 0) {
       throw new Error('Download finished but no output file was produced.');
     }
 
-    if (format === 'mp3') {
-      const mp3 = files.find((f) => f.toLowerCase().endsWith('.mp3')) || files[0];
-      return path.join(stagingDir, mp3);
+    if (format === 'gif' && ffmpegPath) {
+      const gifResults: string[] = [];
+      for (const mp4Path of mediaFiles) {
+        const gifPath = path.join(stagingDir, `${path.parse(mp4Path).name}.gif`);
+        await execFileAsync(
+          ffmpegPath,
+          [
+            '-y',
+            '-i',
+            mp4Path,
+            '-vf',
+            'fps=15,scale=480:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse',
+            '-loop',
+            '0',
+            gifPath
+          ],
+          { timeout: 120000 }
+        );
+        try {
+          fs.unlinkSync(mp4Path);
+        } catch {
+          // ignore cleanup
+        }
+        gifResults.push(gifPath);
+      }
+      return { files: gifResults, transcript };
     }
 
-    const mp4 = files.find((f) => f.toLowerCase().endsWith('.mp4')) || files[0];
-    const mp4Path = path.join(stagingDir, mp4);
+    return { files: mediaFiles, transcript };
+  }
 
-    if (format === 'gif' && ffmpegPath) {
-      const gifPath = path.join(stagingDir, `${path.parse(mp4).name}.gif`);
+  async trimMedia(inputPath: string, startSec: number, endSec: number, outputPath: string): Promise<void> {
+    const ffmpegPath = await this.findFfmpeg();
+    if (!ffmpegPath) {
+      throw new Error('ffmpeg is not available for trimming.');
+    }
+    const start = Math.max(0, startSec);
+    const duration = Math.max(0.5, endSec - start);
+
+    try {
       await execFileAsync(
         ffmpegPath,
-        [
-          '-y',
-          '-i',
-          mp4Path,
-          '-vf',
-          'fps=15,scale=480:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse',
-          '-loop',
-          '0',
-          gifPath
-        ],
+        ['-y', '-ss', String(start), '-i', inputPath, '-t', String(duration), '-c', 'copy', outputPath],
+        { timeout: 60000 }
+      );
+    } catch {
+      await execFileAsync(
+        ffmpegPath,
+        ['-y', '-ss', String(start), '-i', inputPath, '-t', String(duration), outputPath],
         { timeout: 120000 }
       );
-      try {
-        fs.unlinkSync(mp4Path);
-      } catch {
-        // ignore cleanup
-      }
-      return gifPath;
     }
-
-    return mp4Path;
   }
 }

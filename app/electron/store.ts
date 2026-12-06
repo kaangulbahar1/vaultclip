@@ -23,11 +23,14 @@ export function getDefaultSettings(): AppSettings {
     defaultCollection: 'Inbox',
     defaultFormat: 'mp4',
     collections: ['Inbox', 'Inspiration', 'Memes', 'Edits', 'Reference'],
+    rules: [],
     autoWatchClipboard: false,
     autoDownloadOnPaste: true,
     minimizeToTray: true,
     notifyOnComplete: true,
+    launchAtStartup: false,
     cookiesBrowser: 'none',
+    cookiesFilePath: '',
     quality: 'best',
     bridgePort: 47821,
     language: 'tr'
@@ -60,7 +63,8 @@ export class AppStore {
           ...parsed,
           collections: Array.isArray(parsed.collections) && parsed.collections.length > 0
             ? parsed.collections
-            : defaults.collections
+            : defaults.collections,
+          rules: Array.isArray(parsed.rules) ? parsed.rules : defaults.rules
         };
       }
     } catch {

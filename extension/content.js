@@ -197,6 +197,50 @@
     }
   }
 
+  function scanYouTube() {
+    if (window.location.pathname.startsWith('/shorts/')) {
+      const players = document.querySelectorAll(`ytd-reel-video-renderer:not([${PROCESSED_ATTR}])`);
+      for (const p of players) {
+        p.setAttribute(PROCESSED_ATTR, '1');
+        const actions = p.querySelector('#actions') || p;
+        const btn = createButton(() => window.location.href);
+        btn.style.marginTop = '8px';
+        actions.appendChild(btn);
+      }
+    } else if (window.location.pathname === '/watch') {
+      const bar = document.querySelector(`#top-level-buttons-computed:not([${PROCESSED_ATTR}])`);
+      if (bar) {
+        bar.setAttribute(PROCESSED_ATTR, '1');
+        const btn = createButton(() => window.location.href);
+        btn.style.marginLeft = '8px';
+        bar.appendChild(btn);
+      }
+    }
+  }
+
+  function scanReddit() {
+    const posts = document.querySelectorAll(`shreddit-post:not([${PROCESSED_ATTR}]), [data-testid="post-container"]:not([${PROCESSED_ATTR}])`);
+    for (const post of posts) {
+      const hasVideo = Boolean(post.querySelector('video, shreddit-player'));
+      if (!hasVideo) continue;
+      post.setAttribute(PROCESSED_ATTR, '1');
+      const style = window.getComputedStyle(post);
+      if (style.position === 'static') post.style.position = 'relative';
+
+      const getRedditUrl = () => {
+        const link = post.querySelector('a[href*="/comments/"]');
+        if (link) {
+          const href = link.getAttribute('href');
+          if (href) return new URL(href, window.location.origin).toString();
+        }
+        return window.location.href;
+      };
+
+      const btn = createButton(getRedditUrl, 'vaultclip-floating');
+      post.appendChild(btn);
+    }
+  }
+
   function scanPage() {
     const host = window.location.hostname;
     if (host.includes('x.com') || host.includes('twitter.com')) {
@@ -205,6 +249,10 @@
       scanInstagram();
     } else if (host.includes('tiktok.com')) {
       scanTikTok();
+    } else if (host.includes('youtube.com')) {
+      scanYouTube();
+    } else if (host.includes('reddit.com')) {
+      scanReddit();
     }
   }
 

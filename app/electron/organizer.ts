@@ -27,6 +27,22 @@ export function detectPlatform(rawUrl: string): Platform {
     ) {
       return 'tiktok';
     }
+    if (
+      host === 'youtube.com' ||
+      host === 'youtu.be' ||
+      host === 'm.youtube.com' ||
+      host.endsWith('.youtube.com')
+    ) {
+      return 'youtube';
+    }
+    if (
+      host === 'reddit.com' ||
+      host === 'redd.it' ||
+      host === 'old.reddit.com' ||
+      host.endsWith('.reddit.com')
+    ) {
+      return 'reddit';
+    }
     return 'other';
   } catch {
     return 'other';
@@ -46,6 +62,12 @@ export function isSupportedSocialUrl(rawUrl: string): boolean {
     }
     if (platform === 'tiktok') {
       return /\/video\/\d+/.test(u.pathname) || u.hostname.startsWith('vm.') || u.hostname.startsWith('vt.');
+    }
+    if (platform === 'youtube') {
+      return /\/shorts\/[A-Za-z0-9_-]+/.test(u.pathname) || u.searchParams.has('v') || u.hostname.includes('youtu.be');
+    }
+    if (platform === 'reddit') {
+      return /\/comments\/[A-Za-z0-9]+/.test(u.pathname) || u.hostname.includes('redd.it');
     }
     return false;
   } catch {
@@ -68,6 +90,19 @@ export function extractVideoKey(rawUrl: string, platform: Platform, fallbackId?:
       const m = u.pathname.match(/\/video\/(\d+)/);
       if (m) return `tiktok:${m[1]}`;
     }
+    if (platform === 'youtube') {
+      const v = u.searchParams.get('v');
+      if (v) return `youtube:${v}`;
+      const shorts = u.pathname.match(/\/shorts\/([A-Za-z0-9_-]+)/);
+      if (shorts) return `youtube:${shorts[1]}`;
+      if (u.hostname.includes('youtu.be') && u.pathname.length > 1) {
+        return `youtube:${u.pathname.slice(1).split('/')[0]}`;
+      }
+    }
+    if (platform === 'reddit') {
+      const m = u.pathname.match(/\/comments\/([A-Za-z0-9]+)/);
+      if (m) return `reddit:${m[1]}`;
+    }
   } catch {
     // ignore URL parse error
   }
@@ -85,6 +120,10 @@ export function platformFolderName(platform: Platform): string {
       return 'Instagram';
     case 'tiktok':
       return 'TikTok';
+    case 'youtube':
+      return 'YouTube';
+    case 'reddit':
+      return 'Reddit';
     default:
       return 'Other';
   }

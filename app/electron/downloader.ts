@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DownloadJob, EnqueueRequest, LibraryItem } from '../shared/types';
+import { AppSettings, DownloadJob, EnqueueRequest, LibraryItem } from '../shared/types';
 import { DownloadEngine, VideoMetadata } from './engine';
 import { buildOrganizedPath, detectPlatform, extractVideoKey } from './organizer';
 import { AppStore } from './store';
@@ -9,7 +9,7 @@ import { AppStore } from './store';
 type Listener = () => void;
 type CompleteListener = (item: LibraryItem) => void;
 
-function moveFileSafe(src: string, dest: string): void {
+export function moveFileSafe(src: string, dest: string): void {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   try {
     fs.renameSync(src, dest);
@@ -24,7 +24,7 @@ function moveFileSafe(src: string, dest: string): void {
   }
 }
 
-function getUniqueFilePath(targetPath: string): string {
+export function getUniqueFilePath(targetPath: string): string {
   if (!fs.existsSync(targetPath)) return targetPath;
   const parsed = path.parse(targetPath);
   let counter = 2;
@@ -34,6 +34,28 @@ function getUniqueFilePath(targetPath: string): string {
     counter += 1;
   }
   return path.join(parsed.dir, `${parsed.name}_${Date.now()}${parsed.ext}`);
+}
+
+function resolveCollectionByRules(
+  requestedCollection: string,
+  settings: AppSettings,
+  creatorHandle: string,
+  platform: string
+): string {
+  const isDefault = !requestedCollection || requestedCollection === settings.defaultCollection || requestedCollection === 'Inbox';
+  if (!isDefault || !settings.rules || settings.rules.length === 0) {
+    return requestedCollection || settings.defaultCollection || 'Inbox';
+  }
+  const needleCreator = creatorHandle.toLowerCase();
+  const needlePlatform = platform.toLowerCase();
+  for (const rule of settings.rules) {
+    const m = rule.match.trim().toLowerCase();
+    if (!m) continue;
+    if (needleCreator.includes(m) || needlePlatform === m) {
+      return rule.collection;
+    }
+  }
+  return requestedCollection || settings.defaultCollection || 'Inbox';
 }
 
 export class DownloadManager {
@@ -181,67 +203,83 @@ export class DownloadManager {
       }
 
       this.updateJob(job.id, { status: 'downloading', progress: 10 });
-      const downloadedPath = await this.engine.downloadToDir(job.url, stagingDir, job.format, settings, (pct) => {
+      const result = await this.engine.downloadToDir(job.url, stagingDir, job.format, settings, (pct) => {
         const mapped = 10 + Math.round(pct * 0.8);
         this.updateJob(job.id, { progress: mapped });
       });
 
       this.updateJob(job.id, { status: 'organizing', progress: 95 });
 
-      const ext = path.extname(downloadedPath) || `.${job.format}`;
-      const shortId = meta?.id || path.basename(downloadedPath, ext) || job.id.slice(0, 8);
       const creatorHandle = meta?.creatorHandle || `${job.platform}_user`;
       const creatorName = meta?.creatorName || creatorHandle;
       const title = meta?.title || `${job.platform} ${job.format}`;
       const mergedTags = Array.from(new Set([...(job.tags || []), ...(meta?.tags || [])]));
+      const finalCollection = resolveCollectionByRules(job.collection, settings, creatorHandle, job.platform);
 
-      const organized = buildOrganizedPath({
-        downloadRoot: settings.downloadRoot,
-        preset: settings.organizationPreset,
-        platform: job.platform,
-        creatorHandle,
-        collection: job.collection,
-        title,
-        shortId,
-        extension: ext,
-        date: meta?.uploadDate || new Date()
-      });
+      let lastItem: LibraryItem | null = null;
+      const totalFiles = result.files.length;
 
-      const finalPath = getUniqueFilePath(organized.fullPath);
-      moveFileSafe(downloadedPath, finalPath);
-      const stats = fs.statSync(finalPath);
+      for (let idx = 0; idx < totalFiles; idx += 1) {
+        const downloadedPath = result.files[idx];
+        const ext = path.extname(downloadedPath) || `.${job.format}`;
+        const baseShortId = meta?.id || path.basename(downloadedPath, ext) || job.id.slice(0, 8);
+        const shortId = totalFiles > 1 ? `${baseShortId}_${idx + 1}` : baseShortId;
 
-      const baseKey = extractVideoKey(job.url, job.platform, meta?.id);
-      const item: LibraryItem = {
-        id: crypto.randomUUID(),
-        videoKey: `${baseKey}:${job.format}`,
-        url: job.url,
-        platform: job.platform,
-        creatorHandle: creatorHandle.startsWith('@') ? creatorHandle : `@${creatorHandle}`,
-        creatorName,
-        title,
-        collection: job.collection,
-        tags: mergedTags,
-        format: job.format,
-        filePath: finalPath,
-        fileName: path.basename(finalPath),
-        fileSize: stats.size,
-        duration: meta?.duration ?? null,
-        thumbnailUrl: meta?.thumbnailUrl ?? null,
-        downloadedAt: new Date().toISOString(),
-        source: job.source
-      };
+        const organized = buildOrganizedPath({
+          downloadRoot: settings.downloadRoot,
+          preset: settings.organizationPreset,
+          platform: job.platform,
+          creatorHandle,
+          collection: finalCollection,
+          title,
+          shortId,
+          extension: ext,
+          date: meta?.uploadDate || new Date()
+        });
 
-      this.store.addLibraryItem(item);
-      this.updateJob(job.id, {
-        status: 'completed',
-        progress: 100,
-        title: item.title,
-        creatorHandle: item.creatorHandle,
-        filePath: item.filePath
-      });
-      for (const cb of this.completeListeners) {
-        cb(item);
+        const finalPath = getUniqueFilePath(organized.fullPath);
+        moveFileSafe(downloadedPath, finalPath);
+        const stats = fs.statSync(finalPath);
+
+        const baseKey = extractVideoKey(job.url, job.platform, meta?.id);
+        const videoKey = totalFiles > 1 ? `${baseKey}:${job.format}:${idx + 1}` : `${baseKey}:${job.format}`;
+
+        const item: LibraryItem = {
+          id: crypto.randomUUID(),
+          videoKey,
+          url: job.url,
+          platform: job.platform,
+          creatorHandle: creatorHandle.startsWith('@') ? creatorHandle : `@${creatorHandle}`,
+          creatorName,
+          title: totalFiles > 1 ? `${title} (${idx + 1}/${totalFiles})` : title,
+          collection: finalCollection,
+          tags: mergedTags,
+          transcript: result.transcript || undefined,
+          format: job.format,
+          filePath: finalPath,
+          fileName: path.basename(finalPath),
+          fileSize: stats.size,
+          duration: meta?.duration ?? null,
+          thumbnailUrl: meta?.thumbnailUrl ?? null,
+          downloadedAt: new Date().toISOString(),
+          source: job.source
+        };
+
+        this.store.addLibraryItem(item);
+        lastItem = item;
+      }
+
+      if (lastItem) {
+        this.updateJob(job.id, {
+          status: 'completed',
+          progress: 100,
+          title: lastItem.title,
+          creatorHandle: lastItem.creatorHandle,
+          filePath: lastItem.filePath
+        });
+        for (const cb of this.completeListeners) {
+          cb(lastItem);
+        }
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);

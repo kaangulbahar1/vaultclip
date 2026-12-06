@@ -1,4 +1,4 @@
-export type Platform = 'twitter' | 'instagram' | 'tiktok' | 'other';
+export type Platform = 'twitter' | 'instagram' | 'tiktok' | 'youtube' | 'reddit' | 'other';
 
 export type OrganizationPreset =
   | 'platform_creator_month'
@@ -12,17 +12,26 @@ export type VideoQuality = 'best' | '1080p' | '720p';
 
 export type DownloadFormat = 'mp4' | 'mp3' | 'gif';
 
+export interface CreatorRule {
+  id: string;
+  match: string;
+  collection: string;
+}
+
 export interface AppSettings {
   downloadRoot: string;
   organizationPreset: OrganizationPreset;
   defaultCollection: string;
   defaultFormat: DownloadFormat;
   collections: string[];
+  rules: CreatorRule[];
   autoWatchClipboard: boolean;
   autoDownloadOnPaste: boolean;
   minimizeToTray: boolean;
   notifyOnComplete: boolean;
+  launchAtStartup: boolean;
   cookiesBrowser: CookiesBrowser;
+  cookiesFilePath: string;
   quality: VideoQuality;
   bridgePort: number;
   language: 'tr' | 'en';
@@ -38,6 +47,7 @@ export interface LibraryItem {
   title: string;
   collection: string;
   tags: string[];
+  transcript?: string;
   format: DownloadFormat;
   filePath: string;
   fileName: string;
@@ -45,7 +55,7 @@ export interface LibraryItem {
   duration: number | null;
   thumbnailUrl: string | null;
   downloadedAt: string;
-  source: 'app' | 'clipboard' | 'extension';
+  source: 'app' | 'clipboard' | 'extension' | 'trim';
 }
 
 export type JobStatus =

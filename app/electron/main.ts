@@ -1,12 +1,29 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, shell, Tray } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  globalShortcut,
+  ipcMain,
+  Menu,
+  nativeImage,
+  Notification,
+  shell,
+  Tray
+} from 'electron';
+import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { AppSettings, EnqueueRequest, LibraryItem } from '../shared/types';
 import { LocalBridgeServer } from './bridge';
-import { DownloadManager } from './downloader';
+import { DownloadManager, getUniqueFilePath, moveFileSafe } from './downloader';
 import { DownloadEngine } from './engine';
-import { isSupportedSocialUrl } from './organizer';
+import { buildOrganizedPath, isSupportedSocialUrl } from './organizer';
 import { AppStore } from './store';
+
+const execFileAsync = promisify(execFile);
 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -19,7 +36,6 @@ let lastClipboardText = '';
 let clipboardTimer: NodeJS.Timeout | null = null;
 
 function createTrayIcon(): Electron.NativeImage {
-  // 16x16 clean minimalist rounded-square play glyph SVG
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18">
     <rect x="1" y="1" width="16" height="16" rx="4" fill="#6366f1"/>
     <polygon points="7,5.5 13,9 7,12.5" fill="#ffffff"/>
@@ -145,24 +161,116 @@ function startClipboardWatcher(): void {
   }, 1200);
 }
 
+function applyLoginItem(openAtLogin: boolean): void {
+  try {
+    app.setLoginItemSettings({ openAtLogin });
+  } catch {
+    // ignore on unsupported environments
+  }
+}
+
+function registerGlobalShortcuts(): void {
+  try {
+    globalShortcut.register('CommandOrControl+Shift+V', () => {
+      const text = clipboard.readText().trim();
+      const settings = store.getSettings();
+      if (text && /^https?:\/\//i.test(text)) {
+        downloader.enqueue({
+          url: text,
+          collection: settings.defaultCollection,
+          format: settings.defaultFormat,
+          source: 'clipboard'
+        });
+      } else {
+        showMainWindow();
+      }
+    });
+  } catch {
+    // ignore shortcut registration error
+  }
+}
+
 function registerIpcHandlers(): void {
   ipcMain.handle('settings:get', () => store.getSettings());
   ipcMain.handle('settings:update', (_e, patch: Partial<AppSettings>) => {
     const updated = store.updateSettings(patch);
+    if (typeof patch.launchAtStartup === 'boolean') {
+      applyLoginItem(updated.launchAtStartup);
+    }
     updateTrayMenu();
     return updated;
   });
 
   ipcMain.handle('library:get', () => store.getLibrary());
   ipcMain.handle('library:updateItem', (_e, id: string, patch: Partial<LibraryItem>) => {
-    const updated = store.updateLibraryItem(id, patch);
+    const existing = store.getLibrary().find((x) => x.id === id);
+    const settings = store.getSettings();
+    let finalPatch: Partial<LibraryItem> = { ...patch };
+
+    if (
+      existing &&
+      patch.collection &&
+      patch.collection !== existing.collection &&
+      settings.organizationPreset === 'collection_platform_creator' &&
+      fs.existsSync(existing.filePath)
+    ) {
+      const organized = buildOrganizedPath({
+        downloadRoot: settings.downloadRoot,
+        preset: settings.organizationPreset,
+        platform: existing.platform,
+        creatorHandle: existing.creatorHandle,
+        collection: patch.collection,
+        title: existing.title,
+        shortId: existing.id.slice(0, 8),
+        extension: path.extname(existing.filePath) || `.${existing.format}`
+      });
+      const destPath = getUniqueFilePath(path.join(organized.dir, existing.fileName));
+      moveFileSafe(existing.filePath, destPath);
+      finalPatch = {
+        ...finalPatch,
+        filePath: destPath,
+        fileName: path.basename(destPath)
+      };
+    }
+
+    const updated = store.updateLibraryItem(id, finalPatch);
     broadcastLibrary();
     return updated;
   });
+
   ipcMain.handle('library:removeItem', (_e, id: string, deleteFile?: boolean) => {
     const items = store.removeLibraryItem(id, Boolean(deleteFile));
     broadcastLibrary();
     return items;
+  });
+
+  ipcMain.handle('library:trimItem', async (_e, id: string, startSec: number, endSec: number) => {
+    const item = store.getLibrary().find((x) => x.id === id);
+    if (!item || !fs.existsSync(item.filePath)) {
+      throw new Error('Source media file not found.');
+    }
+    const parsed = path.parse(item.filePath);
+    const rawOut = path.join(parsed.dir, `${parsed.name}_trim_${Math.floor(startSec)}-${Math.floor(endSec)}${parsed.ext}`);
+    const outPath = getUniqueFilePath(rawOut);
+    await engine.trimMedia(item.filePath, startSec, endSec, outPath);
+    const stats = fs.statSync(outPath);
+
+    const trimmed: LibraryItem = {
+      ...item,
+      id: crypto.randomUUID(),
+      videoKey: `${item.videoKey}:trim:${Date.now()}`,
+      title: `${item.title} (Trim ${Math.floor(startSec)}s–${Math.floor(endSec)}s)`,
+      filePath: outPath,
+      fileName: path.basename(outPath),
+      fileSize: stats.size,
+      duration: Math.max(1, Math.round(endSec - startSec)),
+      downloadedAt: new Date().toISOString(),
+      source: 'trim'
+    };
+
+    store.addLibraryItem(trimmed);
+    broadcastLibrary();
+    return trimmed;
   });
 
   ipcMain.handle('jobs:get', () => downloader.getJobs());
@@ -180,6 +288,15 @@ function registerIpcHandlers(): void {
     return result.filePaths[0];
   });
 
+  ipcMain.handle('shell:selectCookiesFile', async () => {
+    const result = await dialog.showOpenDialog({
+      properties: ['openFile'],
+      filters: [{ name: 'Netscape Cookies', extensions: ['txt'] }]
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return result.filePaths[0];
+  });
+
   ipcMain.handle('shell:openFolder', async (_e, folderPath: string) => {
     fs.mkdirSync(folderPath, { recursive: true });
     await shell.openPath(folderPath);
@@ -191,6 +308,21 @@ function registerIpcHandlers(): void {
     } else {
       const dir = path.dirname(filePath);
       if (fs.existsSync(dir)) void shell.openPath(dir);
+    }
+  });
+
+  ipcMain.handle('shell:copyFileToClipboard', async (_e, filePath: string) => {
+    if (!fs.existsSync(filePath)) {
+      throw new Error('File not found');
+    }
+    if (process.platform === 'darwin') {
+      const escaped = filePath.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      await execFileAsync('osascript', ['-e', `set the clipboard to (POSIX file "${escaped}")`]);
+    } else if (process.platform === 'win32') {
+      const escaped = filePath.replace(/'/g, "''");
+      await execFileAsync('powershell', ['-NoProfile', '-Command', `Set-Clipboard -Path '${escaped}'`]);
+    } else {
+      clipboard.writeText(filePath);
     }
   });
 
@@ -234,11 +366,17 @@ app.whenReady().then(() => {
   createTray();
   createWindow();
   startClipboardWatcher();
+  registerGlobalShortcuts();
+  applyLoginItem(store.getSettings().launchAtStartup);
   engine.updateYtDlpSilently();
 
   app.on('activate', () => {
     showMainWindow();
   });
+});
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
 });
 
 app.on('before-quit', () => {
