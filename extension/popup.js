@@ -1,10 +1,11 @@
 const statusPill = document.getElementById('status-pill');
 const collectionSelect = document.getElementById('collection-select');
+const formatSelect = document.getElementById('format-select');
 const downloadTabBtn = document.getElementById('download-tab-btn');
 const jobsList = document.getElementById('jobs-list');
 
 async function init() {
-  const stored = await chrome.storage.local.get(['selectedCollection']);
+  const stored = await chrome.storage.local.get(['selectedCollection', 'selectedFormat']);
   const health = await chrome.runtime.sendMessage({ type: 'CHECK_HEALTH' });
 
   if (health && health.ok) {
@@ -20,6 +21,7 @@ async function init() {
       collectionSelect.appendChild(opt);
     }
     collectionSelect.value = stored.selectedCollection || health.data.defaultCollection || collections[0];
+    formatSelect.value = stored.selectedFormat || health.data.defaultFormat || 'mp4';
     downloadTabBtn.disabled = false;
   } else {
     statusPill.textContent = 'App Offline';
@@ -33,7 +35,7 @@ async function init() {
     for (const j of jobs.slice(0, 6)) {
       const div = document.createElement('div');
       div.className = 'job-item';
-      div.textContent = `[${j.status}] ${j.creatorHandle || j.platform} — ${j.title || j.url}`;
+      div.textContent = `[${j.status}] ${(j.format || 'mp4').toUpperCase()} · ${j.creatorHandle || j.platform} — ${j.title || j.url}`;
       jobsList.appendChild(div);
     }
   }
@@ -41,6 +43,10 @@ async function init() {
 
 collectionSelect.addEventListener('change', async () => {
   await chrome.storage.local.set({ selectedCollection: collectionSelect.value });
+});
+
+formatSelect.addEventListener('change', async () => {
+  await chrome.storage.local.set({ selectedFormat: formatSelect.value });
 });
 
 downloadTabBtn.addEventListener('click', async () => {
@@ -51,12 +57,13 @@ downloadTabBtn.addEventListener('click', async () => {
   const res = await chrome.runtime.sendMessage({
     type: 'ENQUEUE_DOWNLOAD',
     url: tab.url,
-    collection: collectionSelect.value
+    collection: collectionSelect.value,
+    format: formatSelect.value
   });
   downloadTabBtn.textContent = res && res.ok ? 'Queued ✓' : 'Failed';
   setTimeout(() => {
     downloadTabBtn.disabled = false;
-    downloadTabBtn.textContent = 'Save Current Tab Video';
+    downloadTabBtn.textContent = 'Save Current Tab';
   }, 1500);
 });
 

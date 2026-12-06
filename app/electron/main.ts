@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, shell, Tray } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AppSettings, EnqueueRequest, LibraryItem } from '../shared/types';
@@ -9,6 +9,8 @@ import { isSupportedSocialUrl } from './organizer';
 import { AppStore } from './store';
 
 let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let isQuitting = false;
 let store: AppStore;
 let engine: DownloadEngine;
 let downloader: DownloadManager;
@@ -16,10 +18,72 @@ let bridge: LocalBridgeServer;
 let lastClipboardText = '';
 let clipboardTimer: NodeJS.Timeout | null = null;
 
+function createTrayIcon(): Electron.NativeImage {
+  // 16x16 clean minimalist rounded-square play glyph SVG
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18">
+    <rect x="1" y="1" width="16" height="16" rx="4" fill="#6366f1"/>
+    <polygon points="7,5.5 13,9 7,12.5" fill="#ffffff"/>
+  </svg>`;
+  const img = nativeImage.createFromDataURL(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`);
+  return img.resize({ width: 16, height: 16 });
+}
+
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function updateTrayMenu(): void {
+  if (!tray) return;
+  const settings = store.getSettings();
+  const menu = Menu.buildFromTemplate([
+    { label: 'VaultClip', enabled: false },
+    { type: 'separator' },
+    { label: 'Open Window', click: () => showMainWindow() },
+    {
+      label: settings.autoWatchClipboard ? 'Clipboard Watch: ON' : 'Clipboard Watch: OFF',
+      click: () => {
+        store.updateSettings({ autoWatchClipboard: !store.getSettings().autoWatchClipboard });
+        updateTrayMenu();
+      }
+    },
+    {
+      label: 'Open Downloads Folder',
+      click: () => {
+        const root = store.getSettings().downloadRoot;
+        fs.mkdirSync(root, { recursive: true });
+        void shell.openPath(root);
+      }
+    },
+    { type: 'separator' },
+    {
+      label: 'Quit VaultClip',
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      }
+    }
+  ]);
+  tray.setContextMenu(menu);
+}
+
+function createTray(): void {
+  if (tray) return;
+  tray = new Tray(createTrayIcon());
+  tray.setToolTip('VaultClip — Organized Video Downloader');
+  updateTrayMenu();
+  tray.on('click', () => showMainWindow());
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
-    width: 1160,
-    height: 780,
+    width: 1180,
+    height: 790,
     minWidth: 920,
     minHeight: 640,
     backgroundColor: '#0b0d12',
@@ -37,6 +101,13 @@ function createWindow(): void {
   } else {
     void mainWindow.loadFile(path.join(__dirname, '..', '..', 'dist', 'index.html'));
   }
+
+  mainWindow.on('close', (e) => {
+    if (!isQuitting && store.getSettings().minimizeToTray) {
+      e.preventDefault();
+      mainWindow?.hide();
+    }
+  });
 
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -67,6 +138,7 @@ function startClipboardWatcher(): void {
       downloader.enqueue({
         url: current,
         collection: settings.defaultCollection,
+        format: settings.defaultFormat,
         source: 'clipboard'
       });
     }
@@ -75,7 +147,11 @@ function startClipboardWatcher(): void {
 
 function registerIpcHandlers(): void {
   ipcMain.handle('settings:get', () => store.getSettings());
-  ipcMain.handle('settings:update', (_e, patch: Partial<AppSettings>) => store.updateSettings(patch));
+  ipcMain.handle('settings:update', (_e, patch: Partial<AppSettings>) => {
+    const updated = store.updateSettings(patch);
+    updateTrayMenu();
+    return updated;
+  });
 
   ipcMain.handle('library:get', () => store.getLibrary());
   ipcMain.handle('library:updateItem', (_e, id: string, patch: Partial<LibraryItem>) => {
@@ -142,25 +218,31 @@ app.whenReady().then(() => {
     }
   });
 
+  downloader.onComplete((item) => {
+    if (store.getSettings().notifyOnComplete && Notification.isSupported()) {
+      const notif = new Notification({
+        title: `VaultClip — ${item.creatorHandle}`,
+        body: `${item.title} (${item.format.toUpperCase()})`
+      });
+      notif.on('click', () => showMainWindow());
+      notif.show();
+    }
+  });
+
   registerIpcHandlers();
   bridge.start();
+  createTray();
   createWindow();
   startClipboardWatcher();
+  engine.updateYtDlpSilently();
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    }
+    showMainWindow();
   });
 });
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
-});
-
 app.on('before-quit', () => {
+  isQuitting = true;
   if (clipboardTimer) clearInterval(clipboardTimer);
   bridge?.stop();
 });

@@ -6,17 +6,20 @@ import {
   ExternalLink,
   FolderOpen,
   Library,
+  Play,
   Plus,
   RefreshCw,
   Search,
   Settings as SettingsIcon,
   Sparkles,
   Trash2,
-  Video
+  Video,
+  X
 } from 'lucide-react';
 import type {
   AppSettings,
   CookiesBrowser,
+  DownloadFormat,
   DownloadJob,
   EngineStatus,
   LibraryItem,
@@ -38,12 +41,12 @@ const STRINGS = {
     engineMissing: 'İndirme motoru (yt-dlp) henüz kurulu değil. Tek tıkla kurup hemen indirmeye başlayabilirsin.',
     installEngine: 'Motoru Kur (yt-dlp)',
     installing: 'Kuruluyor...',
-    pastePlaceholder: 'Twitter/X, Instagram veya TikTok linkini yapıştır (yapıştırınca otomatik başlar)...',
+    pastePlaceholder: 'Bir veya birden fazla Twitter/X, Instagram veya TikTok linki yapıştır (her satıra bir link)...',
     downloadBtn: 'İndir',
     activeQueue: 'İndirme Kuyruğu',
     clearDone: 'Tamamlananları Temizle',
     emptyQueue: 'Henüz aktif indirme yok. Yukarıya link yapıştır veya tarayıcı eklentisinden tıkla.',
-    searchPlaceholder: 'Başlık, @kullanıcı veya dosya ara...',
+    searchPlaceholder: 'Başlık, @kullanıcı, #etiket veya dosya ara...',
     allPlatforms: 'Tüm Platformlar',
     allCollections: 'Tüm Koleksiyonlar',
     allCreators: 'Tüm Üreticiler',
@@ -59,6 +62,8 @@ const STRINGS = {
     newCollectionPlaceholder: 'Yeni koleksiyon adı...',
     add: 'Ekle',
     autoPaste: 'Link yapıştırınca otomatik indir',
+    minimizeToTray: 'Pencereyi kapatınca sistem tepsisinde (arka planda) çalışmaya devam et',
+    notifyOnComplete: 'İndirme tamamlanınca masaüstü bildirimi göster',
     language: 'Dil / Language',
     extensionGuideTitle: 'Tarayıcı Eklentisi (Chrome / Edge / Brave / Arc)',
     extensionGuideBody:
@@ -74,12 +79,12 @@ const STRINGS = {
     engineMissing: 'Download engine (yt-dlp) is not installed yet. Install it in one click to start downloading.',
     installEngine: 'Install Engine (yt-dlp)',
     installing: 'Installing...',
-    pastePlaceholder: 'Paste X/Twitter, Instagram, or TikTok URL (auto-downloads on paste)...',
+    pastePlaceholder: 'Paste one or multiple X/Twitter, Instagram, or TikTok URLs (one per line)...',
     downloadBtn: 'Download',
     activeQueue: 'Download Queue',
     clearDone: 'Clear Finished',
     emptyQueue: 'No downloads yet. Paste a link above or click Save from the browser extension.',
-    searchPlaceholder: 'Search title, @creator, or file...',
+    searchPlaceholder: 'Search title, @creator, #tag, or file...',
     allPlatforms: 'All Platforms',
     allCollections: 'All Collections',
     allCreators: 'All Creators',
@@ -95,6 +100,8 @@ const STRINGS = {
     newCollectionPlaceholder: 'New collection name...',
     add: 'Add',
     autoPaste: 'Auto-download immediately on paste',
+    minimizeToTray: 'Keep running in system tray / menu bar when window is closed',
+    notifyOnComplete: 'Show desktop notification when a download completes',
     language: 'Language / Dil',
     extensionGuideTitle: 'Browser Extension (Chrome / Edge / Brave / Arc)',
     extensionGuideBody:
@@ -106,6 +113,13 @@ function formatBytes(bytes: number): string {
   if (!bytes) return '0 MB';
   const mb = bytes / (1024 * 1024);
   return `${mb.toFixed(1)} MB`;
+}
+
+function formatDuration(seconds: number | null): string {
+  if (!seconds || seconds <= 0) return '';
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
 }
 
 function platformLabel(p: Platform): string {
@@ -130,6 +144,13 @@ function presetPreview(preset: OrganizationPreset, root: string): string {
   }
 }
 
+function extractUrlsFromText(text: string): string[] {
+  return text
+    .split(/[\r\n\s]+/)
+    .map((s) => s.trim())
+    .filter((s) => /^https?:\/\//i.test(s));
+}
+
 export default function App() {
   const [tab, setTab] = useState<Tab>('download');
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -139,12 +160,14 @@ export default function App() {
 
   const [urlInput, setUrlInput] = useState('');
   const [selectedCollection, setSelectedCollection] = useState('Inbox');
+  const [selectedFormat, setSelectedFormat] = useState<DownloadFormat>('mp4');
   const [newCollection, setNewCollection] = useState('');
 
   const [search, setSearch] = useState('');
   const [filterPlatform, setFilterPlatform] = useState<'all' | Platform>('all');
   const [filterCollection, setFilterCollection] = useState('all');
   const [filterCreator, setFilterCreator] = useState('all');
+  const [playingItem, setPlayingItem] = useState<LibraryItem | null>(null);
 
   useEffect(() => {
     void Promise.all([
@@ -155,6 +178,7 @@ export default function App() {
     ]).then(([s, e, j, l]) => {
       setSettings(s);
       setSelectedCollection(s.defaultCollection || 'Inbox');
+      setSelectedFormat(s.defaultFormat || 'mp4');
       setEngine(e);
       setJobs(j);
       setLibrary(l);
@@ -178,7 +202,7 @@ export default function App() {
   }, [library]);
 
   const filteredLibrary = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = search.trim().toLowerCase().replace(/^#/, '');
     return library.filter((item) => {
       if (filterPlatform !== 'all' && item.platform !== filterPlatform) return false;
       if (filterCollection !== 'all' && item.collection !== filterCollection) return false;
@@ -188,27 +212,32 @@ export default function App() {
         item.title.toLowerCase().includes(q) ||
         item.creatorHandle.toLowerCase().includes(q) ||
         item.fileName.toLowerCase().includes(q) ||
-        item.collection.toLowerCase().includes(q)
+        item.collection.toLowerCase().includes(q) ||
+        (item.tags || []).some((tag) => tag.toLowerCase().includes(q))
       );
     });
   }, [library, search, filterPlatform, filterCollection, filterCreator]);
 
-  const triggerDownload = async (rawUrl: string) => {
-    const trimmed = rawUrl.trim();
-    if (!trimmed) return;
-    await window.vaultclip.enqueue({
-      url: trimmed,
-      collection: selectedCollection,
-      source: 'app'
-    });
+  const triggerDownloadMany = async (rawText: string) => {
+    const urls = extractUrlsFromText(rawText);
+    if (urls.length === 0) return;
+    for (const u of urls) {
+      await window.vaultclip.enqueue({
+        url: u,
+        collection: selectedCollection,
+        format: selectedFormat,
+        source: 'app'
+      });
+    }
     setUrlInput('');
   };
 
-  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const pasted = e.clipboardData.getData('text').trim();
-    if (settings?.autoDownloadOnPaste && /^https?:\/\//i.test(pasted)) {
+    const urls = extractUrlsFromText(pasted);
+    if (settings?.autoDownloadOnPaste && urls.length > 0) {
       e.preventDefault();
-      void triggerDownload(pasted);
+      void triggerDownloadMany(pasted);
     }
   };
 
@@ -304,16 +333,33 @@ export default function App() {
                 className="paste-box"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void triggerDownload(urlInput);
+                  void triggerDownloadMany(urlInput);
                 }}
               >
-                <input
-                  className="input input-grow"
+                <textarea
+                  className="input textarea-url"
+                  rows={1}
                   value={urlInput}
                   onChange={(e) => setUrlInput(e.target.value)}
                   onPaste={handlePaste}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      void triggerDownloadMany(urlInput);
+                    }
+                  }}
                   placeholder={t.pastePlaceholder}
                 />
+                <select
+                  className="select"
+                  value={selectedFormat}
+                  onChange={(e) => setSelectedFormat(e.target.value as DownloadFormat)}
+                  title="Format"
+                >
+                  <option value="mp4">MP4</option>
+                  <option value="mp3">MP3</option>
+                  <option value="gif">GIF</option>
+                </select>
                 <select
                   className="select"
                   value={selectedCollection}
@@ -325,7 +371,7 @@ export default function App() {
                     </option>
                   ))}
                 </select>
-                <button className="btn btn-primary" type="submit" disabled={!urlInput.trim()}>
+                <button className="btn btn-primary" type="submit" disabled={extractUrlsFromText(urlInput).length === 0}>
                   <Download size={15} />
                   {t.downloadBtn}
                 </button>
@@ -351,6 +397,7 @@ export default function App() {
                       <div className="job-top">
                         <div className="job-meta">
                           <span className={`platform-tag platform-${job.platform}`}>{job.platform}</span>
+                          <span className="thumb-pill">{job.format}</span>
                           <span className="job-title">
                             {job.creatorHandle ? `${job.creatorHandle} — ` : ''}
                             {job.title || job.url}
@@ -452,6 +499,23 @@ export default function App() {
               <div className="library-grid">
                 {filteredLibrary.map((item) => (
                   <div className="lib-card" key={item.id}>
+                    <div className="lib-thumb-wrap" onClick={() => setPlayingItem(item)}>
+                      {item.thumbnailUrl ? (
+                        <img className="lib-thumb-img" src={item.thumbnailUrl} alt={item.title} loading="lazy" />
+                      ) : (
+                        <Video size={32} color="#64748b" />
+                      )}
+                      <div className="lib-thumb-overlay">
+                        <div className="play-circle">
+                          <Play size={18} fill="#fff" />
+                        </div>
+                      </div>
+                      <div className="thumb-badges">
+                        <span className="thumb-pill">{item.format || 'mp4'}</span>
+                        {item.duration ? <span className="thumb-pill">{formatDuration(item.duration)}</span> : null}
+                      </div>
+                    </div>
+
                     <div className="lib-card-head">
                       <span className={`platform-tag platform-${item.platform}`}>
                         {platformLabel(item.platform)}
@@ -462,6 +526,21 @@ export default function App() {
                     <div className="lib-title" title={item.title}>
                       {item.title}
                     </div>
+
+                    {item.tags && item.tags.length > 0 && (
+                      <div className="tag-row">
+                        {item.tags.slice(0, 5).map((tag) => (
+                          <button
+                            key={tag}
+                            type="button"
+                            className="tag-chip"
+                            onClick={() => setSearch(tag)}
+                          >
+                            #{tag}
+                          </button>
+                        ))}
+                      </div>
+                    )}
 
                     <div className="lib-path" title={item.filePath}>
                       {item.filePath.replace(settings.downloadRoot, 'VaultClip')}
@@ -620,6 +699,28 @@ export default function App() {
               </div>
 
               <div className="field">
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13 }}>
+                  <input
+                    type="checkbox"
+                    checked={settings.minimizeToTray}
+                    onChange={(e) => void updateSettings({ minimizeToTray: e.target.checked })}
+                  />
+                  {t.minimizeToTray}
+                </label>
+              </div>
+
+              <div className="field">
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13 }}>
+                  <input
+                    type="checkbox"
+                    checked={settings.notifyOnComplete}
+                    onChange={(e) => void updateSettings({ notifyOnComplete: e.target.checked })}
+                  />
+                  {t.notifyOnComplete}
+                </label>
+              </div>
+
+              <div className="field">
                 <label className="field-label">{t.language}</label>
                 <select
                   className="select"
@@ -635,7 +736,7 @@ export default function App() {
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <div className="hint">
                     yt-dlp: {engine?.ytDlpInstalled ? `v${engine.ytDlpVersion}` : 'Not installed'} · ffmpeg:{' '}
-                    {engine?.ffmpegInstalled ? 'Ready' : 'Optional (not found)'}
+                    {engine?.ffmpegInstalled ? 'Ready' : 'Not found'}
                   </div>
                   <button
                     className="btn btn-sm"
@@ -659,6 +760,58 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {playingItem && (
+        <div className="modal-backdrop" onClick={() => setPlayingItem(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="section-header" style={{ marginBottom: 0 }}>
+              <div>
+                <div className="section-title">{playingItem.creatorHandle}</div>
+                <div className="hint">{playingItem.title}</div>
+              </div>
+              <button className="btn btn-sm" onClick={() => setPlayingItem(null)}>
+                <X size={15} />
+              </button>
+            </div>
+
+            {playingItem.format === 'mp3' ? (
+              <audio
+                className="modal-media"
+                controls
+                autoPlay
+                src={`http://127.0.0.1:${settings.bridgePort}/media?id=${playingItem.id}`}
+              />
+            ) : playingItem.format === 'gif' ? (
+              <img
+                className="modal-media"
+                style={{ objectFit: 'contain' }}
+                src={`http://127.0.0.1:${settings.bridgePort}/media?id=${playingItem.id}`}
+                alt={playingItem.title}
+              />
+            ) : (
+              <video
+                className="modal-media"
+                controls
+                autoPlay
+                src={`http://127.0.0.1:${settings.bridgePort}/media?id=${playingItem.id}`}
+              />
+            )}
+
+            <div className="lib-footer">
+              <span className="hint">
+                {playingItem.fileName} · {formatBytes(playingItem.fileSize)}
+              </span>
+              <button
+                className="btn btn-sm"
+                onClick={() => void window.vaultclip.revealFile(playingItem.filePath)}
+              >
+                <FolderOpen size={13} />
+                {t.reveal}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

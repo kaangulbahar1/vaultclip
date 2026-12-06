@@ -10,13 +10,18 @@ export type CookiesBrowser = 'none' | 'chrome' | 'safari' | 'edge' | 'firefox' |
 
 export type VideoQuality = 'best' | '1080p' | '720p';
 
+export type DownloadFormat = 'mp4' | 'mp3' | 'gif';
+
 export interface AppSettings {
   downloadRoot: string;
   organizationPreset: OrganizationPreset;
   defaultCollection: string;
+  defaultFormat: DownloadFormat;
   collections: string[];
   autoWatchClipboard: boolean;
   autoDownloadOnPaste: boolean;
+  minimizeToTray: boolean;
+  notifyOnComplete: boolean;
   cookiesBrowser: CookiesBrowser;
   quality: VideoQuality;
   bridgePort: number;
@@ -33,6 +38,7 @@ export interface LibraryItem {
   title: string;
   collection: string;
   tags: string[];
+  format: DownloadFormat;
   filePath: string;
   fileName: string;
   fileSize: number;
@@ -56,6 +62,7 @@ export interface DownloadJob {
   url: string;
   platform: Platform;
   collection: string;
+  format: DownloadFormat;
   tags: string[];
   source: 'app' | 'clipboard' | 'extension';
   status: JobStatus;
@@ -79,6 +86,7 @@ export interface EngineStatus {
 export interface EnqueueRequest {
   url: string;
   collection?: string;
+  format?: DownloadFormat;
   tags?: string[];
   source?: 'app' | 'clipboard' | 'extension';
   force?: boolean;

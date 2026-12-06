@@ -7,6 +7,7 @@ import { buildOrganizedPath, detectPlatform, extractVideoKey } from './organizer
 import { AppStore } from './store';
 
 type Listener = () => void;
+type CompleteListener = (item: LibraryItem) => void;
 
 function moveFileSafe(src: string, dest: string): void {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -40,6 +41,7 @@ export class DownloadManager {
   private activeCount = 0;
   private readonly maxConcurrency = 2;
   private listeners = new Set<Listener>();
+  private completeListeners = new Set<CompleteListener>();
 
   constructor(
     private readonly store: AppStore,
@@ -50,6 +52,13 @@ export class DownloadManager {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  }
+
+  onComplete(listener: CompleteListener): () => void {
+    this.completeListeners.add(listener);
+    return () => {
+      this.completeListeners.delete(listener);
     };
   }
 
@@ -75,18 +84,21 @@ export class DownloadManager {
     const settings = this.store.getSettings();
     const platform = detectPlatform(cleanUrl);
     const collection = (req.collection || settings.defaultCollection || 'Inbox').trim();
+    const format = req.format || settings.defaultFormat || 'mp4';
     const tags = Array.isArray(req.tags) ? req.tags.filter(Boolean) : [];
     const source = req.source || 'app';
 
-    const videoKey = extractVideoKey(cleanUrl, platform);
+    const baseKey = extractVideoKey(cleanUrl, platform);
+    const videoKey = `${baseKey}:${format}`;
     if (!req.force) {
-      const existing = this.store.findByVideoKey(videoKey);
+      const existing = this.store.findByVideoKey(videoKey) || (format === 'mp4' ? this.store.findByVideoKey(baseKey) : undefined);
       if (existing) {
         const dupJob: DownloadJob = {
           id: crypto.randomUUID(),
           url: cleanUrl,
           platform,
           collection,
+          format,
           tags,
           source,
           status: 'duplicate',
@@ -104,6 +116,7 @@ export class DownloadManager {
       const activeSame = this.jobs.find(
         (j) =>
           j.url === cleanUrl &&
+          j.format === format &&
           (j.status === 'queued' || j.status === 'fetching_info' || j.status === 'downloading' || j.status === 'organizing')
       );
       if (activeSame) {
@@ -116,6 +129,7 @@ export class DownloadManager {
       url: cleanUrl,
       platform,
       collection,
+      format,
       tags,
       source,
       status: 'queued',
@@ -167,18 +181,19 @@ export class DownloadManager {
       }
 
       this.updateJob(job.id, { status: 'downloading', progress: 10 });
-      const downloadedPath = await this.engine.downloadToDir(job.url, stagingDir, settings, (pct) => {
+      const downloadedPath = await this.engine.downloadToDir(job.url, stagingDir, job.format, settings, (pct) => {
         const mapped = 10 + Math.round(pct * 0.8);
         this.updateJob(job.id, { progress: mapped });
       });
 
       this.updateJob(job.id, { status: 'organizing', progress: 95 });
 
-      const ext = path.extname(downloadedPath) || '.mp4';
+      const ext = path.extname(downloadedPath) || `.${job.format}`;
       const shortId = meta?.id || path.basename(downloadedPath, ext) || job.id.slice(0, 8);
       const creatorHandle = meta?.creatorHandle || `${job.platform}_user`;
       const creatorName = meta?.creatorName || creatorHandle;
-      const title = meta?.title || `${job.platform} video`;
+      const title = meta?.title || `${job.platform} ${job.format}`;
+      const mergedTags = Array.from(new Set([...(job.tags || []), ...(meta?.tags || [])]));
 
       const organized = buildOrganizedPath({
         downloadRoot: settings.downloadRoot,
@@ -196,16 +211,18 @@ export class DownloadManager {
       moveFileSafe(downloadedPath, finalPath);
       const stats = fs.statSync(finalPath);
 
+      const baseKey = extractVideoKey(job.url, job.platform, meta?.id);
       const item: LibraryItem = {
         id: crypto.randomUUID(),
-        videoKey: extractVideoKey(job.url, job.platform, meta?.id),
+        videoKey: `${baseKey}:${job.format}`,
         url: job.url,
         platform: job.platform,
         creatorHandle: creatorHandle.startsWith('@') ? creatorHandle : `@${creatorHandle}`,
         creatorName,
         title,
         collection: job.collection,
-        tags: job.tags,
+        tags: mergedTags,
+        format: job.format,
         filePath: finalPath,
         fileName: path.basename(finalPath),
         fileSize: stats.size,
@@ -223,6 +240,9 @@ export class DownloadManager {
         creatorHandle: item.creatorHandle,
         filePath: item.filePath
       });
+      for (const cb of this.completeListeners) {
+        cb(item);
+      }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       this.updateJob(job.id, {

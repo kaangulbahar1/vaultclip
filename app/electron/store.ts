@@ -21,9 +21,12 @@ export function getDefaultSettings(): AppSettings {
     downloadRoot: getDefaultDownloadRoot(),
     organizationPreset: 'platform_creator_month',
     defaultCollection: 'Inbox',
+    defaultFormat: 'mp4',
     collections: ['Inbox', 'Inspiration', 'Memes', 'Edits', 'Reference'],
     autoWatchClipboard: false,
     autoDownloadOnPaste: true,
+    minimizeToTray: true,
+    notifyOnComplete: true,
     cookiesBrowser: 'none',
     quality: 'best',
     bridgePort: 47821,
@@ -72,7 +75,13 @@ export class AppStore {
       if (fs.existsSync(this.libraryPath)) {
         const raw = fs.readFileSync(this.libraryPath, 'utf-8');
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed as LibraryItem[];
+        if (Array.isArray(parsed)) {
+          return (parsed as LibraryItem[]).map((item) => ({
+            ...item,
+            format: item.format || 'mp4',
+            tags: Array.isArray(item.tags) ? item.tags : []
+          }));
+        }
       }
     } catch {
       // ignore corrupted library

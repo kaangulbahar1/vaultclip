@@ -19,6 +19,11 @@
         gap: 8px;
         margin-bottom: 12px;
       }
+      .grid-2 {
+        display: grid;
+        grid-template-columns: 1fr 90px;
+        gap: 8px;
+      }
       .title {
         font-weight: 700;
         font-size: 15px;
@@ -86,12 +91,24 @@
       <span id="status-pill" class="pill">Checking...</span>
     </div>
 
-    <label for="collection-select">Target Collection</label>
-    <select id="collection-select">
-      <option value="Inbox">Inbox</option>
-    </select>
+    <div class="grid-2">
+      <div>
+        <label for="collection-select">Collection</label>
+        <select id="collection-select">
+          <option value="Inbox">Inbox</option>
+        </select>
+      </div>
+      <div>
+        <label for="format-select">Format</label>
+        <select id="format-select">
+          <option value="mp4">MP4</option>
+          <option value="mp3">MP3</option>
+          <option value="gif">GIF</option>
+        </select>
+      </div>
+    </div>
 
-    <button id="download-tab-btn">Save Current Tab Video</button>
+    <button id="download-tab-btn">Save Current Tab</button>
 
     <div class="jobs" id="jobs-list"></div>
 

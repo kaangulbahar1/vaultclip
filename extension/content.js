@@ -17,11 +17,53 @@
     });
   }
 
+  function pollJobUntilDone(btn, jobId) {
+    let attempts = 0;
+    const timer = setInterval(async () => {
+      attempts += 1;
+      if (attempts > 40) {
+        clearInterval(timer);
+        return;
+      }
+      const res = await sendMessage({ type: 'GET_STATUS' });
+      if (!res || !res.ok || !res.data?.jobs) return;
+      const job = res.data.jobs.find((j) => j.id === jobId);
+      if (!job) return;
+
+      if (job.status === 'completed' || job.status === 'duplicate') {
+        btn.textContent = 'Saved ✓';
+        btn.classList.remove('error');
+        btn.classList.add('saved');
+        clearInterval(timer);
+      } else if (job.status === 'failed') {
+        btn.textContent = 'Failed';
+        btn.classList.remove('saved');
+        btn.classList.add('error');
+        btn.title = job.error || 'Download failed';
+        clearInterval(timer);
+      } else if (job.status === 'downloading') {
+        btn.textContent = `${job.progress}%`;
+      } else if (job.status === 'organizing') {
+        btn.textContent = 'Saving...';
+      }
+    }, 1500);
+  }
+
   function createButton(getUrl, extraClass = '') {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `vaultclip-btn ${extraClass}`.trim();
     btn.textContent = 'Save';
+
+    const initialUrl = getUrl();
+    if (initialUrl) {
+      void sendMessage({ type: 'CHECK_URL', url: initialUrl }).then((res) => {
+        if (res && res.ok && res.data?.exists) {
+          btn.textContent = 'Saved ✓';
+          btn.classList.add('saved');
+        }
+      });
+    }
 
     btn.addEventListener('click', async (e) => {
       e.preventDefault();
@@ -34,14 +76,22 @@
         return;
       }
 
-      btn.textContent = 'Saving...';
+      btn.textContent = 'Queue...';
       btn.classList.remove('error', 'saved');
 
       const res = await sendMessage({ type: 'ENQUEUE_DOWNLOAD', url: targetUrl });
       if (res && res.ok) {
-        const status = res.data?.job?.status;
-        btn.textContent = status === 'duplicate' ? 'Already Saved ✓' : 'Queued ✓';
-        btn.classList.add('saved');
+        const job = res.data?.job;
+        if (job?.status === 'duplicate' || job?.status === 'completed') {
+          btn.textContent = 'Saved ✓';
+          btn.classList.add('saved');
+        } else if (job?.id) {
+          btn.textContent = 'Queued...';
+          pollJobUntilDone(btn, job.id);
+        } else {
+          btn.textContent = 'Queued ✓';
+          btn.classList.add('saved');
+        }
       } else {
         btn.textContent = 'Open App';
         btn.classList.add('error');

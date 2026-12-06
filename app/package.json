@@ -12,6 +12,7 @@
     "dist:win": "npm run build && electron-builder --win"
   },
   "dependencies": {
+    "ffmpeg-static": "^5.3.0",
     "lucide-react": "^0.469.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
@@ -36,8 +37,13 @@
       "dist/**/*",
       "dist-electron/**/*"
     ],
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**"
+    ],
+    "afterSign": "scripts/afterSign.js",
     "mac": {
       "category": "public.app-category.utilities",
+      "identity": null,
       "target": [
         "dmg",
         "zip"

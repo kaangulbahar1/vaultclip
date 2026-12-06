@@ -3,7 +3,7 @@ import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { AppSettings, EngineStatus } from '../shared/types';
+import { AppSettings, DownloadFormat, EngineStatus } from '../shared/types';
 
 const execFileAsync = promisify(execFile);
 
@@ -15,6 +15,14 @@ export interface VideoMetadata {
   duration: number | null;
   thumbnailUrl: string | null;
   uploadDate: Date | null;
+  tags: string[];
+}
+
+function extractHashtags(text: string): string[] {
+  const matches = text.match(/#([a-zA-Z0-9_\u00C0-\u024F]{2,30})/g);
+  if (!matches) return [];
+  const unique = new Set(matches.map((m) => m.slice(1).toLowerCase()));
+  return Array.from(unique).slice(0, 8);
 }
 
 export class DownloadEngine {
@@ -62,6 +70,17 @@ export class DownloadEngine {
 
   async findFfmpeg(): Promise<string | null> {
     const candidates: string[] = [];
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const bundled = require('ffmpeg-static') as string | null;
+      if (bundled) {
+        candidates.push(bundled.replace('app.asar', 'app.asar.unpacked'));
+        candidates.push(bundled);
+      }
+    } catch {
+      // ffmpeg-static not available
+    }
+
     if (process.platform === 'darwin') {
       candidates.push('/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg');
     } else if (process.platform === 'linux') {
@@ -123,6 +142,15 @@ export class DownloadEngine {
     }
   }
 
+  updateYtDlpSilently(): void {
+    const localPath = this.getLocalYtDlpPath();
+    if (!fs.existsSync(localPath)) return;
+    const child = spawn(localPath, ['-U'], { windowsHide: true, stdio: 'ignore' });
+    child.on('error', () => {
+      // ignore background update error
+    });
+  }
+
   private buildCommonArgs(settings: AppSettings, ffmpegPath: string | null): string[] {
     const args: string[] = ['--no-playlist', '--no-warnings'];
     if (ffmpegPath) {
@@ -154,15 +182,13 @@ export class DownloadEngine {
 
     const data = JSON.parse(stdout) as Record<string, unknown>;
     const id = String(data.id || '');
-    const title = String(data.title || data.description || 'video').slice(0, 120);
+    const rawTitle = String(data.title || data.description || 'video');
+    const rawDesc = String(data.description || '');
+    const title = rawTitle.slice(0, 120);
     const uploaderId = String(data.uploader_id || data.channel_id || '').trim();
     const uploader = String(data.uploader || data.channel || data.creator || '').trim();
 
     let creatorHandle = uploaderId || uploader || 'unknown';
-    if (!creatorHandle.startsWith('@') && uploaderId) {
-      creatorHandle = uploaderId;
-    }
-    // For X/Twitter, yt-dlp provides uploader_id (handle) and uploader (display name)
     if (data.uploader_url && typeof data.uploader_url === 'string') {
       const m = data.uploader_url.match(/(?:x\.com|twitter\.com|tiktok\.com|instagram\.com)\/(@?[A-Za-z0-9_.-]+)/);
       if (m && m[1]) {
@@ -185,6 +211,7 @@ export class DownloadEngine {
       : null;
 
     const thumbnailUrl = typeof data.thumbnail === 'string' ? data.thumbnail : null;
+    const tags = extractHashtags(`${rawTitle} ${rawDesc}`);
 
     return {
       id,
@@ -193,13 +220,15 @@ export class DownloadEngine {
       creatorName: uploader || creatorHandle,
       duration,
       thumbnailUrl,
-      uploadDate
+      uploadDate,
+      tags
     };
   }
 
   async downloadToDir(
     url: string,
     stagingDir: string,
+    format: DownloadFormat,
     settings: AppSettings,
     onProgress: (percent: number) => void
   ): Promise<string> {
@@ -208,25 +237,31 @@ export class DownloadEngine {
       throw new Error('yt-dlp is not installed. Click "Install Engine" in Settings.');
     }
     const ffmpegPath = await this.findFfmpeg();
-    fs.mkdirSync(stagingDir, { recursive: true });
+    if ((format === 'mp3' || format === 'gif') && !ffmpegPath) {
+      throw new Error(`ffmpeg is required for ${format.toUpperCase()} conversion.`);
+    }
 
+    fs.mkdirSync(stagingDir, { recursive: true });
     const outputTemplate = path.join(stagingDir, '%(id)s.%(ext)s');
     const args = [
       ...this.buildCommonArgs(settings, ffmpegPath),
       '--newline',
       '--progress',
-      '--merge-output-format',
-      'mp4',
       '-o',
       outputTemplate
     ];
 
-    if (settings.quality === '1080p') {
-      args.push('-S', 'res:1080,ext:mp4:m4a');
-    } else if (settings.quality === '720p') {
-      args.push('-S', 'res:720,ext:mp4:m4a');
+    if (format === 'mp3') {
+      args.push('-x', '--audio-format', 'mp3', '--audio-quality', '0');
     } else {
-      args.push('-S', 'ext:mp4:m4a');
+      args.push('--merge-output-format', 'mp4');
+      if (settings.quality === '1080p') {
+        args.push('-S', 'res:1080,ext:mp4:m4a');
+      } else if (settings.quality === '720p') {
+        args.push('-S', 'res:720,ext:mp4:m4a');
+      } else {
+        args.push('-S', 'ext:mp4:m4a');
+      }
     }
 
     args.push(url);
@@ -244,8 +279,7 @@ export class DownloadEngine {
       };
 
       child.stdout.on('data', (chunk: Buffer) => {
-        const text = chunk.toString('utf-8');
-        text.split(/\r?\n/).forEach(handleLine);
+        chunk.toString('utf-8').split(/\r?\n/).forEach(handleLine);
       });
 
       child.stderr.on('data', (chunk: Buffer) => {
@@ -269,8 +303,39 @@ export class DownloadEngine {
     if (files.length === 0) {
       throw new Error('Download finished but no output file was produced.');
     }
-    // Prefer mp4 if multiple
+
+    if (format === 'mp3') {
+      const mp3 = files.find((f) => f.toLowerCase().endsWith('.mp3')) || files[0];
+      return path.join(stagingDir, mp3);
+    }
+
     const mp4 = files.find((f) => f.toLowerCase().endsWith('.mp4')) || files[0];
-    return path.join(stagingDir, mp4);
+    const mp4Path = path.join(stagingDir, mp4);
+
+    if (format === 'gif' && ffmpegPath) {
+      const gifPath = path.join(stagingDir, `${path.parse(mp4).name}.gif`);
+      await execFileAsync(
+        ffmpegPath,
+        [
+          '-y',
+          '-i',
+          mp4Path,
+          '-vf',
+          'fps=15,scale=480:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse',
+          '-loop',
+          '0',
+          gifPath
+        ],
+        { timeout: 120000 }
+      );
+      try {
+        fs.unlinkSync(mp4Path);
+      } catch {
+        // ignore cleanup
+      }
+      return gifPath;
+    }
+
+    return mp4Path;
   }
 }
