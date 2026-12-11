@@ -12,6 +12,7 @@ export interface VaultClipAPI {
   enqueue: (req: EnqueueRequest) => Promise<DownloadJob>;
   clearFinishedJobs: () => Promise<void>;
   getEngineStatus: () => Promise<EngineStatus>;
+  getMediaToken: () => Promise<string>;
   installEngine: () => Promise<EngineStatus>;
   selectFolder: () => Promise<string | null>;
   selectCookiesFile: () => Promise<string | null>;
@@ -34,6 +35,7 @@ const api: VaultClipAPI = {
   enqueue: (req) => ipcRenderer.invoke('jobs:enqueue', req),
   clearFinishedJobs: () => ipcRenderer.invoke('jobs:clearFinished'),
   getEngineStatus: () => ipcRenderer.invoke('engine:status'),
+  getMediaToken: () => ipcRenderer.invoke('bridge:getMediaToken'),
   installEngine: () => ipcRenderer.invoke('engine:install'),
   selectFolder: () => ipcRenderer.invoke('shell:selectFolder'),
   selectCookiesFile: () => ipcRenderer.invoke('shell:selectCookiesFile'),

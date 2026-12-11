@@ -9,6 +9,26 @@ import { AppStore } from './store';
 type Listener = () => void;
 type CompleteListener = (item: LibraryItem) => void;
 
+export const MAX_URL_LENGTH = 2048;
+
+/** Returns a human readable error, or null when the url is safe to hand to yt-dlp. */
+export function validateSourceUrl(rawUrl: string): string | null {
+  if (!rawUrl) return 'URL is required';
+  if (rawUrl.length > MAX_URL_LENGTH) {
+    return `URL is longer than ${MAX_URL_LENGTH} characters`;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return 'URL is not valid';
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return 'Only http:// and https:// URLs are supported';
+  }
+  return null;
+}
+
 export function moveFileSafe(src: string, dest: string): void {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   try {
@@ -109,6 +129,26 @@ export class DownloadManager {
     const format = req.format || settings.defaultFormat || 'mp4';
     const tags = Array.isArray(req.tags) ? req.tags.filter(Boolean) : [];
     const source = req.source || 'app';
+
+    const invalidReason = validateSourceUrl(cleanUrl);
+    if (invalidReason) {
+      const failedJob: DownloadJob = {
+        id: crypto.randomUUID(),
+        url: cleanUrl,
+        platform,
+        collection,
+        format,
+        tags,
+        source,
+        status: 'failed',
+        progress: 0,
+        error: invalidReason,
+        createdAt: new Date().toISOString()
+      };
+      this.jobs = [failedJob, ...this.jobs].slice(0, 100);
+      this.emit();
+      return failedJob;
+    }
 
     const baseKey = extractVideoKey(cleanUrl, platform);
     const videoKey = `${baseKey}:${format}`;

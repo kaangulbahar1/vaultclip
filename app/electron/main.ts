@@ -279,6 +279,7 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('engine:status', () => engine.getStatus());
   ipcMain.handle('engine:install', () => engine.installYtDlp());
+  ipcMain.handle('bridge:getMediaToken', () => bridge.getMediaToken());
 
   ipcMain.handle('shell:selectFolder', async () => {
     const result = await dialog.showOpenDialog({

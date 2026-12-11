@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -6,6 +7,48 @@ import { DownloadManager } from './downloader';
 import { DownloadEngine } from './engine';
 import { detectPlatform, extractVideoKey } from './organizer';
 import { AppStore } from './store';
+
+const ALLOWED_ORIGIN_PREFIXES = ['chrome-extension://', 'moz-extension://'];
+
+function isAllowedOrigin(origin: string | undefined): origin is string {
+  if (!origin) return false;
+  return ALLOWED_ORIGIN_PREFIXES.some((prefix) => origin.startsWith(prefix));
+}
+
+function tokensMatch(expected: string, actual: string): boolean {
+  const a = Buffer.from(expected, 'utf-8');
+  const b = Buffer.from(actual, 'utf-8');
+  if (a.length !== b.length || a.length === 0) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function parseRange(header: string, total: number): { start: number; end: number } | null {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!match) return null;
+  const [, rawStart, rawEnd] = match;
+  if (rawStart === '' && rawEnd === '') return null;
+  if (total <= 0) return null;
+
+  let start: number;
+  let end: number;
+
+  if (rawStart === '') {
+    const suffix = Number(rawEnd);
+    if (!Number.isFinite(suffix) || suffix <= 0 || !Number.isInteger(suffix)) return null;
+    start = Math.max(0, total - suffix);
+    end = total - 1;
+  } else {
+    start = Number(rawStart);
+    end = rawEnd === '' ? total - 1 : Number(rawEnd);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isInteger(start) || !Number.isInteger(end)) {
+      return null;
+    }
+    if (end > total - 1) end = total - 1;
+  }
+
+  if (start < 0 || start >= total || start > end) return null;
+  return { start, end };
+}
 
 function getMimeType(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
@@ -17,6 +60,7 @@ function getMimeType(filePath: string): string {
 
 export class LocalBridgeServer {
   private server: http.Server | null = null;
+  private readonly mediaToken = crypto.randomBytes(32).toString('hex');
 
   constructor(
     private readonly store: AppStore,
@@ -24,22 +68,42 @@ export class LocalBridgeServer {
     private readonly downloader: DownloadManager
   ) {}
 
+  getMediaToken(): string {
+    return this.mediaToken;
+  }
+
   start(): void {
     const port = this.store.getSettings().bridgePort || 47821;
     if (this.server) return;
 
     this.server = http.createServer((req, res) => {
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range');
-
-      if (req.method === 'OPTIONS') {
-        res.writeHead(204);
-        res.end();
-        return;
-      }
-
       const reqUrl = new URL(req.url || '/', `http://127.0.0.1:${port}`);
+      const isMedia = reqUrl.pathname === '/media';
+      const origin = req.headers.origin;
+
+      if (isMedia) {
+        // Media is a private resource: the player proves access with a per-launch token
+        // instead of an Origin header, so CORS is not used at all here.
+        if (!tokensMatch(this.mediaToken, reqUrl.searchParams.get('token') || '')) {
+          this.sendJson(res, 403, { ok: false, error: 'Forbidden' });
+          return;
+        }
+      } else {
+        if (!isAllowedOrigin(origin)) {
+          this.sendJson(res, 403, { ok: false, error: 'Forbidden' });
+          return;
+        }
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range');
+
+        if (req.method === 'OPTIONS') {
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+      }
 
       if (req.method === 'GET' && reqUrl.pathname === '/health') {
         void this.engine.getStatus().then((engineStatus) => {
@@ -96,14 +160,20 @@ export class LocalBridgeServer {
         const range = req.headers.range;
 
         if (range) {
-          const parts = range.replace(/bytes=/, '').split('-');
-          const start = parseInt(parts[0], 10);
-          const end = parts[1] ? parseInt(parts[1], 10) : total - 1;
-          const chunkSize = end - start + 1;
+          const parsed = parseRange(range, total);
+          if (!parsed) {
+            res.writeHead(416, {
+              'Content-Range': `bytes */${total}`,
+              'Accept-Ranges': 'bytes'
+            });
+            res.end();
+            return;
+          }
+          const { start, end } = parsed;
           res.writeHead(206, {
             'Content-Range': `bytes ${start}-${end}/${total}`,
             'Accept-Ranges': 'bytes',
-            'Content-Length': chunkSize,
+            'Content-Length': end - start + 1,
             'Content-Type': mime
           });
           fs.createReadStream(item.filePath, { start, end }).pipe(res);
@@ -147,6 +217,10 @@ export class LocalBridgeServer {
               force: Boolean(parsed.force),
               source: 'extension'
             });
+            if (job.status === 'failed') {
+              this.sendJson(res, 400, { ok: false, error: job.error || 'Invalid url' });
+              return;
+            }
             this.sendJson(res, 200, { ok: true, job });
           } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : 'Invalid JSON';

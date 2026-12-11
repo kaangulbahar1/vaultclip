@@ -191,6 +191,7 @@ export default function App() {
   const [filterCreator, setFilterCreator] = useState('all');
 
   const [playingItem, setPlayingItem] = useState<LibraryItem | null>(null);
+  const [mediaToken, setMediaToken] = useState<string | null>(null);
   const [trimStart, setTrimStart] = useState('0');
   const [trimEnd, setTrimEnd] = useState('10');
   const [trimming, setTrimming] = useState(false);
@@ -201,8 +202,9 @@ export default function App() {
       window.vaultclip.getSettings(),
       window.vaultclip.getEngineStatus(),
       window.vaultclip.getJobs(),
-      window.vaultclip.getLibrary()
-    ]).then(([s, e, j, l]) => {
+      window.vaultclip.getLibrary(),
+      window.vaultclip.getMediaToken()
+    ]).then(([s, e, j, l, token]) => {
       setSettings(s);
       setSelectedCollection(s.defaultCollection || 'Inbox');
       setSelectedFormat(s.defaultFormat || 'mp4');
@@ -210,6 +212,7 @@ export default function App() {
       setEngine(e);
       setJobs(j);
       setLibrary(l);
+      setMediaToken(token);
     });
 
     const unsubJobs = window.vaultclip.onJobsChanged(setJobs);
@@ -246,6 +249,11 @@ export default function App() {
       );
     });
   }, [library, search, filterPlatform, filterCollection, filterCreator]);
+
+  const buildMediaUrl = (id: string): string => {
+    const port = settings?.bridgePort ?? 47821;
+    return `http://127.0.0.1:${port}/media?id=${encodeURIComponent(id)}&token=${encodeURIComponent(mediaToken || '')}`;
+  };
 
   const triggerDownloadMany = async (rawText: string) => {
     const urls = extractUrlsFromText(rawText);
@@ -963,13 +971,13 @@ export default function App() {
                 className="modal-media"
                 controls
                 autoPlay
-                src={`http://127.0.0.1:${settings.bridgePort}/media?id=${playingItem.id}`}
+                src={buildMediaUrl(playingItem.id)}
               />
             ) : playingItem.format === 'gif' ? (
               <img
                 className="modal-media"
                 style={{ objectFit: 'contain' }}
-                src={`http://127.0.0.1:${settings.bridgePort}/media?id=${playingItem.id}`}
+                src={buildMediaUrl(playingItem.id)}
                 alt={playingItem.title}
               />
             ) : (
@@ -977,7 +985,7 @@ export default function App() {
                 className="modal-media"
                 controls
                 autoPlay
-                src={`http://127.0.0.1:${settings.bridgePort}/media?id=${playingItem.id}`}
+                src={buildMediaUrl(playingItem.id)}
               />
             )}
 

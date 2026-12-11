@@ -207,6 +207,7 @@ export class DownloadEngine {
       '--no-playlist',
       '--dump-single-json',
       '--skip-download',
+      '--',
       url
     ];
 
@@ -305,7 +306,7 @@ export class DownloadEngine {
       }
     }
 
-    args.push(url);
+    args.push('--', url);
 
     await new Promise<void>((resolve, reject) => {
       const child = spawn(ytDlpPath, args, { windowsHide: true });

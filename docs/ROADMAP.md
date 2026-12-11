@@ -26,7 +26,7 @@ Run them in order unless "Needs" says otherwise. Tick the box when a chunk is me
 
 | # | Chunk | Phase | Needs | Size |
 |---|---|---|---|---|
-| [ ] 01 | [Bridge security](chunks/01-bridge-security.md) | 0 | – | S |
+| [x] 01 | [Bridge security](chunks/01-bridge-security.md) | 0 | – | S |
 | [ ] 02 | [Safe storage and single instance](chunks/02-safe-storage.md) | 0 | – | S |
 | [ ] 03 | [Local thumbnails, dedupe fixes, first tests](chunks/03-thumbnails-dedupe-tests.md) | 0 | – | M |
 | [ ] 04 | [Split App.tsx into components](chunks/04-ui-split.md) | 1 | – | M |
