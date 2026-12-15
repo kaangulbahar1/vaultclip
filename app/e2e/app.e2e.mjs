@@ -360,3 +360,73 @@ describe('VaultClip uygulama uçtan uca', () => {
     assert.equal(current.app, 'VaultClip');
   });
 });
+
+describe('Eski motorla ilk açılış', () => {
+  let profile;
+  let appProc;
+  let cdp;
+
+  before(async () => {
+    profile = makeTempProfile('oldengine');
+    const exePath = path.join(profile.userData, 'bin', 'yt-dlp.exe');
+    fs.mkdirSync(path.dirname(exePath), { recursive: true });
+    const res = await fetch(
+      'https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp.exe',
+      { redirect: 'follow' }
+    );
+    if (!res.ok) {
+      throw new Error(`yt-dlp 2026.12.06 indirilemedi: ${res.status} ${res.statusText}`);
+    }
+    fs.writeFileSync(exePath, Buffer.from(await res.arrayBuffer()));
+
+    const launched = launchApp({ userData: profile.userData, cdpPort: 39303 });
+    appProc = launched.proc;
+    cdp = await Cdp.connectPage(
+      39303,
+      (target) =>
+        target.type === 'page' &&
+        typeof target.url === 'string' &&
+        target.url.includes('index.html')
+    );
+  });
+
+  after(async () => {
+    try {
+      if (cdp) cdp.close();
+    } catch {
+      // yoksay
+    }
+    try {
+      if (appProc) await stopApp(appProc);
+    } catch {
+      // yoksay
+    }
+    if (profile) console.log(`Eski motor testi geçici profil dizini: ${profile.root}`);
+  });
+
+  test('Motor güncellenirken ilk TikTok indirmesi bilgiyi kaybetmez', async () => {
+    await waitFor(
+      () => cdp.evaluate(`Boolean(document.querySelector('textarea.textarea-url'))`),
+      { timeoutMs: 15000, intervalMs: 100, label: 'indirme arayüzünün hazır olması' }
+    );
+    await typeAndSubmit(cdp, TIKTOK_URL);
+    const job = await waitJob(cdp, TIKTOK_URL, { timeoutMs: 300000 });
+    assert.equal(job.status, 'completed', `iş tamamlanmadı: ${job.error || job.status}`);
+
+    const library = await cdp.evaluate('window.vaultclip.getLibrary()');
+    const item = library.find((x) => x && x.url === TIKTOK_URL);
+    assert.ok(item, 'TikTok kaydı kütüphanede yok');
+    const expectedDir = path.join(profile.downloadRoot, 'TikTok', '@khaby.lame', '2023-07');
+    assert.equal(
+      path.dirname(item.filePath),
+      expectedDir,
+      `dosya beklenmeyen klasörde: ${item.filePath}`
+    );
+    assert.ok(fs.existsSync(item.filePath), `dosya yok: ${item.filePath}`);
+    assert.equal(
+      item.creatorHandle,
+      '@khaby.lame',
+      `creatorHandle beklenen değil: ${item.creatorHandle}`
+    );
+  });
+});

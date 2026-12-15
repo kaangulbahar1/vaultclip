@@ -60,6 +60,7 @@ function parseVttToText(vttContent: string): string {
 export class DownloadEngine {
   private installing = false;
   private installPromise: Promise<EngineStatus> | null = null;
+  private updatePromise: Promise<void> | null = null;
   private versionCache: { path: string; mtimeMs: number; size: number; version: string | null } | null = null;
 
   private getBinDir(): string {
@@ -216,6 +217,7 @@ export class DownloadEngine {
   async ensureYtDlp(): Promise<string> {
     const existing = await this.findYtDlp();
     if (existing) {
+      await this.waitForPendingUpdate();
       return existing;
     }
     try {
@@ -225,6 +227,7 @@ export class DownloadEngine {
     }
     const installed = await this.findYtDlp();
     if (installed) {
+      await this.waitForPendingUpdate();
       return installed;
     }
     throw new Error(
@@ -232,12 +235,41 @@ export class DownloadEngine {
     );
   }
 
+  private async waitForPendingUpdate(): Promise<void> {
+    const pending = this.updatePromise;
+    if (!pending) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      await Promise.race([
+        pending,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 90000);
+        })
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   updateYtDlpSilently(): void {
     const localPath = this.getLocalYtDlpPath();
     if (!fs.existsSync(localPath)) return;
-    const child = spawn(localPath, ['-U'], { windowsHide: true, stdio: 'ignore' });
-    child.on('error', () => {
-      // ignore background update error
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(localPath, ['-U'], { windowsHide: true, stdio: 'ignore' });
+    } catch {
+      return;
+    }
+    this.updatePromise = new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        this.updatePromise = null;
+        resolve();
+      };
+      child.once('close', finish);
+      child.once('error', finish);
     });
   }
 
@@ -265,10 +297,19 @@ export class DownloadEngine {
       url
     ];
 
-    const { stdout } = await execFileAsync(ytDlpPath, args, {
-      timeout: 30000,
-      maxBuffer: 10 * 1024 * 1024
-    });
+    const runYtDlp = () =>
+      execFileAsync(ytDlpPath, args, {
+        timeout: 30000,
+        maxBuffer: 10 * 1024 * 1024
+      });
+
+    let stdout: string;
+    try {
+      ({ stdout } = await runYtDlp());
+    } catch {
+      await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+      ({ stdout } = await runYtDlp());
+    }
 
     const data = JSON.parse(stdout) as Record<string, unknown>;
     const id = String(data.id || '');

@@ -35,8 +35,14 @@
   color: #fca5a5;
 }
 
+#vaultclip-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2147483647;
+}
+
 .vaultclip-floating {
-  position: absolute;
-  top: 12px;
-  right: 12px;
+  position: fixed;
+  pointer-events: auto;
 }

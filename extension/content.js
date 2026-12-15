@@ -1,6 +1,47 @@
 (() => {
   const PROCESSED_ATTR = 'data-vaultclip-attached';
   const activeJobs = new Map();
+  const floating = [];
+
+  function getFloatingLayer() {
+    let layer = document.getElementById('vaultclip-layer');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'vaultclip-layer';
+      document.body.appendChild(layer);
+    }
+    return layer;
+  }
+
+  function positionFloating() {
+    for (let i = floating.length - 1; i >= 0; i--) {
+      const { btn, anchor } = floating[i];
+      if (!anchor.isConnected) {
+        btn.remove();
+        floating.splice(i, 1);
+        continue;
+      }
+      const rect = anchor.getBoundingClientRect();
+      if (
+        rect.width === 0 ||
+        rect.height === 0 ||
+        rect.bottom <= 0 ||
+        rect.top >= window.innerHeight
+      ) {
+        btn.style.display = 'none';
+        continue;
+      }
+      btn.style.display = '';
+      btn.style.top = `${Math.max(rect.top, 0) + 12}px`;
+      btn.style.left = `${rect.right - btn.offsetWidth - 12}px`;
+    }
+  }
+
+  function addFloatingButton(btn, anchor) {
+    floating.push({ btn, anchor });
+    getFloatingLayer().appendChild(btn);
+    positionFloating();
+  }
 
   function clearActiveJob(jobId) {
     for (const [url, id] of activeJobs) {
@@ -155,16 +196,8 @@
     for (const video of videos) {
       const container = video.closest('article') || video.parentElement;
       if (!container) continue;
-      if (container.querySelector('.vaultclip-btn')) {
-        video.setAttribute(PROCESSED_ATTR, '1');
-        continue;
-      }
 
       video.setAttribute(PROCESSED_ATTR, '1');
-      const style = window.getComputedStyle(container);
-      if (style.position === 'static') {
-        container.style.position = 'relative';
-      }
 
       const getIgUrl = () => {
         const link = container.querySelector('a[href*="/reel/"], a[href*="/p/"], a[href*="/reels/"]');
@@ -176,7 +209,7 @@
       };
 
       const btn = createButton(getIgUrl, 'vaultclip-floating');
-      container.appendChild(btn);
+      addFloatingButton(btn, video);
     }
   }
 
@@ -188,16 +221,8 @@
         video.closest('[data-e2e="browse-video"]') ||
         video.parentElement;
       if (!container) continue;
-      if (container.querySelector('.vaultclip-btn')) {
-        video.setAttribute(PROCESSED_ATTR, '1');
-        continue;
-      }
 
       video.setAttribute(PROCESSED_ATTR, '1');
-      const style = window.getComputedStyle(container);
-      if (style.position === 'static') {
-        container.style.position = 'relative';
-      }
 
       const getTikTokUrl = () => {
         const card = video.closest('[data-e2e="user-post-item"], [data-e2e="feed-video"]') || container;
@@ -210,7 +235,7 @@
       };
 
       const btn = createButton(getTikTokUrl, 'vaultclip-floating');
-      container.appendChild(btn);
+      addFloatingButton(btn, video);
     }
   }
 
@@ -238,11 +263,9 @@
   function scanReddit() {
     const posts = document.querySelectorAll(`shreddit-post:not([${PROCESSED_ATTR}]), [data-testid="post-container"]:not([${PROCESSED_ATTR}])`);
     for (const post of posts) {
-      const hasVideo = Boolean(post.querySelector('video, shreddit-player'));
-      if (!hasVideo) continue;
+      const anchor = post.querySelector('video, shreddit-player');
+      if (!anchor) continue;
       post.setAttribute(PROCESSED_ATTR, '1');
-      const style = window.getComputedStyle(post);
-      if (style.position === 'static') post.style.position = 'relative';
 
       const getRedditUrl = () => {
         const link = post.querySelector('a[href*="/comments/"]');
@@ -254,7 +277,7 @@
       };
 
       const btn = createButton(getRedditUrl, 'vaultclip-floating');
-      post.appendChild(btn);
+      addFloatingButton(btn, anchor);
     }
   }
 
@@ -272,6 +295,10 @@
       scanReddit();
     }
   }
+
+  window.addEventListener('scroll', positionFloating, { capture: true, passive: true });
+  window.addEventListener('resize', positionFloating);
+  setInterval(positionFloating, 300);
 
   scanPage();
   const observer = new MutationObserver(() => {

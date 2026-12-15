@@ -158,13 +158,97 @@ describe(
           // süre dolarsa yine de tıkla
         }
 
-        const clicked = await page.evaluate(`(() => {
+        const hit = await page.evaluate(`(async () => {
           const btn = document.querySelector('.vaultclip-btn');
-          if (!btn) return false;
-          btn.click();
-          return true;
+          if (!btn) return { ok: false, kind: 'missing' };
+          btn.scrollIntoView({ block: 'center', inline: 'center' });
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          const rect = btn.getBoundingClientRect();
+          const rectData = {
+            left: rect.left,
+            top: rect.top,
+            width: rect.width,
+            height: rect.height
+          };
+          const viewport = { width: window.innerWidth, height: window.innerHeight };
+          const cx = rect.left + rect.width / 2;
+          const cy = rect.top + rect.height / 2;
+          if (
+            !(rect.width > 0 && rect.height > 0) ||
+            !(cx >= 0 && cx < window.innerWidth) ||
+            !(cy >= 0 && cy < window.innerHeight)
+          ) {
+            return { ok: false, kind: 'notVisible', rect: rectData, viewport };
+          }
+          const el = document.elementFromPoint(cx, cy);
+          const elTag = el ? el.tagName : '(yok)';
+          const elClass = el
+            ? (typeof el.className === 'string' ? el.className : (el.getAttribute('class') || ''))
+            : '';
+          if (!el || !(btn === el || btn.contains(el))) {
+            return {
+              ok: false,
+              kind: 'covered',
+              rect: rectData,
+              viewport,
+              cx,
+              cy,
+              elTag,
+              elClass
+            };
+          }
+          return {
+            ok: true,
+            rect: rectData,
+            viewport,
+            cx,
+            cy,
+            elTag,
+            elClass
+          };
         })()`);
-        assert.equal(clicked, true, `${label} Save butonuna tıklanamadı`);
+
+        if (!hit) {
+          throw new Error(`${label} Save butonu bulunamadı`);
+        }
+        if (hit.rect) {
+          console.log(
+            `${label} Save butonu rect=${JSON.stringify(hit.rect)} viewport=${hit.viewport.width}x${hit.viewport.height} elementFromPoint=${hit.elTag ? `${hit.elTag}.${hit.elClass}` : '(yok)'}`
+          );
+        }
+        if (hit.kind === 'missing') {
+          throw new Error(`${label} Save butonu bulunamadı`);
+        }
+        if (hit.kind === 'notVisible') {
+          throw new Error(
+            `${label} Save butonu görünür değil: rect=${JSON.stringify(hit.rect)}, viewport=${hit.viewport.width}x${hit.viewport.height}`
+          );
+        }
+        if (hit.kind === 'covered') {
+          throw new Error(
+            `${label} Save butonunun üstünde başka öğe var: ${hit.elTag}.${hit.elClass}`
+          );
+        }
+
+        await page.send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved',
+          x: hit.cx,
+          y: hit.cy
+        });
+        await page.send('Input.dispatchMouseEvent', {
+          type: 'mousePressed',
+          x: hit.cx,
+          y: hit.cy,
+          button: 'left',
+          clickCount: 1
+        });
+        await page.send('Input.dispatchMouseEvent', {
+          type: 'mouseReleased',
+          x: hit.cx,
+          y: hit.cy,
+          button: 'left',
+          clickCount: 1
+        });
 
         const savedState = await waitFor(
           async () => {
