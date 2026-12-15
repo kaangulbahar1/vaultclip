@@ -1,5 +1,6 @@
 import { app } from 'electron';
 import { execFile, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -21,6 +22,20 @@ export interface VideoMetadata {
 export interface DownloadDirResult {
   files: string[];
   transcript: string;
+}
+
+export function findChecksum(sums: string, assetName: string): string | null {
+  for (const rawLine of sums.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const match = /^([0-9a-fA-F]{64})\s+\*?(.+)$/.exec(line);
+    if (!match) continue;
+    const fileName = match[2].trim();
+    if (fileName === assetName) {
+      return match[1].toLowerCase();
+    }
+  }
+  return null;
 }
 
 function extractHashtags(text: string): string[] {
@@ -152,11 +167,23 @@ export class DownloadEngine {
       fs.mkdirSync(binDir, { recursive: true });
       const targetPath = this.getLocalYtDlpPath();
 
-      let downloadUrl = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp';
-      if (process.platform === 'darwin') {
-        downloadUrl = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos';
-      } else if (process.platform === 'win32') {
-        downloadUrl = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe';
+      const assetName =
+        process.platform === 'darwin'
+          ? 'yt-dlp_macos'
+          : process.platform === 'win32'
+            ? 'yt-dlp.exe'
+            : 'yt-dlp';
+      const downloadUrl = `https://github.com/yt-dlp/yt-dlp/releases/latest/download/${assetName}`;
+      const sumsUrl = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS';
+
+      const sumsResponse = await fetch(sumsUrl, { redirect: 'follow' });
+      if (!sumsResponse.ok) {
+        throw new Error(`Failed to download yt-dlp checksums (${sumsResponse.status} ${sumsResponse.statusText})`);
+      }
+      const sums = await sumsResponse.text();
+      const expected = findChecksum(sums, assetName);
+      if (!expected) {
+        throw new Error(`No checksum found for ${assetName} in SHA2-256SUMS`);
       }
 
       const response = await fetch(downloadUrl, { redirect: 'follow' });
@@ -164,9 +191,30 @@ export class DownloadEngine {
         throw new Error(`Failed to download yt-dlp (${response.status} ${response.statusText})`);
       }
       const arrayBuf = await response.arrayBuffer();
-      fs.writeFileSync(targetPath, Buffer.from(arrayBuf));
-      if (process.platform !== 'win32') {
-        fs.chmodSync(targetPath, 0o755);
+      const buf = Buffer.from(arrayBuf);
+      const actual = crypto.createHash('sha256').update(buf).digest('hex');
+      if (actual !== expected) {
+        throw new Error(
+          `yt-dlp checksum mismatch for ${assetName}: expected ${expected}, got ${actual}. The file was not installed.`
+        );
+      }
+
+      const tmpPath = targetPath + '.tmp';
+      try {
+        fs.writeFileSync(tmpPath, buf);
+        if (process.platform !== 'win32') {
+          fs.chmodSync(tmpPath, 0o755);
+        }
+        fs.renameSync(tmpPath, targetPath);
+      } catch (err) {
+        try {
+          if (fs.existsSync(tmpPath)) {
+            fs.unlinkSync(tmpPath);
+          }
+        } catch {
+          // ignore cleanup error
+        }
+        throw err;
       }
       return this.getStatus();
     } finally {

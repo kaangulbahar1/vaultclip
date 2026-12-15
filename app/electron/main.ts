@@ -21,7 +21,7 @@ import { LocalBridgeServer } from './bridge';
 import { DownloadManager, getUniqueFilePath, moveFileSafe } from './downloader';
 import { DownloadEngine } from './engine';
 import { buildOrganizedPath, isSupportedSocialUrl } from './organizer';
-import { AppStore } from './store';
+import { AppStore, RecoveryEvent } from './store';
 
 const execFileAsync = promisify(execFile);
 
@@ -34,6 +34,33 @@ let downloader: DownloadManager;
 let bridge: LocalBridgeServer;
 let lastClipboardText = '';
 let clipboardTimer: NodeJS.Timeout | null = null;
+
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (app.isReady()) showMainWindow();
+  });
+}
+
+function formatRecoveryEvent(ev: RecoveryEvent, language: AppSettings['language']): string {
+  const kept = ev.corruptName ?? '';
+  if (language === 'en') {
+    switch (ev.outcome) {
+      case 'restored': return `${ev.file} was corrupt; restored from backup (corrupt copy kept: ${kept}).`;
+      case 'empty': return `${ev.file} was corrupt and no backup was usable; started fresh (corrupt copy kept: ${kept}).`;
+      case 'missing-restored': return `${ev.file} was missing; recovered from backup.`;
+      default: return `${ev.file} is corrupt and could not be moved; it will not be overwritten.`;
+    }
+  }
+  switch (ev.outcome) {
+    case 'restored': return `${ev.file} bozuktu; yedekten geri yüklendi (bozuk kopya: ${kept}).`;
+    case 'empty': return `${ev.file} bozuktu ve kullanılabilir yedek yok; boş başlatıldı (bozuk kopya: ${kept}).`;
+    case 'missing-restored': return `${ev.file} bulunamadı; yedekten geri yüklendi.`;
+    default: return `${ev.file} bozuk ve taşınamadı; üzerine yazılmayacak.`;
+  }
+}
 
 function createTrayIcon(): Electron.NativeImage {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18">
@@ -334,47 +361,68 @@ function registerIpcHandlers(): void {
   });
 }
 
-app.whenReady().then(() => {
-  store = new AppStore();
-  engine = new DownloadEngine();
-  downloader = new DownloadManager(store, engine);
-  bridge = new LocalBridgeServer(store, engine, downloader);
-
-  let prevCompletedIds = new Set(store.getLibrary().map((i) => i.id));
-  downloader.subscribe(() => {
-    broadcastJobs();
-    const currentLib = store.getLibrary();
-    const currentIds = new Set(currentLib.map((i) => i.id));
-    if (currentIds.size !== prevCompletedIds.size) {
-      prevCompletedIds = currentIds;
-      broadcastLibrary();
+if (gotSingleInstanceLock) {
+  app.whenReady().then(() => {
+    store = new AppStore();
+    if (store.recoveryEvents.length > 0) {
+      const messages = store.recoveryEvents.map((ev) => formatRecoveryEvent(ev, store.getSettings().language));
+      for (const message of messages) {
+        console.warn('[store]', message);
+      }
+      if (Notification.isSupported()) {
+        new Notification({ title: 'VaultClip', body: messages.join('\n') }).show();
+      }
     }
-  });
+    engine = new DownloadEngine();
+    downloader = new DownloadManager(store, engine);
+    bridge = new LocalBridgeServer(store, engine, downloader);
 
-  downloader.onComplete((item) => {
-    if (store.getSettings().notifyOnComplete && Notification.isSupported()) {
-      const notif = new Notification({
-        title: `VaultClip — ${item.creatorHandle}`,
-        body: `${item.title} (${item.format.toUpperCase()})`
-      });
-      notif.on('click', () => showMainWindow());
-      notif.show();
-    }
-  });
+    let prevCompletedIds = new Set(store.getLibrary().map((i) => i.id));
+    downloader.subscribe(() => {
+      broadcastJobs();
+      const currentLib = store.getLibrary();
+      const currentIds = new Set(currentLib.map((i) => i.id));
+      if (currentIds.size !== prevCompletedIds.size) {
+        prevCompletedIds = currentIds;
+        broadcastLibrary();
+      }
+    });
 
-  registerIpcHandlers();
-  bridge.start();
-  createTray();
-  createWindow();
-  startClipboardWatcher();
-  registerGlobalShortcuts();
-  applyLoginItem(store.getSettings().launchAtStartup);
-  engine.updateYtDlpSilently();
+    downloader.onComplete((item) => {
+      if (store.getSettings().notifyOnComplete && Notification.isSupported()) {
+        const notif = new Notification({
+          title: `VaultClip — ${item.creatorHandle}`,
+          body: `${item.title} (${item.format.toUpperCase()})`
+        });
+        notif.on('click', () => showMainWindow());
+        notif.show();
+      }
+    });
 
-  app.on('activate', () => {
-    showMainWindow();
+    registerIpcHandlers();
+    bridge.start((err, port) => {
+      if (err.code !== 'EADDRINUSE' || !Notification.isSupported()) return;
+      const message =
+        store.getSettings().language === 'en'
+          ? `Extension bridge unavailable (port ${port} in use). The app keeps running.`
+          : `Uzantı köprüsü kullanılamıyor (port ${port} dolu). Uygulama çalışmaya devam ediyor.`;
+      new Notification({
+        title: 'VaultClip',
+        body: message
+      }).show();
+    });
+    createTray();
+    createWindow();
+    startClipboardWatcher();
+    registerGlobalShortcuts();
+    applyLoginItem(store.getSettings().launchAtStartup);
+    engine.updateYtDlpSilently();
+
+    app.on('activate', () => {
+      showMainWindow();
+    });
   });
-});
+}
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();

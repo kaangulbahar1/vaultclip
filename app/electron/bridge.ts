@@ -72,7 +72,7 @@ export class LocalBridgeServer {
     return this.mediaToken;
   }
 
-  start(): void {
+  start(onError?: (err: NodeJS.ErrnoException, port: number) => void): void {
     const port = this.store.getSettings().bridgePort || 47821;
     if (this.server) return;
 
@@ -231,6 +231,18 @@ export class LocalBridgeServer {
       }
 
       this.sendJson(res, 404, { ok: false, error: 'Not found' });
+    });
+
+    this.server.on('error', (err: NodeJS.ErrnoException) => {
+      console.error('[bridge] server error', err.code, err.message);
+      const failed = this.server;
+      this.server = null;
+      try {
+        failed?.close();
+      } catch {
+        // ignore close error
+      }
+      onError?.(err, port);
     });
 
     this.server.listen(port, '127.0.0.1');
