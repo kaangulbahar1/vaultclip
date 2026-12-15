@@ -36,7 +36,7 @@ export function getUniqueFilePath(targetPath: string): string {
   return path.join(parsed.dir, `${parsed.name}_${Date.now()}${parsed.ext}`);
 }
 
-function friendlyError(raw: string, lang: 'tr' | 'en'): string {
+export function friendlyError(raw: string, lang: 'tr' | 'en'): string {
   const lower = raw.toLowerCase();
   const snippet = raw.replace(/\r?\n/g, ' ').slice(0, 160);
   const withRaw = (message: string): string => `${message} [${snippet}]`;

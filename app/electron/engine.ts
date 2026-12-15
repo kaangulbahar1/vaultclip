@@ -60,6 +60,7 @@ function parseVttToText(vttContent: string): string {
 export class DownloadEngine {
   private installing = false;
   private installPromise: Promise<EngineStatus> | null = null;
+  private versionCache: { path: string; mtimeMs: number; size: number; version: string | null } | null = null;
 
   private getBinDir(): string {
     return path.join(app.getPath('userData'), 'bin');
@@ -126,11 +127,35 @@ export class DownloadEngine {
     const [ytDlpPath, ffmpegPath] = await Promise.all([this.findYtDlp(), this.findFfmpeg()]);
     let ytDlpVersion: string | null = null;
     if (ytDlpPath) {
+      let stat: fs.Stats | null = null;
       try {
-        const { stdout } = await execFileAsync(ytDlpPath, ['--version'], { timeout: 4000 });
-        ytDlpVersion = stdout.trim() || null;
+        stat = fs.statSync(ytDlpPath);
       } catch {
-        ytDlpVersion = null;
+        stat = null;
+      }
+      if (
+        stat &&
+        this.versionCache &&
+        this.versionCache.path === ytDlpPath &&
+        this.versionCache.mtimeMs === stat.mtimeMs &&
+        this.versionCache.size === stat.size
+      ) {
+        ytDlpVersion = this.versionCache.version;
+      } else {
+        try {
+          const { stdout } = await execFileAsync(ytDlpPath, ['--version'], { timeout: 4000 });
+          ytDlpVersion = stdout.trim() || null;
+        } catch {
+          ytDlpVersion = null;
+        }
+        if (stat) {
+          this.versionCache = {
+            path: ytDlpPath,
+            mtimeMs: stat.mtimeMs,
+            size: stat.size,
+            version: ytDlpVersion
+          };
+        }
       }
     }
     return {

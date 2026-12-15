@@ -1,5 +1,12 @@
 (() => {
   const PROCESSED_ATTR = 'data-vaultclip-attached';
+  const activeJobs = new Map();
+
+  function clearActiveJob(jobId) {
+    for (const [url, id] of activeJobs) {
+      if (id === jobId) activeJobs.delete(url);
+    }
+  }
 
   function sendMessage(msg) {
     return new Promise((resolve) => {
@@ -31,11 +38,13 @@
       if (!job) return;
 
       if (job.status === 'completed' || job.status === 'duplicate') {
+        clearActiveJob(jobId);
         btn.textContent = 'Saved ✓';
         btn.classList.remove('error');
         btn.classList.add('saved');
         clearInterval(timer);
       } else if (job.status === 'failed') {
+        clearActiveJob(jobId);
         btn.textContent = 'Failed';
         btn.classList.remove('saved');
         btn.classList.add('error');
@@ -56,7 +65,11 @@
     btn.textContent = 'Save';
 
     const initialUrl = getUrl();
-    if (initialUrl) {
+    const activeJobId = initialUrl ? activeJobs.get(initialUrl) : null;
+    if (activeJobId) {
+      btn.textContent = 'Queued...';
+      pollJobUntilDone(btn, activeJobId);
+    } else if (initialUrl) {
       void sendMessage({ type: 'CHECK_URL', url: initialUrl }).then((res) => {
         if (res && res.ok && res.data?.exists) {
           btn.textContent = 'Saved ✓';
@@ -86,6 +99,7 @@
           btn.textContent = 'Saved ✓';
           btn.classList.add('saved');
         } else if (job?.id) {
+          activeJobs.set(targetUrl, job.id);
           btn.textContent = 'Queued...';
           pollJobUntilDone(btn, job.id);
         } else {
@@ -103,17 +117,20 @@
   }
 
   function scanTwitter() {
-    const tweets = document.querySelectorAll(`article[data-testid="tweet"]:not([${PROCESSED_ATTR}])`);
+    const tweets = document.querySelectorAll('article');
     for (const tweet of tweets) {
       const hasVideo = Boolean(
         tweet.querySelector('video, [data-testid="videoPlayer"], [data-testid="videoComponent"]')
       );
       if (!hasVideo) continue;
 
-      const actionBar = tweet.querySelector('div[role="group"]');
+      const groups = Array.from(tweet.querySelectorAll('div[role="group"]'));
+      const actionBars = groups.filter(
+        (g) => !g.querySelector('video') && g.querySelectorAll('button').length >= 3
+      );
+      const actionBar = actionBars[actionBars.length - 1];
       if (!actionBar) continue;
-
-      tweet.setAttribute(PROCESSED_ATTR, '1');
+      if (actionBar.querySelector('.vaultclip-btn')) continue;
 
       const getTweetUrl = () => {
         const links = tweet.querySelectorAll('a[href*="/status/"]');

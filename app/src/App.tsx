@@ -190,6 +190,7 @@ export default function App() {
   const [filterCollection, setFilterCollection] = useState('all');
   const [filterCreator, setFilterCreator] = useState('all');
 
+  const [bridgePort, setBridgePort] = useState<number | null>(null);
   const [playingItem, setPlayingItem] = useState<LibraryItem | null>(null);
   const [trimStart, setTrimStart] = useState('0');
   const [trimEnd, setTrimEnd] = useState('10');
@@ -211,6 +212,8 @@ export default function App() {
       setJobs(j);
       setLibrary(l);
     });
+
+    window.vaultclip.getBridgePort().then(setBridgePort);
 
     const unsubJobs = window.vaultclip.onJobsChanged(setJobs);
     const unsubLib = window.vaultclip.onLibraryChanged(setLibrary);
@@ -948,7 +951,7 @@ export default function App() {
                 <div className="field-label">{t.extensionGuideTitle}</div>
                 <div className="hint">{t.extensionGuideBody}</div>
                 <div className="lib-path" style={{ marginTop: 6 }}>
-                  Bridge API: http://127.0.0.1:{settings.bridgePort}
+                  Bridge API: http://127.0.0.1:{bridgePort ?? settings.bridgePort}
                 </div>
               </div>
             </div>
@@ -974,13 +977,13 @@ export default function App() {
                 className="modal-media"
                 controls
                 autoPlay
-                src={`http://127.0.0.1:${settings.bridgePort}/media?id=${playingItem.id}`}
+                src={`http://127.0.0.1:${bridgePort ?? settings.bridgePort}/media?id=${playingItem.id}`}
               />
             ) : playingItem.format === 'gif' ? (
               <img
                 className="modal-media"
                 style={{ objectFit: 'contain' }}
-                src={`http://127.0.0.1:${settings.bridgePort}/media?id=${playingItem.id}`}
+                src={`http://127.0.0.1:${bridgePort ?? settings.bridgePort}/media?id=${playingItem.id}`}
                 alt={playingItem.title}
               />
             ) : (
@@ -988,7 +991,7 @@ export default function App() {
                 className="modal-media"
                 controls
                 autoPlay
-                src={`http://127.0.0.1:${settings.bridgePort}/media?id=${playingItem.id}`}
+                src={`http://127.0.0.1:${bridgePort ?? settings.bridgePort}/media?id=${playingItem.id}`}
               />
             )}
 

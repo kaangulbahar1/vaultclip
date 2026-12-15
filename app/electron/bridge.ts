@@ -7,6 +7,8 @@ import { DownloadEngine } from './engine';
 import { detectPlatform, extractVideoKey } from './organizer';
 import { AppStore } from './store';
 
+export const BRIDGE_PORTS = [47821, 38421, 29421];
+
 function getMimeType(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
   if (ext === '.mp3') return 'audio/mpeg';
@@ -17,6 +19,7 @@ function getMimeType(filePath: string): string {
 
 export class LocalBridgeServer {
   private server: http.Server | null = null;
+  private activePort: number | null = null;
 
   constructor(
     private readonly store: AppStore,
@@ -24,11 +27,17 @@ export class LocalBridgeServer {
     private readonly downloader: DownloadManager
   ) {}
 
-  start(): void {
-    const port = this.store.getSettings().bridgePort || 47821;
-    if (this.server) return;
+  getPort(): number | null {
+    return this.activePort;
+  }
 
-    this.server = http.createServer((req, res) => {
+  start(): void {
+    if (this.server) return;
+    const settingsPort = this.store.getSettings().bridgePort;
+    const candidates = Array.from(new Set([...(settingsPort ? [settingsPort] : []), ...BRIDGE_PORTS]));
+    let index = 0;
+
+    const server = http.createServer((req, res) => {
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range');
@@ -39,7 +48,7 @@ export class LocalBridgeServer {
         return;
       }
 
-      const reqUrl = new URL(req.url || '/', `http://127.0.0.1:${port}`);
+      const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
 
       if (req.method === 'GET' && reqUrl.pathname === '/health') {
         void this.engine.getStatus().then((engineStatus) => {
@@ -51,7 +60,8 @@ export class LocalBridgeServer {
             collections: settings.collections,
             defaultCollection: settings.defaultCollection,
             defaultFormat: settings.defaultFormat,
-            engineReady: engineStatus.ytDlpInstalled
+            engineReady: engineStatus.ytDlpInstalled,
+            port: this.activePort
           });
         });
         return;
@@ -159,12 +169,24 @@ export class LocalBridgeServer {
       this.sendJson(res, 404, { ok: false, error: 'Not found' });
     });
 
-    this.server.on('error', (err) => {
+    this.server = server;
+    server.on('error', (err) => {
+      const code = (err as NodeJS.ErrnoException).code;
+      if ((code === 'EADDRINUSE' || code === 'EACCES') && index + 1 < candidates.length) {
+        index += 1;
+        server.listen(candidates[index], '127.0.0.1');
+        return;
+      }
       console.error('[VaultClip] Bridge server error:', err.message);
       this.server = null;
+      this.activePort = null;
     });
 
-    this.server.listen(port, '127.0.0.1');
+    server.on('listening', () => {
+      this.activePort = candidates[index];
+    });
+
+    server.listen(candidates[0], '127.0.0.1');
   }
 
   stop(): void {
@@ -172,6 +194,7 @@ export class LocalBridgeServer {
       this.server.close();
       this.server = null;
     }
+    this.activePort = null;
   }
 
   private sendJson(res: http.ServerResponse, status: number, payload: unknown): void {
