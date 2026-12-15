@@ -36,6 +36,56 @@ export function getUniqueFilePath(targetPath: string): string {
   return path.join(parsed.dir, `${parsed.name}_${Date.now()}${parsed.ext}`);
 }
 
+function friendlyError(raw: string, lang: 'tr' | 'en'): string {
+  const lower = raw.toLowerCase();
+  const snippet = raw.replace(/\r?\n/g, ' ').slice(0, 160);
+  const withRaw = (message: string): string => `${message} [${snippet}]`;
+
+  if (
+    lower.includes('empty media response') ||
+    lower.includes('login required') ||
+    lower.includes('log in') ||
+    lower.includes('cookies')
+  ) {
+    return withRaw(
+      lang === 'tr'
+        ? "Bu gönderi giriş gerektiriyor. Ayarlar'da Tarayıcı Çerezleri ya da cookies.txt seç."
+        : 'This post requires login. Choose Browser Cookies or a cookies.txt file in Settings.'
+    );
+  }
+
+  if (
+    lower.includes('ip address is blocked') ||
+    lower.includes('not available in your country') ||
+    lower.includes('geo')
+  ) {
+    return withRaw(lang === 'tr' ? 'Bu video bulunduğun bölgede engelli.' : 'This video is blocked in your region.');
+  }
+
+  if (lower.includes('no video could be found')) {
+    return withRaw(lang === 'tr' ? 'Bu gönderide video yok.' : 'No video found in this post.');
+  }
+
+  if (lower.includes('private')) {
+    return withRaw(lang === 'tr' ? 'Bu gönderi gizli.' : 'This post is private.');
+  }
+
+  if (
+    lower.includes('unable to download webpage') ||
+    lower.includes('timed out') ||
+    lower.includes('getaddrinfo') ||
+    lower.includes('connection')
+  ) {
+    return withRaw(
+      lang === 'tr'
+        ? 'Bağlantı hatası. İnternetini kontrol edip tekrar dene.'
+        : 'Connection error. Check your internet and try again.'
+    );
+  }
+
+  return raw;
+}
+
 function resolveCollectionByRules(
   requestedCollection: string,
   settings: AppSettings,
@@ -282,7 +332,8 @@ export class DownloadManager {
         }
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
+      const rawMessage = err instanceof Error ? err.message : String(err);
+      const message = friendlyError(rawMessage, this.store.getSettings().language);
       this.updateJob(job.id, {
         status: 'failed',
         error: message

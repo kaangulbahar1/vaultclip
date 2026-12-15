@@ -220,6 +220,17 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!engine || engine.ytDlpInstalled !== false) return;
+    const interval = setInterval(() => {
+      void window.vaultclip.getEngineStatus().then((status) => {
+        setEngine(status);
+        if (status.ytDlpInstalled) clearInterval(interval);
+      });
+    }, 2000);
+    return () => clearInterval(interval);
+  }, [engine?.ytDlpInstalled]);
+
   const lang = settings?.language || 'tr';
   const t = STRINGS[lang];
 

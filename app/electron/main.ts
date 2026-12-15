@@ -25,6 +25,11 @@ import { AppStore } from './store';
 
 const execFileAsync = promisify(execFile);
 
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+}
+
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
@@ -36,11 +41,46 @@ let lastClipboardText = '';
 let clipboardTimer: NodeJS.Timeout | null = null;
 
 function createTrayIcon(): Electron.NativeImage {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18">
-    <rect x="1" y="1" width="16" height="16" rx="4" fill="#6366f1"/>
-    <polygon points="7,5.5 13,9 7,12.5" fill="#ffffff"/>
-  </svg>`;
-  const img = nativeImage.createFromDataURL(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`);
+  const size = 32;
+  const radius = 7;
+  const buf = Buffer.alloc(size * size * 4);
+
+  const inRoundedSquare = (x: number, y: number): boolean => {
+    const cx = x + 0.5;
+    const cy = y + 0.5;
+    const r = radius;
+    if (cx < r && cy < r) return (cx - r) ** 2 + (cy - r) ** 2 <= r * r;
+    if (cx > size - r && cy < r) return (cx - (size - r)) ** 2 + (cy - r) ** 2 <= r * r;
+    if (cx < r && cy > size - r) return (cx - r) ** 2 + (cy - (size - r)) ** 2 <= r * r;
+    if (cx > size - r && cy > size - r) return (cx - (size - r)) ** 2 + (cy - (size - r)) ** 2 <= r * r;
+    return true;
+  };
+
+  const edge = (ax: number, ay: number, bx: number, by: number, px: number, py: number): number =>
+    (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+
+  const inTriangle = (px: number, py: number): boolean => {
+    const d1 = edge(12, 9, 12, 23, px, py);
+    const d2 = edge(12, 23, 24, 16, px, py);
+    const d3 = edge(24, 16, 12, 9, px, py);
+    const hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
+    const hasPos = d1 > 0 || d2 > 0 || d3 > 0;
+    return !(hasNeg && hasPos);
+  };
+
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      if (!inRoundedSquare(x, y)) continue;
+      const idx = (y * size + x) * 4;
+      const white = inTriangle(x + 0.5, y + 0.5);
+      buf[idx] = white ? 0xff : 0xf1;
+      buf[idx + 1] = white ? 0xff : 0x66;
+      buf[idx + 2] = white ? 0xff : 0x63;
+      buf[idx + 3] = 0xff;
+    }
+  }
+
+  const img = nativeImage.createFromBitmap(buf, { width: size, height: size });
   return img.resize({ width: 16, height: 16 });
 }
 
@@ -333,47 +373,55 @@ function registerIpcHandlers(): void {
   });
 }
 
-app.whenReady().then(() => {
-  store = new AppStore();
-  engine = new DownloadEngine();
-  downloader = new DownloadManager(store, engine);
-  bridge = new LocalBridgeServer(store, engine, downloader);
-
-  let prevCompletedIds = new Set(store.getLibrary().map((i) => i.id));
-  downloader.subscribe(() => {
-    broadcastJobs();
-    const currentLib = store.getLibrary();
-    const currentIds = new Set(currentLib.map((i) => i.id));
-    if (currentIds.size !== prevCompletedIds.size) {
-      prevCompletedIds = currentIds;
-      broadcastLibrary();
-    }
-  });
-
-  downloader.onComplete((item) => {
-    if (store.getSettings().notifyOnComplete && Notification.isSupported()) {
-      const notif = new Notification({
-        title: `VaultClip — ${item.creatorHandle}`,
-        body: `${item.title} (${item.format.toUpperCase()})`
-      });
-      notif.on('click', () => showMainWindow());
-      notif.show();
-    }
-  });
-
-  registerIpcHandlers();
-  bridge.start();
-  createTray();
-  createWindow();
-  startClipboardWatcher();
-  registerGlobalShortcuts();
-  applyLoginItem(store.getSettings().launchAtStartup);
-  engine.updateYtDlpSilently();
-
-  app.on('activate', () => {
-    showMainWindow();
-  });
+app.on('second-instance', () => {
+  if (!store) return;
+  showMainWindow();
 });
+
+if (gotLock) {
+  app.whenReady().then(() => {
+    store = new AppStore();
+    engine = new DownloadEngine();
+    downloader = new DownloadManager(store, engine);
+    bridge = new LocalBridgeServer(store, engine, downloader);
+
+    let prevCompletedIds = new Set(store.getLibrary().map((i) => i.id));
+    downloader.subscribe(() => {
+      broadcastJobs();
+      const currentLib = store.getLibrary();
+      const currentIds = new Set(currentLib.map((i) => i.id));
+      if (currentIds.size !== prevCompletedIds.size) {
+        prevCompletedIds = currentIds;
+        broadcastLibrary();
+      }
+    });
+
+    downloader.onComplete((item) => {
+      if (store.getSettings().notifyOnComplete && Notification.isSupported()) {
+        const notif = new Notification({
+          title: `VaultClip — ${item.creatorHandle}`,
+          body: `${item.title} (${item.format.toUpperCase()})`
+        });
+        notif.on('click', () => showMainWindow());
+        notif.show();
+      }
+    });
+
+    registerIpcHandlers();
+    bridge.start();
+    createTray();
+    createWindow();
+    startClipboardWatcher();
+    registerGlobalShortcuts();
+    applyLoginItem(store.getSettings().launchAtStartup);
+    void engine.ensureYtDlp().catch(() => {});
+    engine.updateYtDlpSilently();
+
+    app.on('activate', () => {
+      showMainWindow();
+    });
+  });
+}
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();

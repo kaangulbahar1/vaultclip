@@ -159,6 +159,11 @@ export class LocalBridgeServer {
       this.sendJson(res, 404, { ok: false, error: 'Not found' });
     });
 
+    this.server.on('error', (err) => {
+      console.error('[VaultClip] Bridge server error:', err.message);
+      this.server = null;
+    });
+
     this.server.listen(port, '127.0.0.1');
   }
 

@@ -16,6 +16,14 @@ X (Twitter), Instagram ve TikTok videolarını **tek tıkla** veya **link yapı�
 
 ## Kurulum & Çalıştırma
 
+### Windows'ta kullanım (önerilen)
+1. `VaultClip-Setup-1.0.0.exe` dosyasına çift tıklayın. Kurulum soru sormadan biter ve VaultClip açılır (yönetici izni gerekmez). Kurmadan kullanmak isterseniz `VaultClip-Portable-1.0.0.exe` doğrudan çalışır.
+2. Windows "Windows kişisel bilgisayarınızı korudu" derse **Ek bilgi > Yine de çalıştır**'a tıklayın (uygulama henüz imzalı değil).
+3. İlk açılışta indirme motoru (yt-dlp) kendiliğinden kurulur; birkaç saniye sürer.
+4. X, Instagram ya da TikTok video linkini kopyalayıp uygulamadaki kutuya yapıştırın. Videolar `Videolar\VaultClip\Platform\@kullanıcı\YYYY-AA\` altına iner.
+5. Instagram'da bazı gönderiler giriş ister ya da sessiz iner. Bu durumda Ayarlar'da bir `cookies.txt` (Netscape biçimi) seçin.
+6. Pencereyi kapatınca VaultClip sağ alttaki sistem tepsisinde çalışmaya devam eder; tamamen kapatmak için tepsi ikonuna sağ tıklayıp **Quit VaultClip** seçin.
+
 ### 1. Masaüstü Uygulamasını Geliştirme Modunda Çalıştırma
 Terminal 1 (Vite UI):
 ```bash
@@ -27,6 +35,7 @@ VITE_DEV_SERVER_URL=http://localhost:5173 npm --prefix app run dev:electron
 ```
 
 ### 2. Mac ve Windows Kurulum Paketi Oluşturma
+> Not: v1 yalnız Windows için doğrulandı. Mac paketi v1.1'de (bkz. v1.1.md).
 - **macOS (`.dmg` / `.zip`)**:
   ```bash
   npm run dist:mac
