@@ -240,6 +240,13 @@ export class AppStore {
         // ignore unlink error
       }
     }
+    if (target?.thumbnailPath && fs.existsSync(target.thumbnailPath)) {
+      try {
+        fs.unlinkSync(target.thumbnailPath);
+      } catch {
+        // ignore thumbnail unlink error
+      }
+    }
     this.library = this.library.filter((item) => item.id !== id);
     this.writeJson(this.libraryPath, this.library);
     return this.getLibrary();

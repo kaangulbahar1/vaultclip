@@ -255,6 +255,14 @@ export default function App() {
     return `http://127.0.0.1:${port}/media?id=${encodeURIComponent(id)}&token=${encodeURIComponent(mediaToken || '')}`;
   };
 
+  const buildThumbUrl = (item: LibraryItem): string | null => {
+    if (item.thumbnailPath && mediaToken) {
+      const port = settings?.bridgePort ?? 47821;
+      return `http://127.0.0.1:${port}/thumb?id=${encodeURIComponent(item.id)}&token=${encodeURIComponent(mediaToken)}`;
+    }
+    return item.thumbnailUrl;
+  };
+
   const triggerDownloadMany = async (rawText: string) => {
     const urls = extractUrlsFromText(rawText);
     if (urls.length === 0) return;
@@ -571,108 +579,111 @@ export default function App() {
               <div className="card empty-state">{t.emptyLibrary}</div>
             ) : (
               <div className="library-grid">
-                {filteredLibrary.map((item) => (
-                  <div className="lib-card" key={item.id}>
-                    <div className="lib-thumb-wrap" onClick={() => openPlayer(item)}>
-                      {item.thumbnailUrl ? (
-                        <img className="lib-thumb-img" src={item.thumbnailUrl} alt={item.title} loading="lazy" />
-                      ) : (
-                        <Video size={32} color="#64748b" />
-                      )}
-                      <div className="lib-thumb-overlay">
-                        <div className="play-circle">
-                          <Play size={18} fill="#fff" />
+                {filteredLibrary.map((item) => {
+                  const thumbSrc = buildThumbUrl(item);
+                  return (
+                    <div className="lib-card" key={item.id}>
+                      <div className="lib-thumb-wrap" onClick={() => openPlayer(item)}>
+                        {thumbSrc ? (
+                          <img className="lib-thumb-img" src={thumbSrc} alt={item.title} loading="lazy" />
+                        ) : (
+                          <Video size={32} color="#64748b" />
+                        )}
+                        <div className="lib-thumb-overlay">
+                          <div className="play-circle">
+                            <Play size={18} fill="#fff" />
+                          </div>
+                        </div>
+                        <div className="thumb-badges">
+                          <span className="thumb-pill">{item.format || 'mp4'}</span>
+                          {item.duration ? <span className="thumb-pill">{formatDuration(item.duration)}</span> : null}
                         </div>
                       </div>
-                      <div className="thumb-badges">
-                        <span className="thumb-pill">{item.format || 'mp4'}</span>
-                        {item.duration ? <span className="thumb-pill">{formatDuration(item.duration)}</span> : null}
+
+                      <div className="lib-card-head">
+                        <span className={`platform-tag platform-${item.platform}`}>
+                          {platformLabel(item.platform)}
+                        </span>
+                        <span className="lib-creator">{item.creatorHandle}</span>
                       </div>
-                    </div>
 
-                    <div className="lib-card-head">
-                      <span className={`platform-tag platform-${item.platform}`}>
-                        {platformLabel(item.platform)}
-                      </span>
-                      <span className="lib-creator">{item.creatorHandle}</span>
-                    </div>
-
-                    <div className="lib-title" title={item.title}>
-                      {item.title}
-                    </div>
-
-                    {item.tags && item.tags.length > 0 && (
-                      <div className="tag-row">
-                        {item.tags.slice(0, 5).map((tag) => (
-                          <button
-                            key={tag}
-                            type="button"
-                            className="tag-chip"
-                            onClick={() => setSearch(tag)}
-                          >
-                            #{tag}
-                          </button>
-                        ))}
+                      <div className="lib-title" title={item.title}>
+                        {item.title}
                       </div>
-                    )}
 
-                    <div className="lib-path" title={item.filePath}>
-                      {item.filePath.replace(settings.downloadRoot, 'VaultClip')}
-                    </div>
-
-                    <div className="lib-footer">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span className="hint">{formatBytes(item.fileSize)}</span>
-                        <select
-                          className="select"
-                          style={{ padding: '3px 6px', fontSize: 11 }}
-                          value={item.collection}
-                          onChange={(e) =>
-                            void window.vaultclip.updateLibraryItem(item.id, { collection: e.target.value })
-                          }
-                        >
-                          {settings.collections.map((col) => (
-                            <option key={col} value={col}>
-                              {col}
-                            </option>
+                      {item.tags && item.tags.length > 0 && (
+                        <div className="tag-row">
+                          {item.tags.slice(0, 5).map((tag) => (
+                            <button
+                              key={tag}
+                              type="button"
+                              className="tag-chip"
+                              onClick={() => setSearch(tag)}
+                            >
+                              #{tag}
+                            </button>
                           ))}
-                        </select>
+                        </div>
+                      )}
+
+                      <div className="lib-path" title={item.filePath}>
+                        {item.filePath.replace(settings.downloadRoot, 'VaultClip')}
                       </div>
 
-                      <div style={{ display: 'flex', gap: 5 }}>
-                        <button
-                          className="btn btn-sm"
-                          onClick={() => void handleCopyFile(item)}
-                          title={t.copyFile}
-                        >
-                          <Copy size={13} />
-                          {copiedId === item.id ? '✓' : ''}
-                        </button>
-                        <button
-                          className="btn btn-sm"
-                          onClick={() => void window.vaultclip.revealFile(item.filePath)}
-                          title={t.reveal}
-                        >
-                          <FolderOpen size={13} />
-                        </button>
-                        <button
-                          className="btn btn-sm"
-                          onClick={() => void window.vaultclip.openExternal(item.url)}
-                          title="Open Original"
-                        >
-                          <ExternalLink size={13} />
-                        </button>
-                        <button
-                          className="btn btn-sm btn-danger"
-                          onClick={() => void window.vaultclip.removeLibraryItem(item.id, true)}
-                          title="Delete"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                      <div className="lib-footer">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span className="hint">{formatBytes(item.fileSize)}</span>
+                          <select
+                            className="select"
+                            style={{ padding: '3px 6px', fontSize: 11 }}
+                            value={item.collection}
+                            onChange={(e) =>
+                              void window.vaultclip.updateLibraryItem(item.id, { collection: e.target.value })
+                            }
+                          >
+                            {settings.collections.map((col) => (
+                              <option key={col} value={col}>
+                                {col}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div style={{ display: 'flex', gap: 5 }}>
+                          <button
+                            className="btn btn-sm"
+                            onClick={() => void handleCopyFile(item)}
+                            title={t.copyFile}
+                          >
+                            <Copy size={13} />
+                            {copiedId === item.id ? '✓' : ''}
+                          </button>
+                          <button
+                            className="btn btn-sm"
+                            onClick={() => void window.vaultclip.revealFile(item.filePath)}
+                            title={t.reveal}
+                          >
+                            <FolderOpen size={13} />
+                          </button>
+                          <button
+                            className="btn btn-sm"
+                            onClick={() => void window.vaultclip.openExternal(item.url)}
+                            title="Open Original"
+                          >
+                            <ExternalLink size={13} />
+                          </button>
+                          <button
+                            className="btn btn-sm btn-danger"
+                            onClick={() => void window.vaultclip.removeLibraryItem(item.id, true)}
+                            title="Delete"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </>

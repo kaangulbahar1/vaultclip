@@ -54,6 +54,7 @@ export interface LibraryItem {
   fileSize: number;
   duration: number | null;
   thumbnailUrl: string | null;
+  thumbnailPath?: string;
   downloadedAt: string;
   source: 'app' | 'clipboard' | 'extension' | 'trim';
 }
@@ -81,6 +82,7 @@ export interface DownloadJob {
   creatorHandle?: string;
   filePath?: string;
   error?: string;
+  force?: boolean;
   createdAt: string;
 }
 

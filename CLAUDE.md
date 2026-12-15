@@ -10,6 +10,9 @@ Product direction and work plan: `docs/ROADMAP.md`. Work is done in chunks: `doc
 - `app/electron/downloader.ts`: job queue (`DownloadManager`), moves files into the library
 - `app/electron/organizer.ts`: platform detection, video keys (dedupe), folder/file naming presets
 - `app/electron/store.ts`: settings + library persistence (`AppStore`)
+- `app/electron/parse.ts`: pure helpers (VTT to text, hashtags, thumbnail file matching)
+- `app/electron/thumbs.ts`: local thumbnails in `<userData>/thumbs/<itemId>.jpg`, startup backfill
+- `app/tests/`: vitest unit tests (`npm --prefix app test`); `tests/e2e/real-run.cjs` is a networked real run (`npm --prefix app run test:real`, needs a build and `VAULTCLIP_YTDLP`)
 - `app/electron/bridge.ts`: local HTTP server on 127.0.0.1:47821 used by the extension and the player
 - `app/electron/preload.ts`: `window.vaultclip` API exposed to the renderer
 - `app/shared/types.ts`: types shared by main and renderer

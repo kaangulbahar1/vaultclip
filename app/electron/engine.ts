@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { AppSettings, DownloadFormat, EngineStatus } from '../shared/types';
+import { extractHashtags, isThumbnailFile, parseVttToText } from './parse';
 
 const execFileAsync = promisify(execFile);
 
@@ -21,6 +22,7 @@ export interface VideoMetadata {
 
 export interface DownloadDirResult {
   files: string[];
+  thumbnails: string[];
   transcript: string;
 }
 
@@ -36,40 +38,6 @@ export function findChecksum(sums: string, assetName: string): string | null {
     }
   }
   return null;
-}
-
-function extractHashtags(text: string): string[] {
-  const matches = text.match(/#([a-zA-Z0-9_\u00C0-\u024F]{2,30})/g);
-  if (!matches) return [];
-  const unique = new Set(matches.map((m) => m.slice(1).toLowerCase()));
-  return Array.from(unique).slice(0, 8);
-}
-
-function parseVttToText(vttContent: string): string {
-  const lines = vttContent.split(/\r?\n/);
-  const seen = new Set<string>();
-  const out: string[] = [];
-
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (
-      !line ||
-      line === 'WEBVTT' ||
-      line.startsWith('Kind:') ||
-      line.startsWith('Language:') ||
-      /^\d+$/.test(line) ||
-      /^\d{2}:\d{2}/.test(line) ||
-      line.includes('-->')
-    ) {
-      continue;
-    }
-    const clean = line.replace(/<[^>]+>/g, '').trim();
-    if (clean && !seen.has(clean)) {
-      seen.add(clean);
-      out.push(clean);
-    }
-  }
-  return out.join(' ').slice(0, 8000);
 }
 
 export class DownloadEngine {
@@ -337,6 +305,9 @@ export class DownloadEngine {
       'en.*,tr.*',
       '--sub-format',
       'vtt',
+      '--write-thumbnail',
+      '--convert-thumbnails',
+      'jpg',
       '-o',
       outputTemplate
     ];
@@ -400,10 +371,16 @@ export class DownloadEngine {
       }
     }
 
+    const thumbnails = allFiles
+      .filter((f) => isThumbnailFile(f))
+      .sort()
+      .map((f) => path.join(stagingDir, f));
+
     const mediaFiles = allFiles
       .filter((f) => {
         const lower = f.toLowerCase();
         return (
+          !isThumbnailFile(f) &&
           !lower.endsWith('.part') &&
           !lower.endsWith('.ytdl') &&
           !lower.endsWith('.vtt') &&
@@ -442,10 +419,58 @@ export class DownloadEngine {
         }
         gifResults.push(gifPath);
       }
-      return { files: gifResults, transcript };
+      return { files: gifResults, thumbnails, transcript };
     }
 
-    return { files: mediaFiles, transcript };
+    return { files: mediaFiles, thumbnails, transcript };
+  }
+
+  async extractFrame(inputPath: string, outputPath: string): Promise<boolean> {
+    try {
+      const ffmpegPath = await this.findFfmpeg();
+      if (!ffmpegPath) return false;
+      fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+
+      const hasFrame = (): boolean => {
+        try {
+          return fs.existsSync(outputPath) && fs.statSync(outputPath).size > 0;
+        } catch {
+          return false;
+        }
+      };
+
+      const run = async (startSec: number): Promise<void> => {
+        try {
+          await execFileAsync(
+            ffmpegPath,
+            [
+              '-y',
+              '-ss',
+              String(startSec),
+              '-i',
+              inputPath,
+              '-frames:v',
+              '1',
+              '-vf',
+              'scale=480:-2',
+              '-q:v',
+              '4',
+              outputPath
+            ],
+            { timeout: 30000 }
+          );
+        } catch {
+          // the output check below decides success
+        }
+      };
+
+      await run(1);
+      if (hasFrame()) return true;
+      await run(0);
+      return hasFrame();
+    } catch {
+      return false;
+    }
   }
 
   async trimMedia(inputPath: string, startSec: number, endSec: number, outputPath: string): Promise<void> {

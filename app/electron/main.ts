@@ -22,6 +22,7 @@ import { DownloadManager, getUniqueFilePath, moveFileSafe } from './downloader';
 import { DownloadEngine } from './engine';
 import { buildOrganizedPath, isSupportedSocialUrl } from './organizer';
 import { AppStore, RecoveryEvent } from './store';
+import { backfillThumbnails } from './thumbs';
 
 const execFileAsync = promisify(execFile);
 
@@ -374,7 +375,8 @@ if (gotSingleInstanceLock) {
       }
     }
     engine = new DownloadEngine();
-    downloader = new DownloadManager(store, engine);
+    const thumbsDir = path.join(app.getPath('userData'), 'thumbs');
+    downloader = new DownloadManager(store, engine, thumbsDir);
     bridge = new LocalBridgeServer(store, engine, downloader);
 
     let prevCompletedIds = new Set(store.getLibrary().map((i) => i.id));
@@ -411,6 +413,16 @@ if (gotSingleInstanceLock) {
         body: message
       }).show();
     });
+
+    setTimeout(() => {
+      void backfillThumbnails(store, engine, thumbsDir, 2)
+        .then((r) => {
+          console.log('[thumbs] backfill', r);
+          if (r.created > 0) broadcastLibrary();
+        })
+        .catch(() => {});
+    }, 4000);
+
     createTray();
     createWindow();
     startClipboardWatcher();

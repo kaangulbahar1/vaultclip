@@ -1,15 +1,40 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AppSettings, DownloadJob, EnqueueRequest, LibraryItem } from '../shared/types';
-import { DownloadEngine, VideoMetadata } from './engine';
+import { AppSettings, DownloadFormat, DownloadJob, EnqueueRequest, LibraryItem } from '../shared/types';
+import type { DownloadEngine, VideoMetadata } from './engine';
 import { buildOrganizedPath, detectPlatform, extractVideoKey } from './organizer';
-import { AppStore } from './store';
+import { matchThumbnail } from './parse';
+import type { AppStore } from './store';
+import { thumbPathFor } from './thumbs';
 
 type Listener = () => void;
 type CompleteListener = (item: LibraryItem) => void;
 
 export const MAX_URL_LENGTH = 2048;
+
+export interface VideoKeyLookup {
+  findByVideoKey(key: string): LibraryItem | undefined;
+}
+
+/**
+ * Finds an already downloaded item for a video key. Carousel items are stored as
+ * `key:format:N`, so the first file of a multi-file post must be checked too.
+ */
+export function findExistingDownload(
+  store: VideoKeyLookup,
+  baseKey: string,
+  format: DownloadFormat
+): LibraryItem | undefined {
+  const exact = store.findByVideoKey(`${baseKey}:${format}`);
+  if (exact) return exact;
+  const carousel = store.findByVideoKey(`${baseKey}:${format}:1`);
+  if (carousel) return carousel;
+  if (format === 'mp4') {
+    return store.findByVideoKey(baseKey);
+  }
+  return undefined;
+}
 
 /** Returns a human readable error, or null when the url is safe to hand to yt-dlp. */
 export function validateSourceUrl(rawUrl: string): string | null {
@@ -87,7 +112,8 @@ export class DownloadManager {
 
   constructor(
     private readonly store: AppStore,
-    private readonly engine: DownloadEngine
+    private readonly engine: DownloadEngine,
+    private readonly thumbsDir: string
   ) {}
 
   subscribe(listener: Listener): () => void {
@@ -151,9 +177,8 @@ export class DownloadManager {
     }
 
     const baseKey = extractVideoKey(cleanUrl, platform);
-    const videoKey = `${baseKey}:${format}`;
     if (!req.force) {
-      const existing = this.store.findByVideoKey(videoKey) || (format === 'mp4' ? this.store.findByVideoKey(baseKey) : undefined);
+      const existing = findExistingDownload(this.store, baseKey, format);
       if (existing) {
         const dupJob: DownloadJob = {
           id: crypto.randomUUID(),
@@ -196,6 +221,7 @@ export class DownloadManager {
       source,
       status: 'queued',
       progress: 0,
+      force: Boolean(req.force),
       createdAt: new Date().toISOString()
     };
 
@@ -242,6 +268,23 @@ export class DownloadManager {
         // Fallback to direct download if metadata pre-fetch fails
       }
 
+      if (meta?.id && !job.force) {
+        // Short links (vm.tiktok.com) only resolve to the canonical id after metadata,
+        // so the second check has to happen here.
+        const canonicalBase = extractVideoKey(job.url, job.platform, meta.id);
+        const existing = findExistingDownload(this.store, canonicalBase, job.format);
+        if (existing) {
+          this.updateJob(job.id, {
+            status: 'duplicate',
+            progress: 100,
+            title: existing.title,
+            creatorHandle: existing.creatorHandle,
+            filePath: existing.filePath
+          });
+          return;
+        }
+      }
+
       this.updateJob(job.id, { status: 'downloading', progress: 10 });
       const result = await this.engine.downloadToDir(job.url, stagingDir, job.format, settings, (pct) => {
         const mapped = 10 + Math.round(pct * 0.8);
@@ -278,14 +321,33 @@ export class DownloadManager {
         });
 
         const finalPath = getUniqueFilePath(organized.fullPath);
+        const thumbSrc = matchThumbnail(downloadedPath, result.thumbnails || []);
         moveFileSafe(downloadedPath, finalPath);
         const stats = fs.statSync(finalPath);
+
+        const itemId = crypto.randomUUID();
+        const thumbDest = thumbPathFor(this.thumbsDir, itemId);
+        let thumbnailPath: string | undefined;
+        try {
+          if (thumbSrc && fs.existsSync(thumbSrc)) {
+            fs.mkdirSync(this.thumbsDir, { recursive: true });
+            // copy, not move: carousel items can share one thumbnail
+            fs.copyFileSync(thumbSrc, thumbDest);
+            thumbnailPath = thumbDest;
+          } else if (job.format !== 'mp3') {
+            if (await this.engine.extractFrame(finalPath, thumbDest)) {
+              thumbnailPath = thumbDest;
+            }
+          }
+        } catch {
+          // a missing thumbnail must never fail the download
+        }
 
         const baseKey = extractVideoKey(job.url, job.platform, meta?.id);
         const videoKey = totalFiles > 1 ? `${baseKey}:${job.format}:${idx + 1}` : `${baseKey}:${job.format}`;
 
         const item: LibraryItem = {
-          id: crypto.randomUUID(),
+          id: itemId,
           videoKey,
           url: job.url,
           platform: job.platform,
@@ -304,6 +366,10 @@ export class DownloadManager {
           downloadedAt: new Date().toISOString(),
           source: job.source
         };
+
+        if (thumbnailPath) {
+          item.thumbnailPath = thumbnailPath;
+        }
 
         this.store.addLibraryItem(item);
         lastItem = item;

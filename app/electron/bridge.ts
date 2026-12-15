@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { DownloadFormat } from '../shared/types';
-import { DownloadManager } from './downloader';
+import { DownloadManager, findExistingDownload } from './downloader';
 import { DownloadEngine } from './engine';
 import { detectPlatform, extractVideoKey } from './organizer';
 import { AppStore } from './store';
@@ -78,12 +78,12 @@ export class LocalBridgeServer {
 
     this.server = http.createServer((req, res) => {
       const reqUrl = new URL(req.url || '/', `http://127.0.0.1:${port}`);
-      const isMedia = reqUrl.pathname === '/media';
+      const isTokenRoute = reqUrl.pathname === '/media' || reqUrl.pathname === '/thumb';
       const origin = req.headers.origin;
 
-      if (isMedia) {
-        // Media is a private resource: the player proves access with a per-launch token
-        // instead of an Origin header, so CORS is not used at all here.
+      if (isTokenRoute) {
+        // Media and thumbnails are private resources: the renderer proves access with a
+        // per-launch token instead of an Origin header, so CORS is not used at all here.
         if (!tokensMatch(this.mediaToken, reqUrl.searchParams.get('token') || '')) {
           this.sendJson(res, 403, { ok: false, error: 'Forbidden' });
           return;
@@ -135,9 +135,7 @@ export class LocalBridgeServer {
         const format = (reqUrl.searchParams.get('format') || 'mp4') as DownloadFormat;
         const platform = detectPlatform(targetUrl);
         const baseKey = extractVideoKey(targetUrl, platform);
-        const existing =
-          this.store.findByVideoKey(`${baseKey}:${format}`) ||
-          (format === 'mp4' ? this.store.findByVideoKey(baseKey) : undefined);
+        const existing = findExistingDownload(this.store, baseKey, format);
         this.sendJson(res, 200, {
           ok: true,
           exists: Boolean(existing),
@@ -185,6 +183,24 @@ export class LocalBridgeServer {
           });
           fs.createReadStream(item.filePath).pipe(res);
         }
+        return;
+      }
+
+      if (req.method === 'GET' && reqUrl.pathname === '/thumb') {
+        const id = reqUrl.searchParams.get('id') || '';
+        const item = this.store.getLibrary().find((x) => x.id === id);
+        if (!item || !item.thumbnailPath || !fs.existsSync(item.thumbnailPath)) {
+          res.writeHead(404);
+          res.end('Not found');
+          return;
+        }
+        const size = fs.statSync(item.thumbnailPath).size;
+        res.writeHead(200, {
+          'Content-Type': 'image/jpeg',
+          'Content-Length': size,
+          'Cache-Control': 'private, max-age=3600'
+        });
+        fs.createReadStream(item.thumbnailPath).pipe(res);
         return;
       }
 
