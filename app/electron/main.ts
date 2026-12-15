@@ -23,8 +23,14 @@ import { DownloadEngine } from './engine';
 import { buildOrganizedPath, isSupportedSocialUrl } from './organizer';
 import { AppStore, RecoveryEvent } from './store';
 import { backfillThumbnails } from './thumbs';
+import { createTrayBitmap } from './trayIcon';
 
 const execFileAsync = promisify(execFile);
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+}
 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -36,14 +42,6 @@ let bridge: LocalBridgeServer;
 let lastClipboardText = '';
 let clipboardTimer: NodeJS.Timeout | null = null;
 
-const gotSingleInstanceLock = app.requestSingleInstanceLock();
-if (!gotSingleInstanceLock) {
-  app.quit();
-} else {
-  app.on('second-instance', () => {
-    if (app.isReady()) showMainWindow();
-  });
-}
 
 function formatRecoveryEvent(ev: RecoveryEvent, language: AppSettings['language']): string {
   const kept = ev.corruptName ?? '';
@@ -64,11 +62,7 @@ function formatRecoveryEvent(ev: RecoveryEvent, language: AppSettings['language'
 }
 
 function createTrayIcon(): Electron.NativeImage {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18">
-    <rect x="1" y="1" width="16" height="16" rx="4" fill="#6366f1"/>
-    <polygon points="7,5.5 13,9 7,12.5" fill="#ffffff"/>
-  </svg>`;
-  const img = nativeImage.createFromDataURL(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`);
+  const img = nativeImage.createFromBitmap(createTrayBitmap(32), { width: 32, height: 32 });
   return img.resize({ width: 16, height: 16 });
 }
 
@@ -360,9 +354,16 @@ function registerIpcHandlers(): void {
       await shell.openExternal(url);
     }
   });
+
+  ipcMain.handle('bridge:port', () => bridge.getPort());
 }
 
-if (gotSingleInstanceLock) {
+app.on('second-instance', () => {
+  if (!store) return;
+  showMainWindow();
+});
+
+if (gotLock) {
   app.whenReady().then(() => {
     store = new AppStore();
     if (store.recoveryEvents.length > 0) {
@@ -406,8 +407,8 @@ if (gotSingleInstanceLock) {
       if (err.code !== 'EADDRINUSE' || !Notification.isSupported()) return;
       const message =
         store.getSettings().language === 'en'
-          ? `Extension bridge unavailable (port ${port} in use). The app keeps running.`
-          : `Uzantı köprüsü kullanılamıyor (port ${port} dolu). Uygulama çalışmaya devam ediyor.`;
+          ? `Extension bridge unavailable (no free port, last tried ${port}). The app keeps running.`
+          : `Uzantı köprüsü kullanılamıyor (boş port yok, son denenen ${port}). Uygulama çalışmaya devam ediyor.`;
       new Notification({
         title: 'VaultClip',
         body: message
@@ -428,6 +429,7 @@ if (gotSingleInstanceLock) {
     startClipboardWatcher();
     registerGlobalShortcuts();
     applyLoginItem(store.getSettings().launchAtStartup);
+    void engine.ensureYtDlp().catch(() => {});
     engine.updateYtDlpSilently();
 
     app.on('activate', () => {

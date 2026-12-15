@@ -20,7 +20,7 @@ const ALIAS_URL = process.env.VAULTCLIP_E2E_ALIAS_URL || 'https://www.youtube.co
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vaultclip-e2e-'));
 app.setPath('userData', path.join(tmp, 'userData'));
 // Test-only yt-dlp config: YouTube often answers subtitle requests with HTTP 429, which
-// makes yt-dlp fail the whole job (pre-existing, tracked in docs/v1.1.md). Keep going instead.
+// makes yt-dlp fail the whole job (pre-existing, tracked in v1.1.md). Keep going instead.
 fs.mkdirSync(path.join(tmp, 'xdg', 'yt-dlp'), { recursive: true });
 fs.writeFileSync(path.join(tmp, 'xdg', 'yt-dlp', 'config'), '--ignore-errors\n');
 process.env.XDG_CONFIG_HOME = path.join(tmp, 'xdg');
@@ -78,6 +78,13 @@ async function main() {
   const bridge = new LocalBridgeServer(store, engine, manager);
   bridge.start();
   await new Promise((r) => setTimeout(r, 300));
+
+  // 0. Bridge answers extensions (with the active fallback port) and refuses everyone else.
+  const health = await fetch(`http://127.0.0.1:${port}/health`, { headers: { Origin: 'chrome-extension://vaultclip-e2e' } });
+  const healthBody = health.ok ? await health.json() : {};
+  check('/health from an extension origin -> 200 with active port', health.status === 200 && healthBody.port === port && bridge.getPort() === port, `${health.status}, port ${healthBody.port}`);
+  const foreign = await fetch(`http://127.0.0.1:${port}/health`, { headers: { Origin: 'https://evil.example' } });
+  check('/health from a web page origin -> 403', foreign.status === 403, String(foreign.status));
 
   // 1. Real download stores a local JPEG thumbnail.
   const first = await waitForJob(manager, manager.enqueue({ url: WATCH_URL, format: 'mp4' }).id, 180000);

@@ -20,6 +20,7 @@ export interface VaultClipAPI {
   revealFile: (filePath: string) => Promise<void>;
   copyFileToClipboard: (filePath: string) => Promise<void>;
   openExternal: (url: string) => Promise<void>;
+  getBridgePort: () => Promise<number | null>;
   onJobsChanged: (cb: (jobs: DownloadJob[]) => void) => () => void;
   onLibraryChanged: (cb: (items: LibraryItem[]) => void) => () => void;
 }
@@ -43,6 +44,7 @@ const api: VaultClipAPI = {
   revealFile: (filePath) => ipcRenderer.invoke('shell:revealFile', filePath),
   copyFileToClipboard: (filePath) => ipcRenderer.invoke('shell:copyFileToClipboard', filePath),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  getBridgePort: () => ipcRenderer.invoke('bridge:port'),
   onJobsChanged: (cb) => {
     const handler = (_event: Electron.IpcRendererEvent, jobs: DownloadJob[]) => cb(jobs);
     ipcRenderer.on('jobs:changed', handler);

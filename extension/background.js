@@ -1,4 +1,5 @@
-const BRIDGE_BASE = 'http://127.0.0.1:47821';
+const BRIDGE_PORTS = [47821, 38421, 29421];
+let cachedBase = null;
 
 async function getDefaults() {
   const res = await chrome.storage.local.get(['selectedCollection', 'selectedFormat']);
@@ -8,8 +9,32 @@ async function getDefaults() {
   };
 }
 
-async function fetchBridge(path, options = {}) {
-  const resp = await fetch(`${BRIDGE_BASE}${path}`, {
+async function findBridgeBase() {
+  const stored = await chrome.storage.local.get(['bridgePort']);
+  const ports = [];
+  if (stored.bridgePort) ports.push(stored.bridgePort);
+  for (const port of BRIDGE_PORTS) {
+    if (!ports.includes(port)) ports.push(port);
+  }
+  for (const port of ports) {
+    try {
+      const resp = await fetch(`http://127.0.0.1:${port}/health`, {
+        signal: AbortSignal.timeout(4000)
+      });
+      const data = await resp.json();
+      if (data && data.app === 'VaultClip') {
+        await chrome.storage.local.set({ bridgePort: port });
+        return `http://127.0.0.1:${port}`;
+      }
+    } catch {
+      // try next port
+    }
+  }
+  throw new Error('VaultClip Desktop app is not running');
+}
+
+async function requestBridge(base, path, options = {}) {
+  const resp = await fetch(`${base}${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -17,6 +42,19 @@ async function fetchBridge(path, options = {}) {
     }
   });
   return resp.json();
+}
+
+async function fetchBridge(path, options = {}) {
+  if (!cachedBase) {
+    cachedBase = await findBridgeBase();
+  }
+  try {
+    return await requestBridge(cachedBase, path, options);
+  } catch {
+    cachedBase = null;
+    cachedBase = await findBridgeBase();
+    return await requestBridge(cachedBase, path, options);
+  }
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {

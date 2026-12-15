@@ -16,6 +16,14 @@ X (Twitter), Instagram ve TikTok videolarını **tek tıkla** veya **link yapı�
 
 ## Kurulum & Çalıştırma
 
+### Windows'ta kullanım (önerilen)
+1. `VaultClip-Setup-1.0.0.exe` dosyasına çift tıklayın. Kurulum soru sormadan biter ve VaultClip açılır (yönetici izni gerekmez). Kurmadan kullanmak isterseniz `VaultClip-Portable-1.0.0.exe` doğrudan çalışır.
+2. Windows "Windows kişisel bilgisayarınızı korudu" derse **Ek bilgi > Yine de çalıştır**'a tıklayın (uygulama henüz imzalı değil).
+3. İlk açılışta indirme motoru (yt-dlp) kendiliğinden kurulur; birkaç saniye sürer.
+4. X, Instagram ya da TikTok video linkini kopyalayıp uygulamadaki kutuya yapıştırın. Videolar `Videolar\VaultClip\Platform\@kullanıcı\YYYY-AA\` altına iner.
+5. Instagram'da yalnız giriş yapınca görülebilen gönderiler için Ayarlar'da bir `cookies.txt` (Netscape biçimi) seçin; herkese açık reel'ler girişsiz, sesli iner.
+6. Pencereyi kapatınca VaultClip sağ alttaki sistem tepsisinde çalışmaya devam eder; tamamen kapatmak için tepsi ikonuna sağ tıklayıp **Quit VaultClip** seçin.
+
 ### 1. Masaüstü Uygulamasını Geliştirme Modunda Çalıştırma
 Terminal 1 (Vite UI):
 ```bash
@@ -27,6 +35,7 @@ VITE_DEV_SERVER_URL=http://localhost:5173 npm --prefix app run dev:electron
 ```
 
 ### 2. Mac ve Windows Kurulum Paketi Oluşturma
+> Not: v1 yalnız Windows için doğrulandı. Mac paketi v1.1'de (bkz. v1.1.md).
 - **macOS (`.dmg` / `.zip`)**:
   ```bash
   npm run dist:mac
@@ -42,3 +51,11 @@ VITE_DEV_SERVER_URL=http://localhost:5173 npm --prefix app run dev:electron
 2. Sağ üstten **Geliştirici modu (Developer mode)** seçeneğini açın.
 3. **Paketlenmemiş öğe yükle (Load unpacked)** butonuna tıklayıp bu projedeki `extension/` klasörünü seçin.
 4. Masaüstü uygulaması açıkken X, Instagram veya TikTok'ta gezinirken videoların üzerindeki **Save** butonuna tıklamanız yeterli!
+
+### 4. Testler
+`app/` klasöründe:
+- `npm test` — çevrimdışı birim testleri (klasörleme, link tanıma, hata mesajları, tepsi ikonu, köprü portları).
+- `npm run test:e2e` — gerçek uygulama ve gerçek ağla uçtan uca testler: motorun kendiliğinden kurulması, arayüzden X/TikTok/Instagram indirme (klasör, h264 ve ses denetimi), kopya koruması, hata mesajı, kütüphane oynatıcısı, çerez dosyası, tek kopya; Edge'e yüklenen eklentiyle popup bağlantısı ve X/TikTok/Instagram sayfalarında Save butonu. Edge gerekir.
+- Paketlenmiş uygulamayı test etmek için: `npm run dist:win` sonra `VAULTCLIP_EXE=release\win-unpacked\VaultClip.exe npm run test:e2e`.
+
+Not: Bazı Windows makineleri 47821 portunu ayırır; uygulama bu durumda 38421 ya da 29421'e geçer, eklenti de bu portları sırayla dener.

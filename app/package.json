@@ -7,8 +7,9 @@
     "dev": "vite",
     "dev:electron": "tsc -p tsconfig.electron.json && electron .",
     "build": "tsc -p tsconfig.json && tsc -p tsconfig.electron.json && vite build",
+    "test": "npm run build && vitest run && node --test tests/unit.test.mjs",
+    "test:e2e": "npm run build && node --test --test-concurrency=1 --test-timeout=900000 e2e/app.e2e.mjs e2e/extension.e2e.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
-    "test": "vitest run",
     "test:real": "electron tests/e2e/real-run.cjs",
     "dist:mac": "npm run build && electron-builder --mac",
     "dist:win": "npm run build && electron-builder --win"
@@ -60,8 +61,11 @@
       "artifactName": "VaultClip-${env.WIN_TARGET || ''}${version}.${ext}"
     },
     "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
       "artifactName": "VaultClip-Setup-${version}.${ext}"
     },
     "portable": {

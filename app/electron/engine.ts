@@ -42,6 +42,9 @@ export function findChecksum(sums: string, assetName: string): string | null {
 
 export class DownloadEngine {
   private installing = false;
+  private installPromise: Promise<EngineStatus> | null = null;
+  private updatePromise: Promise<void> | null = null;
+  private versionCache: { path: string; mtimeMs: number; size: number; version: string | null } | null = null;
 
   private getBinDir(): string {
     return path.join(app.getPath('userData'), 'bin');
@@ -108,11 +111,35 @@ export class DownloadEngine {
     const [ytDlpPath, ffmpegPath] = await Promise.all([this.findYtDlp(), this.findFfmpeg()]);
     let ytDlpVersion: string | null = null;
     if (ytDlpPath) {
+      let stat: fs.Stats | null = null;
       try {
-        const { stdout } = await execFileAsync(ytDlpPath, ['--version'], { timeout: 4000 });
-        ytDlpVersion = stdout.trim() || null;
+        stat = fs.statSync(ytDlpPath);
       } catch {
-        ytDlpVersion = null;
+        stat = null;
+      }
+      if (
+        stat &&
+        this.versionCache &&
+        this.versionCache.path === ytDlpPath &&
+        this.versionCache.mtimeMs === stat.mtimeMs &&
+        this.versionCache.size === stat.size
+      ) {
+        ytDlpVersion = this.versionCache.version;
+      } else {
+        try {
+          const { stdout } = await execFileAsync(ytDlpPath, ['--version'], { timeout: 4000 });
+          ytDlpVersion = stdout.trim() || null;
+        } catch {
+          ytDlpVersion = null;
+        }
+        if (stat) {
+          this.versionCache = {
+            path: ytDlpPath,
+            mtimeMs: stat.mtimeMs,
+            size: stat.size,
+            version: ytDlpVersion
+          };
+        }
       }
     }
     return {
@@ -126,76 +153,123 @@ export class DownloadEngine {
   }
 
   async installYtDlp(): Promise<EngineStatus> {
-    if (this.installing) {
-      return this.getStatus();
+    if (this.installPromise) {
+      return this.installPromise;
     }
     this.installing = true;
-    try {
-      const binDir = this.getBinDir();
-      fs.mkdirSync(binDir, { recursive: true });
+    this.installPromise = (async () => {
       const targetPath = this.getLocalYtDlpPath();
-
-      const assetName =
-        process.platform === 'darwin'
-          ? 'yt-dlp_macos'
-          : process.platform === 'win32'
-            ? 'yt-dlp.exe'
-            : 'yt-dlp';
-      const downloadUrl = `https://github.com/yt-dlp/yt-dlp/releases/latest/download/${assetName}`;
-      const sumsUrl = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS';
-
-      const sumsResponse = await fetch(sumsUrl, { redirect: 'follow' });
-      if (!sumsResponse.ok) {
-        throw new Error(`Failed to download yt-dlp checksums (${sumsResponse.status} ${sumsResponse.statusText})`);
-      }
-      const sums = await sumsResponse.text();
-      const expected = findChecksum(sums, assetName);
-      if (!expected) {
-        throw new Error(`No checksum found for ${assetName} in SHA2-256SUMS`);
-      }
-
-      const response = await fetch(downloadUrl, { redirect: 'follow' });
-      if (!response.ok) {
-        throw new Error(`Failed to download yt-dlp (${response.status} ${response.statusText})`);
-      }
-      const arrayBuf = await response.arrayBuffer();
-      const buf = Buffer.from(arrayBuf);
-      const actual = crypto.createHash('sha256').update(buf).digest('hex');
-      if (actual !== expected) {
-        throw new Error(
-          `yt-dlp checksum mismatch for ${assetName}: expected ${expected}, got ${actual}. The file was not installed.`
-        );
-      }
-
-      const tmpPath = targetPath + '.tmp';
+      const tempPath = `${targetPath}.download`;
       try {
-        fs.writeFileSync(tmpPath, buf);
-        if (process.platform !== 'win32') {
-          fs.chmodSync(tmpPath, 0o755);
+        const binDir = this.getBinDir();
+        fs.mkdirSync(binDir, { recursive: true });
+
+        const assetName =
+          process.platform === 'darwin'
+            ? 'yt-dlp_macos'
+            : process.platform === 'win32'
+              ? 'yt-dlp.exe'
+              : 'yt-dlp';
+        const downloadUrl = `https://github.com/yt-dlp/yt-dlp/releases/latest/download/${assetName}`;
+        const sumsUrl = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS';
+
+        const sumsResponse = await fetch(sumsUrl, { redirect: 'follow' });
+        if (!sumsResponse.ok) {
+          throw new Error(`Failed to download yt-dlp checksums (${sumsResponse.status} ${sumsResponse.statusText})`);
         }
-        fs.renameSync(tmpPath, targetPath);
+        const expected = findChecksum(await sumsResponse.text(), assetName);
+        if (!expected) {
+          throw new Error(`No checksum found for ${assetName} in SHA2-256SUMS`);
+        }
+
+        const response = await fetch(downloadUrl, { redirect: 'follow' });
+        if (!response.ok) {
+          throw new Error(`Failed to download yt-dlp (${response.status} ${response.statusText})`);
+        }
+        const buf = Buffer.from(await response.arrayBuffer());
+        const actual = crypto.createHash('sha256').update(buf).digest('hex');
+        if (actual !== expected) {
+          throw new Error(
+            `yt-dlp checksum mismatch for ${assetName}: expected ${expected}, got ${actual}. The file was not installed.`
+          );
+        }
+        fs.writeFileSync(tempPath, buf);
+        fs.renameSync(tempPath, targetPath);
+        if (process.platform !== 'win32') {
+          fs.chmodSync(targetPath, 0o755);
+        }
+        return await this.getStatus();
       } catch (err) {
         try {
-          if (fs.existsSync(tmpPath)) {
-            fs.unlinkSync(tmpPath);
-          }
+          if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
         } catch {
           // ignore cleanup error
         }
         throw err;
+      } finally {
+        this.installing = false;
+        this.installPromise = null;
       }
-      return this.getStatus();
+    })();
+    return this.installPromise;
+  }
+
+  async ensureYtDlp(): Promise<string> {
+    const existing = await this.findYtDlp();
+    if (existing) {
+      await this.waitForPendingUpdate();
+      return existing;
+    }
+    try {
+      await this.installYtDlp();
+    } catch {
+      // fall through to verification below
+    }
+    const installed = await this.findYtDlp();
+    if (installed) {
+      await this.waitForPendingUpdate();
+      return installed;
+    }
+    throw new Error(
+      'Download engine (yt-dlp) could not be installed. Check your internet connection and try again.'
+    );
+  }
+
+  private async waitForPendingUpdate(): Promise<void> {
+    const pending = this.updatePromise;
+    if (!pending) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      await Promise.race([
+        pending,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 90000);
+        })
+      ]);
     } finally {
-      this.installing = false;
+      if (timer) clearTimeout(timer);
     }
   }
 
   updateYtDlpSilently(): void {
     const localPath = this.getLocalYtDlpPath();
     if (!fs.existsSync(localPath)) return;
-    const child = spawn(localPath, ['-U'], { windowsHide: true, stdio: 'ignore' });
-    child.on('error', () => {
-      // ignore background update error
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(localPath, ['-U'], { windowsHide: true, stdio: 'ignore' });
+    } catch {
+      return;
+    }
+    this.updatePromise = new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        this.updatePromise = null;
+        resolve();
+      };
+      child.once('close', finish);
+      child.once('error', finish);
     });
   }
 
@@ -213,10 +287,7 @@ export class DownloadEngine {
   }
 
   async fetchMetadata(url: string, settings: AppSettings): Promise<VideoMetadata> {
-    const ytDlpPath = await this.findYtDlp();
-    if (!ytDlpPath) {
-      throw new Error('yt-dlp is not installed. Click "Install Engine" in Settings.');
-    }
+    const ytDlpPath = await this.ensureYtDlp();
     const ffmpegPath = await this.findFfmpeg();
     const args = [
       ...this.buildCommonArgs(settings, ffmpegPath),
@@ -227,10 +298,19 @@ export class DownloadEngine {
       url
     ];
 
-    const { stdout } = await execFileAsync(ytDlpPath, args, {
-      timeout: 30000,
-      maxBuffer: 10 * 1024 * 1024
-    });
+    const runYtDlp = () =>
+      execFileAsync(ytDlpPath, args, {
+        timeout: 30000,
+        maxBuffer: 10 * 1024 * 1024
+      });
+
+    let stdout: string;
+    try {
+      ({ stdout } = await runYtDlp());
+    } catch {
+      await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+      ({ stdout } = await runYtDlp());
+    }
 
     const data = JSON.parse(stdout) as Record<string, unknown>;
     const id = String(data.id || '');
@@ -241,6 +321,9 @@ export class DownloadEngine {
     const uploader = String(data.uploader || data.channel || data.creator || '').trim();
 
     let creatorHandle = uploaderId || uploader || 'unknown';
+    if (/^\d+$/.test(uploaderId) && typeof data.channel === 'string' && data.channel.trim() !== '') {
+      creatorHandle = data.channel.trim();
+    }
     if (data.uploader_url && typeof data.uploader_url === 'string') {
       const m = data.uploader_url.match(/(?:x\.com|twitter\.com|tiktok\.com|instagram\.com|youtube\.com|reddit\.com)\/(@?[A-Za-z0-9_.-]+)/);
       if (m && m[1]) {
@@ -284,10 +367,7 @@ export class DownloadEngine {
     settings: AppSettings,
     onProgress: (percent: number) => void
   ): Promise<DownloadDirResult> {
-    const ytDlpPath = await this.findYtDlp();
-    if (!ytDlpPath) {
-      throw new Error('yt-dlp is not installed. Click "Install Engine" in Settings.');
-    }
+    const ytDlpPath = await this.ensureYtDlp();
     const ffmpegPath = await this.findFfmpeg();
     if ((format === 'mp3' || format === 'gif') && !ffmpegPath) {
       throw new Error(`ffmpeg is required for ${format.toUpperCase()} conversion.`);
@@ -317,11 +397,11 @@ export class DownloadEngine {
     } else {
       args.push('--merge-output-format', 'mp4');
       if (settings.quality === '1080p') {
-        args.push('-S', 'res:1080,ext:mp4:m4a');
+        args.push('-S', 'vcodec:h264,res:1080,ext:mp4:m4a');
       } else if (settings.quality === '720p') {
-        args.push('-S', 'res:720,ext:mp4:m4a');
+        args.push('-S', 'vcodec:h264,res:720,ext:mp4:m4a');
       } else {
-        args.push('-S', 'ext:mp4:m4a');
+        args.push('-S', 'vcodec:h264,ext:mp4:m4a');
       }
     }
 

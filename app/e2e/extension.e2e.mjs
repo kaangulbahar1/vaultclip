@@ -1,0 +1,404 @@
+// VaultClip tarayıcı eklentisinin Edge üzerinde gerçek uygulama ve gerçek ağla uçtan uca testleri.
+// Popup bağlantısını ve TikTok, Instagram, X sayfalarındaki Save butonuyla indirme akışını doğrular.
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  repoRoot,
+  edgePath,
+  makeTempProfile,
+  launchApp,
+  stopApp,
+  findBridge,
+  waitFor,
+  Cdp,
+  startEdge,
+  findExtensionId,
+  openTab,
+  EXTENSION_ORIGIN_HEADERS
+} from './lib/harness.mjs';
+
+const APP_CDP_PORT = 39302;
+const EDGE_PORT = 39222;
+const TIKTOK_URL = 'https://www.tiktok.com/@khaby.lame/video/7255327059302419738';
+const INSTAGRAM_URL = 'https://www.instagram.com/reel/Chunk8-jurw/';
+const X_URL = 'https://x.com/MesoMax919/status/1575560063510810624';
+
+const hasEdge = fs.existsSync(edgePath);
+if (!hasEdge) {
+  console.log(`Microsoft Edge bulunamadı (${edgePath}); eklenti uçtan uca testleri atlanacak.`);
+}
+
+async function readPageState(page) {
+  try {
+    const state = await page.evaluate(`(() => {
+      const btn = document.querySelector('.vaultclip-btn');
+      return {
+        title: document.title || '',
+        buttonText: btn ? (btn.textContent || '').trim() : '(buton yok)',
+        buttonTitle: btn ? (btn.title || '') : ''
+      };
+    })()`);
+    return state || { title: '(okunamadı)', buttonText: '(okunamadı)', buttonTitle: '' };
+  } catch {
+    return { title: '(okunamadı)', buttonText: '(okunamadı)', buttonTitle: '' };
+  }
+}
+
+describe(
+  'VaultClip eklenti uçtan uca',
+  { skip: !hasEdge ? `Microsoft Edge bulunamadı: ${edgePath}` : undefined },
+  () => {
+    let profile;
+    let appProc;
+    let appCdp;
+    let bridge;
+    let edge;
+    let extensionId;
+
+    before(async () => {
+      profile = makeTempProfile('ext');
+      const launched = launchApp({ userData: profile.userData, cdpPort: APP_CDP_PORT });
+      appProc = launched.proc;
+      appCdp = await Cdp.connectPage(
+        APP_CDP_PORT,
+        (target) =>
+          target.type === 'page' &&
+          typeof target.url === 'string' &&
+          target.url.includes('index.html')
+      );
+
+      bridge = await findBridge(60000);
+      await waitFor(
+        async () => {
+          try {
+            const res = await fetch(`${bridge.base}/health`, {
+              headers: EXTENSION_ORIGIN_HEADERS,
+              signal: AbortSignal.timeout(3000)
+            });
+            if (!res.ok) return null;
+            const data = await res.json();
+            return data && data.app === 'VaultClip' && data.engineReady === true ? data : null;
+          } catch {
+            return null;
+          }
+        },
+        { timeoutMs: 120000, intervalMs: 1000, label: 'eklenti testi engineReady=true' }
+      );
+
+      edge = startEdge({
+        extensionDir: path.join(repoRoot, 'extension'),
+        profileDir: path.join(profile.root, 'edge'),
+        port: EDGE_PORT
+      });
+      extensionId = await findExtensionId(EDGE_PORT);
+    });
+
+    after(async () => {
+      try {
+        if (edge) await stopApp(edge.proc);
+      } catch {
+        // yoksay
+      }
+      try {
+        if (appCdp) appCdp.close();
+      } catch {
+        // yoksay
+      }
+      try {
+        if (appProc) await stopApp(appProc);
+      } catch {
+        // yoksay
+      }
+      if (profile) console.log(`Eklenti testi geçici profil dizini: ${profile.root}`);
+    });
+
+    async function runExtensionSave({ platform, url, expectedFolder, label }) {
+      let page = null;
+      try {
+        page = await openTab(EDGE_PORT, url);
+        await waitFor(
+          () =>
+            page
+              .evaluate(`Boolean(document.querySelector('.vaultclip-btn'))`)
+              .then((value) => value === true),
+          {
+            timeoutMs: 45000,
+            intervalMs: 500,
+            label: `${label} sayfasında .vaultclip-btn görünmesi`
+          }
+        );
+
+        try {
+          await waitFor(
+            () =>
+              page
+                .evaluate(`(() => {
+                  const now = Date.now();
+                  const btn = document.querySelector('.vaultclip-btn');
+                  if (!btn || !window.__vcStableBtn || window.__vcStableBtn !== btn || !window.__vcStableBtn.isConnected) {
+                    if (btn) {
+                      window.__vcStableBtn = btn;
+                      window.__vcStableSince = now;
+                    } else {
+                      window.__vcStableBtn = null;
+                      window.__vcStableSince = 0;
+                    }
+                    return false;
+                  }
+                  return now - window.__vcStableSince >= 3000;
+                })()`)
+                .then((value) => value === true),
+            {
+              timeoutMs: 30000,
+              intervalMs: 250,
+              label: `${label} sayfasında .vaultclip-btn aynı düğüm olarak 3 sn sabit kalması`
+            }
+          );
+        } catch {
+          // süre dolarsa yine de tıkla
+        }
+
+        const hit = await page.evaluate(`(async () => {
+          const btn = document.querySelector('.vaultclip-btn');
+          if (!btn) return { ok: false, kind: 'missing' };
+          btn.scrollIntoView({ block: 'center', inline: 'center' });
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          const rect = btn.getBoundingClientRect();
+          const rectData = {
+            left: rect.left,
+            top: rect.top,
+            width: rect.width,
+            height: rect.height
+          };
+          const viewport = { width: window.innerWidth, height: window.innerHeight };
+          const cx = rect.left + rect.width / 2;
+          const cy = rect.top + rect.height / 2;
+          if (
+            !(rect.width > 0 && rect.height > 0) ||
+            !(cx >= 0 && cx < window.innerWidth) ||
+            !(cy >= 0 && cy < window.innerHeight)
+          ) {
+            return { ok: false, kind: 'notVisible', rect: rectData, viewport };
+          }
+          const el = document.elementFromPoint(cx, cy);
+          const elTag = el ? el.tagName : '(yok)';
+          const elClass = el
+            ? (typeof el.className === 'string' ? el.className : (el.getAttribute('class') || ''))
+            : '';
+          if (!el || !(btn === el || btn.contains(el))) {
+            return {
+              ok: false,
+              kind: 'covered',
+              rect: rectData,
+              viewport,
+              cx,
+              cy,
+              elTag,
+              elClass
+            };
+          }
+          return {
+            ok: true,
+            rect: rectData,
+            viewport,
+            cx,
+            cy,
+            elTag,
+            elClass
+          };
+        })()`);
+
+        if (!hit) {
+          throw new Error(`${label} Save butonu bulunamadı`);
+        }
+        if (hit.rect) {
+          console.log(
+            `${label} Save butonu rect=${JSON.stringify(hit.rect)} viewport=${hit.viewport.width}x${hit.viewport.height} elementFromPoint=${hit.elTag ? `${hit.elTag}.${hit.elClass}` : '(yok)'}`
+          );
+        }
+        if (hit.kind === 'missing') {
+          throw new Error(`${label} Save butonu bulunamadı`);
+        }
+        if (hit.kind === 'notVisible') {
+          throw new Error(
+            `${label} Save butonu görünür değil: rect=${JSON.stringify(hit.rect)}, viewport=${hit.viewport.width}x${hit.viewport.height}`
+          );
+        }
+        if (hit.kind === 'covered') {
+          throw new Error(
+            `${label} Save butonunun üstünde başka öğe var: ${hit.elTag}.${hit.elClass}`
+          );
+        }
+
+        await page.send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved',
+          x: hit.cx,
+          y: hit.cy
+        });
+        await page.send('Input.dispatchMouseEvent', {
+          type: 'mousePressed',
+          x: hit.cx,
+          y: hit.cy,
+          button: 'left',
+          clickCount: 1
+        });
+        await page.send('Input.dispatchMouseEvent', {
+          type: 'mouseReleased',
+          x: hit.cx,
+          y: hit.cy,
+          button: 'left',
+          clickCount: 1
+        });
+
+        const savedState = await waitFor(
+          async () => {
+            const state = await page.evaluate(`(() => {
+              const btns = Array.from(document.querySelectorAll('.vaultclip-btn'));
+              return {
+                present: btns.length > 0,
+                buttons: btns.map((btn) => ({
+                  text: (btn.textContent || '').trim(),
+                  title: btn.title || ''
+                }))
+              };
+            })()`);
+            if (!state || !state.present) return null;
+            const failed = state.buttons.find(
+              (b) => b.text.includes('Failed') || b.text.includes('Open App')
+            );
+            if (failed) {
+              const err = new Error(
+                `${label} eklenti butonu hata verdi: "${failed.text}" (title: ${failed.title || '(boş)'})`
+              );
+              err.fatal = true;
+              throw err;
+            }
+            const saved = state.buttons.find((b) => b.text.includes('Saved ✓'));
+            if (saved) return saved;
+            return null;
+          },
+          { timeoutMs: 300000, intervalMs: 750, label: `${label} butonunun Saved ✓ olması` }
+        );
+        assert.ok(savedState.text.includes('Saved ✓'));
+
+        const libraryPath = path.join(profile.userData, 'library.json');
+        const item = await waitFor(
+          () => {
+            try {
+              if (!fs.existsSync(libraryPath)) return null;
+              const parsed = JSON.parse(fs.readFileSync(libraryPath, 'utf-8'));
+              if (!Array.isArray(parsed)) return null;
+              return (
+                parsed.find(
+                  (entry) =>
+                    entry && entry.source === 'extension' && entry.platform === platform
+                ) || null
+              );
+            } catch {
+              return null;
+            }
+          },
+          {
+            timeoutMs: 15000,
+            intervalMs: 300,
+            label: `library.json içinde ${label} extension kaydı`
+          }
+        );
+
+        assert.equal(item.source, 'extension', `${label} kaydı extension kaynağından değil`);
+        assert.equal(item.platform, platform, `${label} kaydının platformu hatalı: ${item.platform}`);
+        assert.ok(fs.existsSync(item.filePath), `${label} dosyası yok: ${item.filePath}`);
+        const stats = fs.statSync(item.filePath);
+        assert.ok(stats.size > 0, `${label} dosyası boş: ${item.filePath}`);
+
+        const expectedDir = path.join(profile.downloadRoot, expectedFolder);
+        const rel = path.relative(expectedDir, item.filePath);
+        assert.ok(
+          rel && !rel.startsWith('..') && !path.isAbsolute(rel),
+          `${label} dosyası beklenen klasörün altında değil: ${item.filePath} (beklenen: ${expectedDir})`
+        );
+      } catch (err) {
+        const info = page
+          ? await readPageState(page)
+          : { title: '(sekme yok)', buttonText: '(yok)', buttonTitle: '' };
+        throw new Error(
+          `${label} Save butonu testi başarısız: ${err.message} | sayfa başlığı: "${info.title}", buton metni: "${info.buttonText}", buton title: "${info.buttonTitle}"`
+        );
+      } finally {
+        if (page) {
+          try {
+            page.close();
+          } catch {
+            // yoksay
+          }
+        }
+      }
+    }
+
+    test('1. Popup bağlı', async () => {
+      const page = await openTab(EDGE_PORT, `chrome-extension://${extensionId}/popup.html`);
+      try {
+        await waitFor(
+          async () => {
+            const text = await page.evaluate(`(() => {
+              const el = document.querySelector('#status-pill');
+              return el ? (el.textContent || '').trim() : '';
+            })()`);
+            return text === 'Connected';
+          },
+          { timeoutMs: 20000, intervalMs: 300, label: 'popup #status-pill Connected' }
+        );
+      } catch (err) {
+        let title = '(okunamadı)';
+        let pill = '(okunamadı)';
+        try {
+          title = await page.evaluate('document.title');
+        } catch {
+          // yoksay
+        }
+        try {
+          pill = await page.evaluate(`(() => {
+            const el = document.querySelector('#status-pill');
+            return el ? (el.textContent || '').trim() : '(yok)';
+          })()`);
+        } catch {
+          // yoksay
+        }
+        throw new Error(
+          `Popup bağlantı testi başarısız: ${err.message} | sayfa başlığı: "${title}", durum: "${pill}"`
+        );
+      } finally {
+        page.close();
+      }
+    });
+
+    test('2. Save butonu — TikTok', async () => {
+      await runExtensionSave({
+        platform: 'tiktok',
+        url: TIKTOK_URL,
+        expectedFolder: path.join('TikTok', '@khaby.lame'),
+        label: 'TikTok'
+      });
+    });
+
+    test('3. Save butonu — Instagram', async () => {
+      await runExtensionSave({
+        platform: 'instagram',
+        url: INSTAGRAM_URL,
+        expectedFolder: path.join('Instagram', '@instagram'),
+        label: 'Instagram'
+      });
+    });
+
+    test('4. Save butonu — X', async () => {
+      await runExtensionSave({
+        platform: 'twitter',
+        url: X_URL,
+        expectedFolder: path.join('X-Twitter', '@MesoMax919'),
+        label: 'X'
+      });
+    });
+  }
+);

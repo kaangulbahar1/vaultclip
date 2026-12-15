@@ -8,6 +8,8 @@ import { DownloadEngine } from './engine';
 import { detectPlatform, extractVideoKey } from './organizer';
 import { AppStore } from './store';
 
+export const BRIDGE_PORTS = [47821, 38421, 29421];
+
 const ALLOWED_ORIGIN_PREFIXES = ['chrome-extension://', 'moz-extension://'];
 
 function isAllowedOrigin(origin: string | undefined): origin is string {
@@ -61,6 +63,7 @@ function getMimeType(filePath: string): string {
 export class LocalBridgeServer {
   private server: http.Server | null = null;
   private readonly mediaToken = crypto.randomBytes(32).toString('hex');
+  private activePort: number | null = null;
 
   constructor(
     private readonly store: AppStore,
@@ -72,12 +75,18 @@ export class LocalBridgeServer {
     return this.mediaToken;
   }
 
-  start(onError?: (err: NodeJS.ErrnoException, port: number) => void): void {
-    const port = this.store.getSettings().bridgePort || 47821;
-    if (this.server) return;
+  getPort(): number | null {
+    return this.activePort;
+  }
 
-    this.server = http.createServer((req, res) => {
-      const reqUrl = new URL(req.url || '/', `http://127.0.0.1:${port}`);
+  start(onError?: (err: NodeJS.ErrnoException, port: number) => void): void {
+    if (this.server) return;
+    const settingsPort = this.store.getSettings().bridgePort;
+    const candidates = Array.from(new Set([...(settingsPort ? [settingsPort] : []), ...BRIDGE_PORTS]));
+    let index = 0;
+
+    const server = http.createServer((req, res) => {
+      const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
       const isTokenRoute = reqUrl.pathname === '/media' || reqUrl.pathname === '/thumb';
       const origin = req.headers.origin;
 
@@ -115,7 +124,8 @@ export class LocalBridgeServer {
             collections: settings.collections,
             defaultCollection: settings.defaultCollection,
             defaultFormat: settings.defaultFormat,
-            engineReady: engineStatus.ytDlpInstalled
+            engineReady: engineStatus.ytDlpInstalled,
+            port: this.activePort
           });
         });
         return;
@@ -249,19 +259,30 @@ export class LocalBridgeServer {
       this.sendJson(res, 404, { ok: false, error: 'Not found' });
     });
 
-    this.server.on('error', (err: NodeJS.ErrnoException) => {
+    this.server = server;
+    server.on('error', (err: NodeJS.ErrnoException) => {
+      const code = err.code;
+      if ((code === 'EADDRINUSE' || code === 'EACCES') && index + 1 < candidates.length) {
+        index += 1;
+        server.listen(candidates[index], '127.0.0.1');
+        return;
+      }
       console.error('[bridge] server error', err.code, err.message);
-      const failed = this.server;
       this.server = null;
+      this.activePort = null;
       try {
-        failed?.close();
+        server.close();
       } catch {
         // ignore close error
       }
-      onError?.(err, port);
+      onError?.(err, candidates[index]);
     });
 
-    this.server.listen(port, '127.0.0.1');
+    server.on('listening', () => {
+      this.activePort = candidates[index];
+    });
+
+    server.listen(candidates[0], '127.0.0.1');
   }
 
   stop(): void {
@@ -269,6 +290,7 @@ export class LocalBridgeServer {
       this.server.close();
       this.server = null;
     }
+    this.activePort = null;
   }
 
   private sendJson(res: http.ServerResponse, status: number, payload: unknown): void {

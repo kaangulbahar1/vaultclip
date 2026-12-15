@@ -190,6 +190,7 @@ export default function App() {
   const [filterCollection, setFilterCollection] = useState('all');
   const [filterCreator, setFilterCreator] = useState('all');
 
+  const [bridgePort, setBridgePort] = useState<number | null>(null);
   const [playingItem, setPlayingItem] = useState<LibraryItem | null>(null);
   const [mediaToken, setMediaToken] = useState<string | null>(null);
   const [trimStart, setTrimStart] = useState('0');
@@ -215,6 +216,8 @@ export default function App() {
       setMediaToken(token);
     });
 
+    window.vaultclip.getBridgePort().then(setBridgePort);
+
     const unsubJobs = window.vaultclip.onJobsChanged(setJobs);
     const unsubLib = window.vaultclip.onLibraryChanged(setLibrary);
     return () => {
@@ -222,6 +225,17 @@ export default function App() {
       unsubLib();
     };
   }, []);
+
+  useEffect(() => {
+    if (!engine || engine.ytDlpInstalled !== false) return;
+    const interval = setInterval(() => {
+      void window.vaultclip.getEngineStatus().then((status) => {
+        setEngine(status);
+        if (status.ytDlpInstalled) clearInterval(interval);
+      });
+    }, 2000);
+    return () => clearInterval(interval);
+  }, [engine?.ytDlpInstalled]);
 
   const lang = settings?.language || 'tr';
   const t = STRINGS[lang];
@@ -251,13 +265,13 @@ export default function App() {
   }, [library, search, filterPlatform, filterCollection, filterCreator]);
 
   const buildMediaUrl = (id: string): string => {
-    const port = settings?.bridgePort ?? 47821;
+    const port = bridgePort ?? settings?.bridgePort ?? 47821;
     return `http://127.0.0.1:${port}/media?id=${encodeURIComponent(id)}&token=${encodeURIComponent(mediaToken || '')}`;
   };
 
   const buildThumbUrl = (item: LibraryItem): string | null => {
     if (item.thumbnailPath && mediaToken) {
-      const port = settings?.bridgePort ?? 47821;
+      const port = bridgePort ?? settings?.bridgePort ?? 47821;
       return `http://127.0.0.1:${port}/thumb?id=${encodeURIComponent(item.id)}&token=${encodeURIComponent(mediaToken)}`;
     }
     return item.thumbnailUrl;
@@ -956,7 +970,7 @@ export default function App() {
                 <div className="field-label">{t.extensionGuideTitle}</div>
                 <div className="hint">{t.extensionGuideBody}</div>
                 <div className="lib-path" style={{ marginTop: 6 }}>
-                  Bridge API: http://127.0.0.1:{settings.bridgePort}
+                  Bridge API: http://127.0.0.1:{bridgePort ?? settings.bridgePort}
                 </div>
               </div>
             </div>
