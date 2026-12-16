@@ -1,5 +1,5 @@
 // VaultClip derlenmiş ana süreç modülleri için ağsız birim testleri.
-// organizer, downloader, trayIcon ve bridge davranışlarını saf Node ortamında doğrular.
+// organizer, downloader, iconData ve bridge davranışlarını saf Node ortamında doğrular.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,7 +14,6 @@ const electronDir = path.join(appDir, 'dist-electron', 'electron');
 
 const organizer = require(path.join(electronDir, 'organizer.js'));
 const downloader = require(path.join(electronDir, 'downloader.js'));
-const trayIcon = require(path.join(electronDir, 'trayIcon.js'));
 const bridge = require(path.join(electronDir, 'bridge.js'));
 
 describe('organizer', () => {
@@ -140,13 +139,41 @@ describe('organizer', () => {
   });
 });
 
+describe('shared/links', () => {
+  const links = require(path.join(appDir, 'dist-electron', 'shared', 'links.js'));
+
+  test('checkLinks desteklenen ve desteklenmeyen linkleri sınıflandırır', () => {
+    const unsupported = links.checkLinks('https://example.com/foo');
+    assert.equal(unsupported.checks.length, 1);
+    assert.equal(unsupported.checks[0].status, 'unsupported_site');
+
+    const shorthand = links.checkLinks('x.com/naval/status/123');
+    assert.equal(shorthand.checks.length, 1);
+    assert.equal(shorthand.checks[0].url, 'https://x.com/naval/status/123');
+    assert.equal(shorthand.checks[0].status, 'ok');
+
+    const notVideo = links.checkLinks('https://x.com/naval');
+    assert.equal(notVideo.checks.length, 1);
+    assert.equal(notVideo.checks[0].status, 'not_a_video');
+
+    const text = links.checkLinks('merhaba dünya');
+    assert.equal(text.checks.length, 0);
+    assert.equal(text.hasNonLinkText, true);
+
+    const duplicate = links.checkLinks(
+      'https://www.tiktok.com/@a/video/1 https://www.tiktok.com/@a/video/1'
+    );
+    assert.equal(duplicate.checks.length, 1);
+  });
+});
+
 describe('downloader', () => {
   test('friendlyError kategorileri tr ve en için anlaşılır metne çevirir', () => {
     const categories = [
       {
         raw: 'ERROR: login required to view this post',
-        tr: 'giriş gerektir',
-        en: 'requires login'
+        tr: 'yalnız giriş yapınca',
+        en: 'only visible when logged in'
       },
       {
         raw: 'ERROR: The video is not available in your country',
@@ -165,8 +192,28 @@ describe('downloader', () => {
       },
       {
         raw: 'ERROR: Unable to download webpage: timed out',
-        tr: 'Bağlantı hatası',
-        en: 'Connection error'
+        tr: 'İnternete bağlanılamadı',
+        en: "Couldn't connect"
+      },
+      {
+        raw: 'ERROR: [TikTok] 7255327059302419738: Unable to download webpage: Failed to perform, curl: (7) Failed to connect to www.tiktok.com:443 over proxy 127.0.0.1 after 0 ms: Could not connect to server.',
+        tr: 'İnternete bağlanılamadı',
+        en: "Couldn't connect"
+      },
+      {
+        raw: 'ERROR: [generic] foo: Unable to download webpage: HTTP Error 404: Not Found (caused by <HTTPError 404: Not Found>)',
+        tr: 'Video bulunamadı',
+        en: 'Video not found'
+      },
+      {
+        raw: 'ERROR: [TikTok] 1: Your IP address is blocked from accessing this post',
+        tr: 'silinmiş, gizli ya da bölgende engelli',
+        en: 'deleted, private or blocked'
+      },
+      {
+        raw: 'ERROR: something totally new',
+        tr: 'Video indirilemedi',
+        en: "Couldn't download this video"
       }
     ];
 
@@ -175,25 +222,20 @@ describe('downloader', () => {
       const enMessage = downloader.friendlyError(category.raw, 'en');
       assert.ok(trMessage.includes(category.tr), `tr: ${category.raw} -> ${trMessage}`);
       assert.ok(enMessage.includes(category.en), `en: ${category.raw} -> ${enMessage}`);
-      assert.ok(trMessage.includes(`[${category.raw}]`), `tr ham parça: ${trMessage}`);
-      assert.ok(enMessage.includes(`[${category.raw}]`), `en ham parça: ${enMessage}`);
+      assert.ok(!trMessage.includes('['), `tr mesajı ham çıktı içermemeli: ${trMessage}`);
+      assert.ok(!enMessage.includes('['), `en mesajı ham çıktı içermemeli: ${enMessage}`);
     }
   });
 
-  test('friendlyError eşleşmeyen mesajı aynen döndürür ve ham parçayı 160 karakterle sınırlar', () => {
-    const unmatched = 'Beklenmeyen ham hata metni';
-    assert.equal(downloader.friendlyError(unmatched, 'tr'), unmatched);
-    assert.equal(downloader.friendlyError(unmatched, 'en'), unmatched);
+  test('errorDetail yalnız ERROR satırlarını döndürür ve son 600 karakterle sınırlar', () => {
+    const raw = ['WARNING: atlanacak', 'ERROR: ilk satır', 'rastgele metin', '  ERROR: ikinci satır'].join('\n');
+    const detail = downloader.errorDetail(raw);
+    assert.equal(detail, 'ERROR: ilk satır\nERROR: ikinci satır');
+    assert.ok(!detail.includes('WARNING'));
+    assert.ok(!detail.includes('rastgele'));
 
-    const longRaw = `login required\n${'b'.repeat(200)}`;
-    const message = downloader.friendlyError(longRaw, 'en');
-    const start = message.indexOf('[');
-    const end = message.lastIndexOf(']');
-    assert.ok(start >= 0 && end > start, `ham parça köşeli parantez içinde değil: ${message}`);
-    const snippet = message.slice(start + 1, end);
-    assert.equal(snippet, longRaw.replace(/\r?\n/g, ' ').slice(0, 160));
-    assert.equal(snippet.length, 160);
-    assert.ok(!message.includes('\n'), 'ham parça tek satıra indirgenmeli');
+    const longDetail = downloader.errorDetail(`ERROR: ${'x'.repeat(2000)}`);
+    assert.ok(longDetail.length <= 600, `uzunluk 600'ü aşmamalı: ${longDetail.length}`);
   });
 
   test('getUniqueFilePath var olan dosya için _2 eki üretir', () => {
@@ -214,25 +256,33 @@ describe('downloader', () => {
   });
 });
 
-describe('trayIcon ve bridge', () => {
-  test('createTrayBitmap(32) şeffaf köşe, beyaz üçgen ve indigo zemin üretir', () => {
-    const buf = trayIcon.createTrayBitmap(32);
-    assert.equal(buf.length, 32 * 32 * 4);
-    const pixelIndex = (x, y) => (y * 32 + x) * 4;
+describe('ikonlar ve bridge', () => {
+  test('iconData gömülü PNG ikonlarını ve build/icon.ico girdilerini doğrular', () => {
+    const iconData = require(path.join(electronDir, 'iconData.js'));
+    const expectedIcons = [
+      ['TRAY_ICON_16', 16],
+      ['TRAY_ICON_32', 32],
+      ['WINDOW_ICON_256', 256]
+    ];
 
-    assert.equal(buf[pixelIndex(0, 0) + 3], 0);
-    assert.deepEqual([...buf.subarray(pixelIndex(16, 16), pixelIndex(16, 16) + 4)], [
-      0xff,
-      0xff,
-      0xff,
-      0xff
-    ]);
-    assert.deepEqual([...buf.subarray(pixelIndex(8, 16), pixelIndex(8, 16) + 4)], [
-      0xf1,
-      0x66,
-      0x63,
-      0xff
-    ]);
+    for (const [name, size] of expectedIcons) {
+      const dataUrl = iconData[name];
+      assert.ok(dataUrl.startsWith('data:image/png;base64,'), `${name} data URL öneki`);
+      const buf = Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64');
+      assert.deepEqual([...buf.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47], `${name} PNG imzası`);
+      assert.equal(buf.readUInt32BE(16), size, `${name} genişlik`);
+      assert.equal(buf.readUInt32BE(20), size, `${name} yükseklik`);
+    }
+
+    const ico = fs.readFileSync(path.join(appDir, 'build', 'icon.ico'));
+    assert.equal(ico.readUInt16LE(0), 0, 'ICO reserved');
+    assert.equal(ico.readUInt16LE(2), 1, 'ICO type');
+    assert.equal(ico.readUInt16LE(4), 9, 'ICO count');
+    const widths = new Set();
+    for (let i = 0; i < 9; i += 1) {
+      widths.add(ico.readUInt8(6 + i * 16));
+    }
+    assert.deepEqual(widths, new Set([16, 20, 24, 32, 40, 48, 64, 128, 0]));
   });
 
   test('BRIDGE_PORTS yedek port sırasını korur', () => {

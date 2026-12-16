@@ -79,11 +79,10 @@ async function assertDownloaded(cdp, profile, url, expectedDirs, label) {
 
   await waitFor(
     async () => {
-      const text = await cdp.evaluate(`(() => {
-        const list = document.querySelector('.job-list');
-        return (list ? list.innerText : '') || (document.body ? document.body.innerText : '');
-      })()`);
-      return typeof text === 'string' && text.includes('completed');
+      const visible = await cdp.evaluate(
+        `Boolean(document.querySelector('.job-row[data-status="completed"]'))`
+      );
+      return visible === true;
     },
     { timeoutMs: 10000, intervalMs: 300, label: `${label} arayüzünde completed görünmesi` }
   );
@@ -150,10 +149,13 @@ describe('VaultClip uygulama uçtan uca', () => {
 
     await waitFor(
       async () => {
-        const text = await cdp.evaluate(`document.body ? document.body.innerText : ''`);
-        return typeof text === 'string' && !text.includes('Engine Required');
+        const preparing = await cdp.evaluate(`(() => {
+          const text = document.body ? document.body.innerText : '';
+          return Boolean(document.querySelector('.banner:not(.banner-warn)')) || text.includes('İndirme motoru hazırlanıyor');
+        })()`);
+        return preparing !== true;
       },
-      { timeoutMs: 10000, intervalMs: 300, label: 'Engine Required uyarısının kaybolması' }
+      { timeoutMs: 10000, intervalMs: 300, label: 'motor hazırlanıyor bandının kaybolması' }
     );
 
     const exePath = path.join(profile.userData, 'bin', 'yt-dlp.exe');
@@ -359,6 +361,298 @@ describe('VaultClip uygulama uçtan uca', () => {
     const current = await fetchHealth(bridge.base);
     assert.equal(current.ok, true, 'ilk uygulamanın /health ok değeri true olmalı');
     assert.equal(current.app, 'VaultClip');
+  });
+
+  test('11. Hatalı link satır içi uyarı verir, iş açmaz', async () => {
+    await ensureDownloadTab(cdp);
+
+    const waitInputError = (expected) =>
+      waitFor(
+        async () => {
+          const text = await cdp.evaluate(
+            `(() => { const el = document.querySelector('.input-error'); return el ? el.innerText : ''; })()`
+          );
+          return typeof text === 'string' && text.includes(expected);
+        },
+        { timeoutMs: 5000, intervalMs: 100, label: `satır içi uyarı "${expected}"` }
+      );
+
+    await typeAndSubmit(cdp, 'https://example.com/foo');
+    await waitInputError('desteklenmiyor');
+    const unsupportedError = await cdp.evaluate(
+      `(() => { const el = document.querySelector('.input-error'); return el ? el.innerText : ''; })()`
+    );
+    assert.ok(
+      unsupportedError.includes('desteklenmiyor') && unsupportedError.includes('example.com'),
+      `desteklenmeyen site uyarısı beklenen metni içermiyor: ${unsupportedError}`
+    );
+    const jobsAfterUnsupported = await cdp.evaluate('window.vaultclip.getJobs()');
+    assert.equal(
+      (jobsAfterUnsupported || []).filter((j) => j && j.url === 'https://example.com/foo').length,
+      0,
+      'desteklenmeyen link için iş açılmamalı'
+    );
+
+    await typeAndSubmit(cdp, 'https://x.com/naval');
+    await waitInputError('videoya gitmiyor');
+
+    await typeAndSubmit(cdp, 'merhaba dünya');
+    await waitInputError('link değil');
+
+    await typeAndSubmit(cdp, 'x.com/CAF_Online/status/1349365911120195585');
+    await waitFor(
+      () => cdp.evaluate(`!document.querySelector('.input-error')`),
+      { timeoutMs: 5000, intervalMs: 100, label: 'satır içi uyarının kalkması' }
+    );
+    const job = await waitJob(cdp, X_URL, { timeoutMs: 300000 });
+    assert.ok(
+      job.status === 'duplicate' || job.status === 'completed',
+      `şemasız link işi duplicate ya da completed olmalı, gelen: ${job.status}`
+    );
+  });
+
+  test('12. Tamamlanan satır dosyanın yerini ve düğmelerini gösterir', async () => {
+    await ensureDownloadTab(cdp);
+    await waitFor(
+      () => cdp.evaluate(`Boolean(document.querySelector('.job-row[data-status="completed"]'))`),
+      { timeoutMs: 10000, intervalMs: 200, label: 'tamamlanan iş satırı' }
+    );
+    const rows = await cdp.evaluate(`(() => Array.from(document.querySelectorAll('.job-row[data-status="completed"]')).map((row) => {
+      const pathEl = row.querySelector('.job-path');
+      return {
+        path: pathEl ? (pathEl.innerText || '').trim() : '',
+        buttons: Array.from(row.querySelectorAll('button')).map((b) => (b.innerText || '').trim())
+      };
+    }))()`);
+    assert.ok(Array.isArray(rows) && rows.length > 0, 'en az bir tamamlanan iş satırı olmalı');
+    const validRow = rows.find(
+      (row) =>
+        typeof row.path === 'string' &&
+        row.path.includes(' › ') &&
+        ['TikTok', 'X-Twitter', 'Instagram'].some((name) => row.path.includes(name)) &&
+        row.buttons.includes('Oynat') &&
+        row.buttons.includes('Klasörde göster')
+    );
+    assert.ok(
+      validRow,
+      `beklenen yol ve düğmelere sahip tamamlanan satır yok: ${JSON.stringify(rows)}`
+    );
+  });
+
+  test('13. Hata satırı anlaşılır, Tekrar dene çalışır', async () => {
+    await ensureDownloadTab(cdp);
+    const rowInfo = await waitFor(
+      async () => {
+        const info = await cdp.evaluate(`(() => {
+          const rows = Array.from(document.querySelectorAll('.job-row[data-status="failed"]'));
+          const row = rows.find((r) => {
+            const el = r.querySelector('.job-error');
+            return Boolean(el && (el.innerText || '').includes('Bu gönderide video yok'));
+          });
+          if (!row) return null;
+          const errorEl = row.querySelector('.job-error');
+          const detail = row.querySelector('.job-detail');
+          const summary = detail ? detail.querySelector('summary') : null;
+          return {
+            errorText: errorEl ? (errorEl.innerText || '').trim() : '',
+            hasDetail: Boolean(detail),
+            summaryText: summary ? (summary.innerText || '').trim() : '',
+            buttons: Array.from(row.querySelectorAll('button')).map((b) => (b.innerText || '').trim())
+          };
+        })()`);
+        return info || null;
+      },
+      { timeoutMs: 10000, intervalMs: 200, label: 'anlaşılır hata satırı' }
+    );
+    assert.ok(!rowInfo.errorText.includes('['), `hata metni [ içermemeli: ${rowInfo.errorText}`);
+    assert.equal(rowInfo.hasDetail, true, 'hata satırında .job-detail olmalı');
+    assert.equal(
+      rowInfo.summaryText,
+      'Ayrıntı',
+      `job-detail summary metni beklenen değil: ${rowInfo.summaryText}`
+    );
+    assert.ok(
+      rowInfo.buttons.some((b) => b.startsWith('Tekrar dene')),
+      `Tekrar dene düğmesi yok: ${JSON.stringify(rowInfo.buttons)}`
+    );
+
+    const beforeJobs = await cdp.evaluate('window.vaultclip.getJobs()');
+    const beforeMatches = (beforeJobs || []).filter((j) => j && j.url === X_NO_VIDEO_URL);
+    assert.equal(
+      beforeMatches.length,
+      1,
+      `yeniden denemeden önce tek hatalı iş olmalı, gelen: ${beforeMatches.length}`
+    );
+    const oldJobId = beforeMatches[0].id;
+
+    const clicked = await cdp.evaluate(`(() => {
+      const rows = Array.from(document.querySelectorAll('.job-row[data-status="failed"]'));
+      const row = rows.find((r) => {
+        const el = r.querySelector('.job-error');
+        return Boolean(el && (el.innerText || '').includes('Bu gönderide video yok'));
+      });
+      if (!row) return false;
+      const btn = Array.from(row.querySelectorAll('button')).find((b) => (b.innerText || '').trim().startsWith('Tekrar dene'));
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`);
+    assert.equal(clicked, true, 'Tekrar dene düğmesine tıklanamadı');
+
+    const fresh = await waitFor(
+      async () => {
+        const jobs = await cdp.evaluate('window.vaultclip.getJobs()');
+        const matches = (jobs || []).filter((j) => j && j.url === X_NO_VIDEO_URL);
+        if (matches.length !== 1) return null;
+        if (matches[0].id === oldJobId) return null;
+        return matches[0];
+      },
+      { timeoutMs: 15000, intervalMs: 200, label: 'eski işin silinip yeni işin açılması' }
+    );
+    assert.ok(fresh && fresh.id !== oldJobId, 'yeni iş kaydı bulunamadı');
+
+    const retried = await waitJob(cdp, X_NO_VIDEO_URL, { timeoutMs: 300000 });
+    assert.equal(retried.status, 'failed', `yeniden denenen iş failed olmalı, gelen: ${retried.status}`);
+    assert.ok(
+      typeof retried.error === 'string' && retried.error.includes('Bu gönderide video yok'),
+      `yeniden denenen iş hatası beklenen metni içermiyor: ${retried.error}`
+    );
+    assert.notEqual(retried.id, oldJobId, 'yeni iş kimliği eski işten farklı olmalı');
+    const afterJobs = await cdp.evaluate('window.vaultclip.getJobs()');
+    assert.equal(
+      (afterJobs || []).filter((j) => j && j.url === X_NO_VIDEO_URL).length,
+      1,
+      'yeniden deneme sonrası aynı url ile tek iş olmalı'
+    );
+  });
+
+  test('14. Silme onay ister', async () => {
+    await ensureLibraryTab(cdp);
+    await waitFor(
+      () => cdp.evaluate(`Boolean(document.querySelector('.lib-card'))`),
+      { timeoutMs: 10000, intervalMs: 200, label: 'kütüphane kartı' }
+    );
+    const beforeLibrary = await cdp.evaluate('window.vaultclip.getLibrary()');
+    assert.ok(
+      Array.isArray(beforeLibrary) && beforeLibrary.length > 0,
+      'silme denemesi öncesi kütüphanede kayıt olmalı'
+    );
+    const firstItem = beforeLibrary[0];
+
+    await cdp.evaluate(`(() => {
+      window.__vaultclipOrigConfirm = window.confirm;
+      window.confirm = () => false;
+      const btn = document.querySelector('.lib-card .btn-danger');
+      if (!btn) throw new Error('.lib-card .btn-danger bulunamadı');
+      btn.click();
+      return true;
+    })()`);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const afterLibrary = await cdp.evaluate('window.vaultclip.getLibrary()');
+      assert.equal(
+        afterLibrary.length,
+        beforeLibrary.length,
+        'onay reddedilince kütüphanedeki kayıt sayısı değişmemeli'
+      );
+      assert.ok(
+        fs.existsSync(firstItem.filePath),
+        `dosya diskte durmalı: ${firstItem.filePath}`
+      );
+    } finally {
+      await cdp
+        .evaluate(`(() => {
+          if (window.__vaultclipOrigConfirm) window.confirm = window.__vaultclipOrigConfirm;
+          delete window.__vaultclipOrigConfirm;
+          return true;
+        })()`)
+        .catch(() => {});
+    }
+  });
+
+  test('15. İnternet yokken anlaşılır hata ve Tekrar dene düğmesi', async () => {
+    const offlineProfile = makeTempProfile('offline');
+    const sourceBin = path.join(profile.userData, 'bin');
+    const targetBin = path.join(offlineProfile.userData, 'bin');
+    if (!fs.existsSync(sourceBin)) {
+      throw new Error(`Kaynak motor klasörü bulunamadı: ${sourceBin}`);
+    }
+    fs.mkdirSync(targetBin, { recursive: true });
+    fs.cpSync(sourceBin, targetBin, { recursive: true });
+
+    const launched = launchApp({
+      userData: offlineProfile.userData,
+      cdpPort: 39302,
+      env: {
+        HTTPS_PROXY: 'http://127.0.0.1:9',
+        HTTP_PROXY: 'http://127.0.0.1:9',
+        ALL_PROXY: 'http://127.0.0.1:9'
+      }
+    });
+    const offlineProc = launched.proc;
+    let offlineCdp = null;
+
+    try {
+      offlineCdp = await Cdp.connectPage(
+        39302,
+        (target) =>
+          target.type === 'page' &&
+          typeof target.url === 'string' &&
+          target.url.includes('index.html')
+      );
+      await waitFor(
+        () => offlineCdp.evaluate(`Boolean(document.querySelector('textarea.textarea-url'))`),
+        { timeoutMs: 30000, intervalMs: 250, label: 'çevrimdışı profilde arayüzün açılması' }
+      );
+      await ensureDownloadTab(offlineCdp);
+      await typeAndSubmit(offlineCdp, TIKTOK_URL);
+      const job = await waitJob(offlineCdp, TIKTOK_URL, { timeoutMs: 120000 });
+      assert.equal(job.status, 'failed', `beklenen failed, gelen: ${job.status} (${job.error || ''})`);
+      assert.ok(
+        typeof job.error === 'string' && job.error.includes('İnternete bağlanılamadı'),
+        `hata metni "İnternete bağlanılamadı" içermeli: ${job.error}`
+      );
+      assert.ok(
+        typeof job.error === 'string' && !job.error.includes('['),
+        `hata metni [ içermemeli: ${job.error}`
+      );
+
+      await waitFor(
+        () =>
+          offlineCdp.evaluate(`(() => {
+            const rows = Array.from(document.querySelectorAll('.job-row[data-status="failed"]'));
+            return rows.some((row) =>
+              Array.from(row.querySelectorAll('button')).some((b) =>
+                (b.innerText || '').trim().startsWith('Tekrar dene')
+              )
+            );
+          })()`),
+        { timeoutMs: 10000, intervalMs: 200, label: 'çevrimdışı hata satırında Tekrar dene düğmesi' }
+      );
+
+      await offlineCdp.send('Network.enable');
+      await offlineCdp.send('Network.emulateNetworkConditions', {
+        offline: true,
+        latency: 0,
+        downloadThroughput: -1,
+        uploadThroughput: -1
+      });
+      await waitFor(
+        () => offlineCdp.evaluate(`Boolean(document.querySelector('.banner.banner-warn'))`),
+        { timeoutMs: 5000, intervalMs: 100, label: 'çevrimdışı uyarı bandı' }
+      );
+    } finally {
+      try {
+        if (offlineCdp) offlineCdp.close();
+      } catch {
+        // yoksay
+      }
+      try {
+        await stopApp(offlineProc);
+      } catch {
+        // yoksay
+      }
+    }
   });
 });
 

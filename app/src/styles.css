@@ -39,10 +39,13 @@ body {
   align-items: center;
   justify-content: space-between;
   padding: 14px 22px;
-  padding-left: 84px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   -webkit-app-region: drag;
+}
+
+.is-mac .topbar {
+  padding-left: 84px;
 }
 
 .topbar-brand {
@@ -54,11 +57,10 @@ body {
 .brand-icon {
   width: 30px;
   height: 30px;
-  border-radius: 8px;
-  background: linear-gradient(135deg, #6366f1, #ec4899);
+  border: none;
+  background: transparent;
   display: grid;
   place-items: center;
-  color: #fff;
 }
 
 .brand-title {
@@ -144,6 +146,34 @@ body {
 .banner-text {
   font-size: 13px;
   line-height: 1.45;
+}
+
+.banner-error {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.banner-warn {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.4);
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.boot-screen {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
 }
 
 .card {
@@ -255,6 +285,19 @@ body {
   color: #86efac;
 }
 
+.toggle-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--muted);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.toggle-pill.on .toggle-dot {
+  background: var(--success);
+}
+
 .section-header {
   display: flex;
   align-items: center;
@@ -312,7 +355,7 @@ body {
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 6px;
-  text-transform: uppercase;
+  text-transform: none;
   flex-shrink: 0;
 }
 
@@ -357,6 +400,21 @@ body {
   height: 100%;
   background: linear-gradient(90deg, var(--accent), #ec4899);
   transition: width 0.2s ease;
+}
+
+.progress-fill.indeterminate {
+  width: 35%;
+  transition: none;
+  animation: indeterminate 1.3s ease-in-out infinite;
+}
+
+@keyframes indeterminate {
+  0% {
+    margin-left: -35%;
+  }
+  100% {
+    margin-left: 100%;
+  }
 }
 
 .filter-bar {
@@ -601,4 +659,109 @@ body {
   background: var(--bg);
   border: 1px solid var(--border);
   font-size: 12px;
+}
+
+.input-error {
+  color: var(--danger);
+  font-size: 13px;
+  margin-top: 8px;
+  line-height: 1.45;
+}
+
+.paste-hint {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 8px;
+  line-height: 1.45;
+}
+
+.empty-steps {
+  text-align: left;
+  padding: 6px 2px;
+}
+
+.empty-steps-title {
+  font-size: 15px;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+
+.empty-steps-text {
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.empty-steps ol {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.empty-steps .lib-path {
+  margin-top: 6px;
+}
+
+.job-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.job-url {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.job-path {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.job-error {
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.job-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.job-detail {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.job-detail summary {
+  cursor: pointer;
+}
+
+.job-detail pre {
+  margin: 6px 0 0;
+  padding: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 120px;
 }

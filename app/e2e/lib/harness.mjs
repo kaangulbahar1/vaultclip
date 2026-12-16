@@ -18,9 +18,11 @@ const BRIDGE_PORTS = [47821, 38421, 29421];
 export const EXTENSION_ORIGIN_HEADERS = { Origin: 'chrome-extension://vaultclip-e2e' };
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function spawnLogged(exe, args) {
+function spawnLogged(exe, args, extraEnv) {
   const logs = [];
-  const proc = spawn(exe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const options = { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] };
+  if (extraEnv) options.env = { ...process.env, ...extraEnv };
+  const proc = spawn(exe, args, options);
   proc.stdout.on('data', (chunk) => logs.push(chunk.toString('utf-8')));
   proc.stderr.on('data', (chunk) => logs.push(chunk.toString('utf-8')));
   proc.on('error', (err) => logs.push(`[spawn hata] ${err.message}\n`));
@@ -44,7 +46,7 @@ export function makeTempProfile(name) {
   return { root, userData, downloadRoot };
 }
 
-export function launchApp({ userData, cdpPort } = {}) {
+export function launchApp({ userData, cdpPort, env } = {}) {
   const packagedExe = process.env.VAULTCLIP_EXE;
   const exe = packagedExe
     ? packagedExe
@@ -52,7 +54,7 @@ export function launchApp({ userData, cdpPort } = {}) {
   const args = packagedExe ? [] : [appDir];
   if (userData) args.push(`--user-data-dir=${userData}`);
   if (cdpPort !== undefined && cdpPort !== null) args.push(`--remote-debugging-port=${cdpPort}`);
-  return spawnLogged(exe, args);
+  return spawnLogged(exe, args, env);
 }
 
 export async function stopApp(proc) {
@@ -355,6 +357,31 @@ export async function typeAndSubmit(cdp, url) {
     btn.click();
     return true;
   })()`);
+}
+
+export async function clickButtonByText(cdp, rootSelector, text) {
+  const clicked = await cdp.evaluate(`(() => {
+    const root = document.querySelector(${JSON.stringify(rootSelector)});
+    if (!root) return false;
+    const buttons = Array.from(root.querySelectorAll('button'));
+    const target = buttons.find((btn) => (btn.innerText || '').trim().startsWith(${JSON.stringify(text)}));
+    if (!target) return false;
+    target.click();
+    return true;
+  })()`);
+  if (clicked !== true) {
+    throw new Error(`Düğme bulunamadı: ${rootSelector} içinde "${text}"`);
+  }
+}
+
+export async function screenshot(cdp, filePath) {
+  const res = await cdp.send('Page.captureScreenshot', { format: 'png' });
+  if (!res || typeof res.data !== 'string') {
+    throw new Error('Page.captureScreenshot verisi alınamadı');
+  }
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, Buffer.from(res.data, 'base64'));
+  return filePath;
 }
 
 export async function waitJob(cdp, url, { timeoutMs = 300000 } = {}) {

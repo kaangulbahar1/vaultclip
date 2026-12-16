@@ -11,6 +11,8 @@ export interface VaultClipAPI {
   getJobs: () => Promise<DownloadJob[]>;
   enqueue: (req: EnqueueRequest) => Promise<DownloadJob>;
   clearFinishedJobs: () => Promise<void>;
+  retryJob: (id: string) => Promise<DownloadJob | null>;
+  removeJob: (id: string) => Promise<void>;
   getEngineStatus: () => Promise<EngineStatus>;
   getMediaToken: () => Promise<string>;
   installEngine: () => Promise<EngineStatus>;
@@ -18,9 +20,12 @@ export interface VaultClipAPI {
   selectCookiesFile: () => Promise<string | null>;
   openFolder: (folderPath: string) => Promise<void>;
   revealFile: (filePath: string) => Promise<void>;
+  openFile: (filePath: string) => Promise<void>;
+  openExtensionFolder: () => Promise<string | null>;
   copyFileToClipboard: (filePath: string) => Promise<void>;
   openExternal: (url: string) => Promise<void>;
   getBridgePort: () => Promise<number | null>;
+  platform: NodeJS.Platform;
   onJobsChanged: (cb: (jobs: DownloadJob[]) => void) => () => void;
   onLibraryChanged: (cb: (items: LibraryItem[]) => void) => () => void;
 }
@@ -35,6 +40,8 @@ const api: VaultClipAPI = {
   getJobs: () => ipcRenderer.invoke('jobs:get'),
   enqueue: (req) => ipcRenderer.invoke('jobs:enqueue', req),
   clearFinishedJobs: () => ipcRenderer.invoke('jobs:clearFinished'),
+  retryJob: (id) => ipcRenderer.invoke('jobs:retry', id),
+  removeJob: (id) => ipcRenderer.invoke('jobs:remove', id),
   getEngineStatus: () => ipcRenderer.invoke('engine:status'),
   getMediaToken: () => ipcRenderer.invoke('bridge:getMediaToken'),
   installEngine: () => ipcRenderer.invoke('engine:install'),
@@ -42,9 +49,12 @@ const api: VaultClipAPI = {
   selectCookiesFile: () => ipcRenderer.invoke('shell:selectCookiesFile'),
   openFolder: (folderPath) => ipcRenderer.invoke('shell:openFolder', folderPath),
   revealFile: (filePath) => ipcRenderer.invoke('shell:revealFile', filePath),
+  openFile: (filePath) => ipcRenderer.invoke('shell:openFile', filePath),
+  openExtensionFolder: () => ipcRenderer.invoke('shell:openExtensionFolder'),
   copyFileToClipboard: (filePath) => ipcRenderer.invoke('shell:copyFileToClipboard', filePath),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
   getBridgePort: () => ipcRenderer.invoke('bridge:port'),
+  platform: process.platform,
   onJobsChanged: (cb) => {
     const handler = (_event: Electron.IpcRendererEvent, jobs: DownloadJob[]) => cb(jobs);
     ipcRenderer.on('jobs:changed', handler);

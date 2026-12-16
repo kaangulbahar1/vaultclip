@@ -20,10 +20,11 @@ import { AppSettings, EnqueueRequest, LibraryItem } from '../shared/types';
 import { LocalBridgeServer } from './bridge';
 import { DownloadManager, getUniqueFilePath, moveFileSafe } from './downloader';
 import { DownloadEngine } from './engine';
+import { TRAY_ICON_16, TRAY_ICON_32, WINDOW_ICON_256 } from './iconData';
 import { buildOrganizedPath, isSupportedSocialUrl } from './organizer';
 import { AppStore, RecoveryEvent } from './store';
 import { backfillThumbnails } from './thumbs';
-import { createTrayBitmap } from './trayIcon';
+import { normalizeLinkToken } from '../shared/links';
 
 const execFileAsync = promisify(execFile);
 
@@ -62,8 +63,9 @@ function formatRecoveryEvent(ev: RecoveryEvent, language: AppSettings['language'
 }
 
 function createTrayIcon(): Electron.NativeImage {
-  const img = nativeImage.createFromBitmap(createTrayBitmap(32), { width: 32, height: 32 });
-  return img.resize({ width: 16, height: 16 });
+  const img = nativeImage.createFromDataURL(TRAY_ICON_16);
+  img.addRepresentation({ scaleFactor: 2, dataURL: TRAY_ICON_32 });
+  return img;
 }
 
 function showMainWindow(): void {
@@ -79,19 +81,22 @@ function showMainWindow(): void {
 function updateTrayMenu(): void {
   if (!tray) return;
   const settings = store.getSettings();
+  const tr = settings.language === 'tr';
   const menu = Menu.buildFromTemplate([
     { label: 'VaultClip', enabled: false },
     { type: 'separator' },
-    { label: 'Open Window', click: () => showMainWindow() },
+    { label: tr ? "VaultClip'i aç" : 'Open VaultClip', click: () => showMainWindow() },
     {
-      label: settings.autoWatchClipboard ? 'Clipboard Watch: ON' : 'Clipboard Watch: OFF',
+      label: tr
+        ? `Kopyalanan linkleri indir: ${settings.autoWatchClipboard ? 'AÇIK' : 'KAPALI'}`
+        : `Download copied links: ${settings.autoWatchClipboard ? 'ON' : 'OFF'}`,
       click: () => {
         store.updateSettings({ autoWatchClipboard: !store.getSettings().autoWatchClipboard });
         updateTrayMenu();
       }
     },
     {
-      label: 'Open Downloads Folder',
+      label: tr ? 'İndirilenler klasörünü aç' : 'Open downloads folder',
       click: () => {
         const root = store.getSettings().downloadRoot;
         fs.mkdirSync(root, { recursive: true });
@@ -100,7 +105,7 @@ function updateTrayMenu(): void {
     },
     { type: 'separator' },
     {
-      label: 'Quit VaultClip',
+      label: tr ? 'Çık' : 'Quit',
       click: () => {
         isQuitting = true;
         app.quit();
@@ -113,7 +118,7 @@ function updateTrayMenu(): void {
 function createTray(): void {
   if (tray) return;
   tray = new Tray(createTrayIcon());
-  tray.setToolTip('VaultClip — Organized Video Downloader');
+  tray.setToolTip('VaultClip');
   updateTrayMenu();
   tray.on('click', () => showMainWindow());
 }
@@ -125,6 +130,8 @@ function createWindow(): void {
     minWidth: 920,
     minHeight: 640,
     backgroundColor: '#0b0d12',
+    title: 'VaultClip',
+    icon: nativeImage.createFromDataURL(WINDOW_ICON_256),
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -194,11 +201,11 @@ function applyLoginItem(openAtLogin: boolean): void {
 function registerGlobalShortcuts(): void {
   try {
     globalShortcut.register('CommandOrControl+Shift+V', () => {
-      const text = clipboard.readText().trim();
-      const settings = store.getSettings();
-      if (text && /^https?:\/\//i.test(text)) {
+      const url = normalizeLinkToken(clipboard.readText());
+      if (url) {
+        const settings = store.getSettings();
         downloader.enqueue({
-          url: text,
+          url,
           collection: settings.defaultCollection,
           format: settings.defaultFormat,
           source: 'clipboard'
@@ -298,6 +305,8 @@ function registerIpcHandlers(): void {
   ipcMain.handle('jobs:get', () => downloader.getJobs());
   ipcMain.handle('jobs:enqueue', (_e, req: EnqueueRequest) => downloader.enqueue(req));
   ipcMain.handle('jobs:clearFinished', () => downloader.clearFinishedJobs());
+  ipcMain.handle('jobs:retry', (_e, id: string) => downloader.retryJob(id));
+  ipcMain.handle('jobs:remove', (_e, id: string) => downloader.removeJob(id));
 
   ipcMain.handle('engine:status', () => engine.getStatus());
   ipcMain.handle('engine:install', () => engine.installYtDlp());
@@ -323,6 +332,22 @@ function registerIpcHandlers(): void {
   ipcMain.handle('shell:openFolder', async (_e, folderPath: string) => {
     fs.mkdirSync(folderPath, { recursive: true });
     await shell.openPath(folderPath);
+  });
+
+  ipcMain.handle('shell:openFile', async (_e, filePath: string) => {
+    if (!fs.existsSync(filePath)) {
+      throw new Error('File not found');
+    }
+    await shell.openPath(filePath);
+  });
+
+  ipcMain.handle('shell:openExtensionFolder', async () => {
+    const folder = app.isPackaged
+      ? path.join(process.resourcesPath, 'extension')
+      : path.join(__dirname, '..', '..', '..', 'extension');
+    if (!fs.existsSync(folder)) return null;
+    await shell.openPath(folder);
+    return folder;
   });
 
   ipcMain.handle('shell:revealFile', (_e, filePath: string) => {
@@ -393,11 +418,15 @@ if (gotLock) {
 
     downloader.onComplete((item) => {
       if (store.getSettings().notifyOnComplete && Notification.isSupported()) {
+        const tr = store.getSettings().language === 'tr';
         const notif = new Notification({
-          title: `VaultClip — ${item.creatorHandle}`,
-          body: `${item.title} (${item.format.toUpperCase()})`
+          title: tr ? `İndirildi: ${item.creatorHandle}` : `Saved: ${item.creatorHandle}`,
+          body: item.title
         });
-        notif.on('click', () => showMainWindow());
+        notif.on('click', () => {
+          showMainWindow();
+          shell.showItemInFolder(item.filePath);
+        });
         notif.show();
       }
     });

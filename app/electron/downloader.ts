@@ -83,52 +83,109 @@ export function getUniqueFilePath(targetPath: string): string {
 
 export function friendlyError(raw: string, lang: 'tr' | 'en'): string {
   const lower = raw.toLowerCase();
-  const snippet = raw.replace(/\r?\n/g, ' ').slice(0, 160);
-  const withRaw = (message: string): string => `${message} [${snippet}]`;
+  const hasAny = (patterns: string[]): boolean => patterns.some((p) => lower.includes(p));
+  const tr = lang === 'tr';
 
+  // 1. Giriş gerektiren içerik
   if (
-    lower.includes('empty media response') ||
-    lower.includes('login required') ||
-    lower.includes('log in') ||
-    lower.includes('cookies')
+    hasAny(['empty media response', 'login required', 'log in', 'sign in', 'cookies', 'registered users'])
   ) {
-    return withRaw(
-      lang === 'tr'
-        ? "Bu gönderi giriş gerektiriyor. Ayarlar'da Tarayıcı Çerezleri ya da cookies.txt seç."
-        : 'This post requires login. Choose Browser Cookies or a cookies.txt file in Settings.'
-    );
+    return tr
+      ? 'Bu gönderi yalnız giriş yapınca görünüyor. Ayarlar › Çerez dosyası (cookies.txt) ile hesabını ekleyebilirsin.'
+      : 'This post is only visible when logged in. Add your account in Settings › Cookies file (cookies.txt).';
   }
 
+  // 2. Gönderide video yok
+  if (hasAny(['no video could be found', 'no video formats found', "there's no video"])) {
+    return tr ? 'Bu gönderide video yok.' : 'No video found in this post.';
+  }
+
+  // 3. Gizli gönderi
+  if (hasAny(['private'])) {
+    return tr
+      ? 'Bu gönderi gizli ya da yalnız takipçilere açık.'
+      : 'This post is private or followers-only.';
+  }
+
+  // 4. Bağlantı / ağ hatası
   if (
-    lower.includes('ip address is blocked') ||
-    lower.includes('not available in your country') ||
-    lower.includes('geo')
+    hasAny([
+      'failed to connect',
+      'could not connect',
+      'getaddrinfo',
+      'failed to resolve',
+      'could not resolve host',
+      'name resolution',
+      'name or service not known',
+      'timed out',
+      'connection refused',
+      'connection reset',
+      'connection aborted',
+      'network is unreachable',
+      'proxy',
+      'curl: (6)',
+      'curl: (7)',
+      'curl: (28)',
+      'errno 11001',
+      'enotfound',
+      'econnrefused'
+    ])
   ) {
-    return withRaw(lang === 'tr' ? 'Bu video bulunduğun bölgede engelli.' : 'This video is blocked in your region.');
+    return tr
+      ? "İnternete bağlanılamadı. Bağlantını kontrol edip Tekrar dene'ye bas."
+      : "Couldn't connect to the internet. Check your connection and press Retry.";
   }
 
-  if (lower.includes('no video could be found')) {
-    return withRaw(lang === 'tr' ? 'Bu gönderide video yok.' : 'No video found in this post.');
-  }
-
-  if (lower.includes('private')) {
-    return withRaw(lang === 'tr' ? 'Bu gönderi gizli.' : 'This post is private.');
-  }
-
+  // 5. Video bulunamadı
   if (
-    lower.includes('unable to download webpage') ||
-    lower.includes('timed out') ||
-    lower.includes('getaddrinfo') ||
-    lower.includes('connection')
+    hasAny([
+      'http error 404',
+      'http error 410',
+      'unsupported url',
+      'unable to extract',
+      'does not exist',
+      'video unavailable',
+      'has been removed',
+      'not found'
+    ])
   ) {
-    return withRaw(
-      lang === 'tr'
-        ? 'Bağlantı hatası. İnternetini kontrol edip tekrar dene.'
-        : 'Connection error. Check your internet and try again.'
-    );
+    return tr
+      ? 'Video bulunamadı. Link yanlış olabilir ya da video silinmiş.'
+      : 'Video not found. The link may be wrong or the video was deleted.';
   }
 
-  return raw;
+  // 6. TikTok / IP engeli
+  if (hasAny(['ip address is blocked'])) {
+    return tr
+      ? 'Video açılamadı: silinmiş, gizli ya da bölgende engelli olabilir.'
+      : "Couldn't open this video: it may be deleted, private or blocked in your region.";
+  }
+
+  // 7. Bölgesel engel
+  if (hasAny(['not available in your country', 'geo restrict', 'geo-restrict', 'geoblock'])) {
+    return tr ? 'Bu video bulunduğun bölgede engelli.' : 'This video is blocked in your region.';
+  }
+
+  // 8. Hız sınırı
+  if (hasAny(['http error 429', 'too many requests', 'rate limit', 'rate-limit'])) {
+    return tr
+      ? 'Platform şu an çok fazla istek alıyor. Birkaç dakika sonra tekrar dene.'
+      : 'The site is rate-limiting requests. Try again in a few minutes.';
+  }
+
+  // 9. Diğer hatalar
+  return tr
+    ? "Video indirilemedi. Linki tarayıcıda açıp videonun oynadığını kontrol et, sonra Tekrar dene'ye bas."
+    : "Couldn't download this video. Open the link in your browser to check it plays, then press Retry.";
+}
+
+export function errorDetail(raw: string): string {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('ERROR:'));
+  const text = (lines.length > 0 ? lines.join('\n') : raw).trim();
+  return text.length > 600 ? text.slice(-600) : text;
 }
 
 function resolveCollectionByRules(
@@ -197,6 +254,32 @@ export class DownloadManager {
     this.emit();
   }
 
+  removeJob(id: string): void {
+    const idx = this.jobs.findIndex((j) => j.id === id);
+    if (idx === -1) return;
+    const status = this.jobs[idx].status;
+    if (status === 'queued' || status === 'fetching_info' || status === 'downloading' || status === 'organizing') {
+      return;
+    }
+    this.jobs.splice(idx, 1);
+    this.emit();
+  }
+
+  retryJob(id: string): DownloadJob | null {
+    const idx = this.jobs.findIndex((j) => j.id === id);
+    if (idx === -1) return null;
+    const oldJob = this.jobs[idx];
+    if (oldJob.status !== 'failed') return null;
+    this.jobs.splice(idx, 1);
+    return this.enqueue({
+      url: oldJob.url,
+      collection: oldJob.collection,
+      format: oldJob.format,
+      tags: oldJob.tags,
+      source: oldJob.source
+    });
+  }
+
   enqueue(req: EnqueueRequest): DownloadJob {
     const cleanUrl = req.url.trim();
     const settings = this.store.getSettings();
@@ -206,7 +289,14 @@ export class DownloadManager {
     const tags = Array.isArray(req.tags) ? req.tags.filter(Boolean) : [];
     const source = req.source || 'app';
 
-    const invalidReason = validateSourceUrl(cleanUrl);
+    // Geçersiz adres ya da desteklenmeyen site: iş başlatmadan anlaşılır bir başarısız kayıt oluştur.
+    const invalidReason =
+      validateSourceUrl(cleanUrl) ||
+      (platform === 'other'
+        ? settings.language === 'tr'
+          ? 'Bu link desteklenmiyor. VaultClip X, TikTok ve Instagram videolarını indirir.'
+          : "This link isn't supported. VaultClip downloads X, TikTok and Instagram videos."
+        : null);
     if (invalidReason) {
       const failedJob: DownloadJob = {
         id: crypto.randomUUID(),
@@ -442,7 +532,8 @@ export class DownloadManager {
       const message = friendlyError(rawMessage, this.store.getSettings().language);
       this.updateJob(job.id, {
         status: 'failed',
-        error: message
+        error: message,
+        errorDetail: errorDetail(rawMessage)
       });
     } finally {
       try {

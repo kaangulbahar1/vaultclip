@@ -3,7 +3,7 @@
 X (Twitter), Instagram ve TikTok videolarını **tek tıkla** veya **link yapıştırınca otomatik** indiren, dosyaları rastgele atmak yerine **Platform / @Kullanıcı / Tarih / Koleksiyon** yapısına göre düzenli arşivleyen masaüstü uygulaması + tarayıcı eklentisi.
 
 ## Özellikler
-- **X/Twitter, Instagram, TikTok** desteği (tek tıkla `yt-dlp` motor kurulumu dahil)
+- **X/Twitter, Instagram, TikTok** desteği (tek tıkla `yt-dlp` motor kurulumu dahil) — desteklenmeyen ya da video olmayan link yapıştırılınca kutunun altında nedenini söyleyen uyarı çıkar.
 - **Link Yapıştırınca Otomatik İndirme** + opsiyonel **Pano Takibi (Clipboard Watch)**
 - **Tarayıcı Eklentisi (Chrome / Edge / Brave / Arc)**:
   - X/Twitter'da video içeren tweetlerin aksiyon barına doğrudan **Save** butonu ekler.
@@ -17,12 +17,13 @@ X (Twitter), Instagram ve TikTok videolarını **tek tıkla** veya **link yapı�
 ## Kurulum & Çalıştırma
 
 ### Windows'ta kullanım (önerilen)
-1. `VaultClip-Setup-1.0.0.exe` dosyasına çift tıklayın. Kurulum soru sormadan biter ve VaultClip açılır (yönetici izni gerekmez). Kurmadan kullanmak isterseniz `VaultClip-Portable-1.0.0.exe` doğrudan çalışır.
+1. `VaultClip-Setup-1.1.0.exe` dosyasına çift tıklayın. Kurulum soru sormadan biter ve VaultClip açılır (yönetici izni gerekmez). Kurmadan kullanmak isterseniz `VaultClip-Portable-1.1.0.exe` doğrudan çalışır.
 2. Windows "Windows kişisel bilgisayarınızı korudu" derse **Ek bilgi > Yine de çalıştır**'a tıklayın (uygulama henüz imzalı değil).
 3. İlk açılışta indirme motoru (yt-dlp) kendiliğinden kurulur; birkaç saniye sürer.
 4. X, Instagram ya da TikTok video linkini kopyalayıp uygulamadaki kutuya yapıştırın. Videolar `Videolar\VaultClip\Platform\@kullanıcı\YYYY-AA\` altına iner.
-5. Instagram'da yalnız giriş yapınca görülebilen gönderiler için Ayarlar'da bir `cookies.txt` (Netscape biçimi) seçin; herkese açık reel'ler girişsiz, sesli iner.
-6. Pencereyi kapatınca VaultClip sağ alttaki sistem tepsisinde çalışmaya devam eder; tamamen kapatmak için tepsi ikonuna sağ tıklayıp **Quit VaultClip** seçin.
+5. İndirme bitince satırda **Oynat** ve **Klasörde göster** düğmeleri çıkar; dosyanın klasörü `VaultClip › Platform › @hesap › YYYY-AA` olarak yazar. Hata olursa satırda anlaşılır neden ve **Tekrar dene** düğmesi çıkar (ham motor çıktısı "Ayrıntı" altında).
+6. Instagram'da yalnız giriş yapınca görülebilen gönderiler için Ayarlar'da bir `cookies.txt` (Netscape biçimi) seçin; herkese açık reel'ler girişsiz, sesli iner.
+7. Pencereyi kapatınca VaultClip sağ alttaki sistem tepsisinde çalışmaya devam eder; tamamen kapatmak için tepsi ikonuna sağ tıklayıp **Çık** seçin.
 
 ### 1. Masaüstü Uygulamasını Geliştirme Modunda Çalıştırma
 Terminal 1 (Vite UI):
@@ -47,10 +48,11 @@ VITE_DEV_SERVER_URL=http://localhost:5173 npm --prefix app run dev:electron
 Çıktılar `app/release/` klasörüne oluşur.
 
 ### 3. Tarayıcı Eklentisini Yükleme (Chrome / Edge / Brave / Arc)
-1. Tarayıcıda `chrome://extensions` sayfasını açın.
-2. Sağ üstten **Geliştirici modu (Developer mode)** seçeneğini açın.
-3. **Paketlenmemiş öğe yükle (Load unpacked)** butonuna tıklayıp bu projedeki `extension/` klasörünü seçin.
-4. Masaüstü uygulaması açıkken X, Instagram veya TikTok'ta gezinirken videoların üzerindeki **Save** butonuna tıklamanız yeterli!
+1. Kurulu uygulamada **Ayarlar › Tarayıcı eklentisi › Eklenti klasörünü aç** düğmesine tıklayın; eklenti klasörü açılır.
+2. Tarayıcıda Edge'de `edge://extensions`, Chrome'da `chrome://extensions` sayfasını açın.
+3. Sağ üstten **Geliştirici modu (Developer mode)** seçeneğini açın.
+4. **Paketlenmemiş öğe yükle (Load unpacked)** butonuna tıklayıp bu klasörü seçin (geliştirme için bu projedeki `extension/` klasörü).
+5. Masaüstü uygulaması açıkken X, Instagram veya TikTok'ta gezinirken videoların üzerindeki **Save** butonuna tıklamanız yeterli!
 
 ### 4. Testler
 `app/` klasöründe:

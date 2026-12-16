@@ -43,6 +43,7 @@ export function findChecksum(sums: string, assetName: string): string | null {
 export class DownloadEngine {
   private installing = false;
   private installPromise: Promise<EngineStatus> | null = null;
+  private lastInstallError: string | null = null;
   private updatePromise: Promise<void> | null = null;
   private versionCache: { path: string; mtimeMs: number; size: number; version: string | null } | null = null;
 
@@ -148,7 +149,8 @@ export class DownloadEngine {
       ytDlpVersion,
       ffmpegInstalled: Boolean(ffmpegPath),
       ffmpegPath,
-      installing: this.installing
+      installing: this.installing,
+      lastInstallError: this.lastInstallError
     };
   }
 
@@ -198,8 +200,10 @@ export class DownloadEngine {
         if (process.platform !== 'win32') {
           fs.chmodSync(targetPath, 0o755);
         }
+        this.lastInstallError = null;
         return await this.getStatus();
       } catch (err) {
+        this.lastInstallError = err instanceof Error ? err.message : String(err);
         try {
           if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
         } catch {

@@ -1,8 +1,14 @@
 {
   "manifest_version": 3,
   "name": "VaultClip — Organized Social Video Saver",
-  "version": "1.0.0",
-  "description": "1-click organized video downloads from X/Twitter, Instagram, and TikTok directly to VaultClip Desktop.",
+  "version": "1.1.0",
+  "description": "Saves X, TikTok and Instagram videos to VaultClip on your computer with one click.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "permissions": ["storage", "activeTab"],
   "host_permissions": ["http://127.0.0.1/*"],
   "background": {
@@ -10,7 +16,11 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "VaultClip"
+    "default_title": "VaultClip",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
   },
   "content_scripts": [
     {

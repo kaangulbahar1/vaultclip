@@ -83,6 +83,7 @@ export interface DownloadJob {
   filePath?: string;
   error?: string;
   force?: boolean;
+  errorDetail?: string;
   createdAt: string;
 }
 
@@ -93,6 +94,7 @@ export interface EngineStatus {
   ffmpegInstalled: boolean;
   ffmpegPath: string | null;
   installing: boolean;
+  lastInstallError: string | null;
 }
 
 export interface EnqueueRequest {

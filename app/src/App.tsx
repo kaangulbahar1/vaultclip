@@ -1,19 +1,22 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   CheckCircle2,
   Clipboard,
   Copy,
   Download,
   ExternalLink,
   FolderOpen,
+  Info,
   Library,
+  Loader2,
   Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   Scissors,
   Search,
   Settings as SettingsIcon,
-  Sparkles,
   Trash2,
   Video,
   X
@@ -29,40 +32,97 @@ import type {
   Platform,
   VideoQuality
 } from '../shared/types';
+import { checkLinks } from '../shared/links';
 
 type Tab = 'download' | 'library' | 'settings';
 
+type InputError =
+  | { kind: 'no_links' }
+  | { kind: 'unsupported'; host: string }
+  | { kind: 'not_video' };
+
 const STRINGS = {
   tr: {
-    subtitle: 'X · Instagram · TikTok · YouTube · Reddit — Organize Video İndirici',
-    tabDownload: 'İndir & Kuyruk',
-    tabLibrary: 'Organize Kütüphane',
-    tabSettings: 'Ayarlar & Kurallar',
-    clipboardOn: 'Pano Takibi: AÇIK',
-    clipboardOff: 'Pano Takibi: KAPALI',
-    engineMissing: 'İndirme motoru (yt-dlp) henüz kurulu değil. Tek tıkla kurup hemen indirmeye başlayabilirsin.',
-    installEngine: 'Motoru Kur (yt-dlp)',
-    installing: 'Kuruluyor...',
-    pastePlaceholder: 'Bir veya birden fazla X, Instagram, TikTok, YouTube Shorts veya Reddit linki yapıştır...',
+    subtitle: 'X · TikTok · Instagram videolarını düzenli klasörlere indirir',
+    tabDownload: 'İndir',
+    tabLibrary: 'Kütüphane',
+    tabSettings: 'Ayarlar',
+    downloadsFolder: 'İndirilenler klasörü',
+    clipboardButton: 'Kopyalanan linkleri indir',
+    clipboardTitle: 'Açıkken, kopyaladığın X, TikTok ve Instagram linkleri kendiliğinden iner.',
+    pastePlaceholder: 'X, TikTok veya Instagram video linkini buraya yapıştır',
+    pasteHint: 'Yapıştırınca indirme kendiliğinden başlar. Birden çok linki alt alta yapıştırabilirsin.',
+    formatTitle: 'Biçim',
+    collectionTitle: 'Koleksiyon',
     downloadBtn: 'İndir',
-    activeQueue: 'İndirme Kuyruğu',
-    clearDone: 'Tamamlananları Temizle',
-    emptyQueue: 'Henüz aktif indirme yok. Yukarıya link yapıştır veya Cmd/Ctrl+Shift+V kullan.',
+    errorNoLink:
+      'Bu bir link değil. Videoyu açıp Paylaş › Linki kopyala ile linkini al, buraya yapıştır.',
+    errorUnsupported:
+      'Bu link desteklenmiyor: {host}. VaultClip X, TikTok ve Instagram videolarını indirir.',
+    errorNotVideo:
+      'Bu link bir videoya gitmiyor. Profil ya da ana sayfa değil, videonun kendi linkini kopyala.',
+    enginePreparing:
+      'İndirme motoru hazırlanıyor… İlk açılışta bir kez olur, birkaç saniye sürer. Linkini şimdiden yapıştırabilirsin.',
+    engineInstallFailed:
+      'İndirme motoru kurulamadı. İnternet bağlantını kontrol edip tekrar dene.',
+    tryAgain: 'Tekrar dene',
+    offline: 'İnternet bağlantısı yok. Bağlanınca indirmeler çalışır.',
+    activeQueue: 'İndirmeler',
+    clearDone: 'Biteni temizle',
+    emptyQueueTitle: 'İlk videonu indir',
+    emptyQueueStep1: "X, TikTok ya da Instagram'da videonun linkini kopyala.",
+    emptyQueueStep2: 'Yukarıdaki kutuya yapıştır; indirme kendiliğinden başlar.',
+    emptyQueueStep3: 'Video, platform ve hesap adına göre klasörlenir:',
+    emptyQueueNote: 'İpucu: {mod}+Shift+V, pencere kapalıyken bile panodaki linki indirir.',
+    statusQueued: 'Sırada',
+    statusFetchingInfo: 'Video bilgisi alınıyor…',
+    statusDownloading: 'İndiriliyor %{p}',
+    statusOrganizing: 'Klasöre yerleştiriliyor…',
+    statusCompleted: 'İndirildi',
+    statusDuplicate: 'Zaten kütüphanende',
+    statusFailed: 'İndirilemedi',
+    play: 'Oynat',
+    reveal: 'Klasörde göster',
+    downloadAgain: 'Yine de indir',
+    retry: 'Tekrar dene',
+    remove: 'Kaldır',
+    details: 'Ayrıntı',
+    platTwitter: 'X',
+    platInstagram: 'Instagram',
+    platTiktok: 'TikTok',
+    platYoutube: 'YouTube',
+    platReddit: 'Reddit',
+    platOther: 'Diğer',
     searchPlaceholder: 'Başlık, @kullanıcı, #etiket veya video içi konuşma ara...',
     allPlatforms: 'Tüm Platformlar',
     allCollections: 'Tüm Koleksiyonlar',
     allCreators: 'Tüm Üreticiler',
-    emptyLibrary: 'Kütüphanede henüz video yok.',
-    reveal: 'Klasörde Göster',
+    emptyLibrary:
+      'Kütüphanen boş. İndirdiğin videolar burada platforma ve hesaba göre sıralanır.',
+    downloadVideoBtn: 'Video indir',
+    noFilterResults: 'Bu filtrelere uyan video yok.',
+    clearFilters: 'Filtreleri temizle',
+    copyFileTooltip: 'Dosyayı kopyala (sohbete yapıştırmak için)',
+    revealTooltip: 'Klasörde göster',
+    openOriginalTooltip: 'Orijinal gönderiyi aç',
+    deleteTooltip: 'Sil',
+    deleteConfirm: 'Bu video kütüphaneden ve diskten silinsin mi?',
     copyFile: 'Dosyayı Kopyala',
     copied: 'Kopyalandı ✓',
-    openFolder: 'Ana Klasörü Aç',
     saveRoot: 'İndirme Ana Klasörü',
     chooseFolder: 'Klasör Seç',
     orgPreset: 'Klasör Organizasyon Yapısı',
+    orgPresetPlatformCreatorMonth: 'Platform / @hesap / YYYY-AA (önerilen)',
+    orgPresetPlatformCreator: 'Platform / @hesap',
+    orgPresetCollection: 'Koleksiyon / Platform / @hesap',
+    orgPresetDatePlatform: 'YYYY-AA / Platform',
     quality: 'Video Kalitesi',
+    qualityBest: 'En iyi (MP4)',
+    quality1080: 'En çok 1080p',
+    quality720: 'En çok 720p',
     cookies: 'Tarayıcı Çerezleri (Otomatik)',
-    cookiesFile: 'Netscape cookies.txt (Windows Chrome için önerilen)',
+    cookiesNone: 'Yok',
+    cookiesFile: 'Çerez dosyası (cookies.txt) — yalnız girişle görülen gönderiler için',
     chooseFile: 'Dosya Seç',
     clear: 'Temizle',
     collections: 'Koleksiyonlar',
@@ -75,40 +135,107 @@ const STRINGS = {
     notifyOnComplete: 'İndirme tamamlanınca masaüstü bildirimi göster',
     launchAtStartup: 'Bilgisayar açılışında otomatik başlat',
     language: 'Dil / Language',
-    extensionGuideTitle: 'Tarayıcı Eklentisi & Global Kısayol',
+    engineRow: 'İndirme motoru: yt-dlp {v} · ffmpeg: {ffmpeg}',
+    engineUpdate: 'Motoru güncelle',
+    installEngine: 'Motoru kur',
+    notInstalled: 'kurulu değil',
+    ffmpegReady: 'hazır',
+    ffmpegNotFound: 'bulunamadı',
+    extensionGuideTitle: 'Tarayıcı eklentisi ve kısayol',
     extensionGuideBody:
-      'X, Instagram, TikTok, YouTube ve Reddit üzerinde "Save" butonu için extension/ klasörünü chrome://extensions üzerinden yükle. Herhangi bir yerden Cmd/Ctrl+Shift+V ile panodaki linki anında indirebilirsin.'
+      'X, TikTok ve Instagram sayfalarına tek tıklık "Save" butonu ekler. Kurmak için: 1) Aşağıdan eklenti klasörünü aç. 2) Edge\'de edge://extensions, Chrome\'da chrome://extensions sayfasında Geliştirici modunu aç. 3) "Paketlenmemiş öğe yükle" ile bu klasörü seç. {mod}+Shift+V her yerden panodaki linki indirir.',
+    openExtensionFolder: 'Eklenti klasörünü aç',
+    extensionFolderMissing: 'Eklenti klasörü bu kurulumda bulunamadı.',
+    bridgeLine: 'Eklenti bağlantısı: 127.0.0.1:{port}',
+    quickTrim: 'Hızlı kırpma (sn):',
+    saveClip: 'Klibi kaydet',
+    trimming: 'Kırpılıyor…',
+    trimError: 'Bitiş, başlangıçtan büyük olmalı.',
+    transcript: 'Konuşma metni:'
   },
   en: {
-    subtitle: 'X · Instagram · TikTok · YouTube · Reddit — Organized Video Downloader',
-    tabDownload: 'Download & Queue',
-    tabLibrary: 'Organized Library',
-    tabSettings: 'Settings & Rules',
-    clipboardOn: 'Clipboard Watch: ON',
-    clipboardOff: 'Clipboard Watch: OFF',
-    engineMissing: 'Download engine (yt-dlp) is not installed yet. Install it in one click to start downloading.',
-    installEngine: 'Install Engine (yt-dlp)',
-    installing: 'Installing...',
-    pastePlaceholder: 'Paste one or multiple X, Instagram, TikTok, YouTube Shorts, or Reddit URLs...',
+    subtitle: 'Saves X · TikTok · Instagram videos into tidy folders',
+    tabDownload: 'Download',
+    tabLibrary: 'Library',
+    tabSettings: 'Settings',
+    downloadsFolder: 'Downloads folder',
+    clipboardButton: 'Download copied links',
+    clipboardTitle:
+      'When on, X, TikTok and Instagram links you copy download automatically.',
+    pastePlaceholder: 'Paste an X, TikTok or Instagram video link here',
+    pasteHint: 'Downloads start as soon as you paste. You can paste several links, one per line.',
+    formatTitle: 'Format',
+    collectionTitle: 'Collection',
     downloadBtn: 'Download',
-    activeQueue: 'Download Queue',
-    clearDone: 'Clear Finished',
-    emptyQueue: 'No downloads yet. Paste a link above or press Cmd/Ctrl+Shift+V.',
+    errorNoLink:
+      "That's not a link. Open the video, use Share › Copy link, and paste it here.",
+    errorUnsupported:
+      "This link isn't supported: {host}. VaultClip downloads X, TikTok and Instagram videos.",
+    errorNotVideo:
+      "This link doesn't point to a video. Copy the video's own link, not a profile or home page.",
+    enginePreparing:
+      'Getting the download engine ready… This happens once and takes a few seconds. You can paste your link now.',
+    engineInstallFailed:
+      "Couldn't set up the download engine. Check your internet connection and try again.",
+    tryAgain: 'Try again',
+    offline: "You're offline. Downloads will work once you reconnect.",
+    activeQueue: 'Downloads',
+    clearDone: 'Clear finished',
+    emptyQueueTitle: 'Download your first video',
+    emptyQueueStep1: 'Copy a video link from X, TikTok or Instagram.',
+    emptyQueueStep2: 'Paste it in the box above; the download starts by itself.',
+    emptyQueueStep3: 'The video is filed by platform and account:',
+    emptyQueueNote:
+      'Tip: {mod}+Shift+V downloads the link in your clipboard even when the window is closed.',
+    statusQueued: 'Queued',
+    statusFetchingInfo: 'Getting video info…',
+    statusDownloading: 'Downloading {p}%',
+    statusOrganizing: 'Filing into folder…',
+    statusCompleted: 'Saved',
+    statusDuplicate: 'Already in your library',
+    statusFailed: "Couldn't download",
+    play: 'Play',
+    reveal: 'Show in folder',
+    downloadAgain: 'Download again',
+    retry: 'Retry',
+    remove: 'Remove',
+    details: 'Details',
+    platTwitter: 'X',
+    platInstagram: 'Instagram',
+    platTiktok: 'TikTok',
+    platYoutube: 'YouTube',
+    platReddit: 'Reddit',
+    platOther: 'Other',
     searchPlaceholder: 'Search title, @creator, #tag, or spoken transcript...',
     allPlatforms: 'All Platforms',
     allCollections: 'All Collections',
     allCreators: 'All Creators',
-    emptyLibrary: 'No videos in your library yet.',
-    reveal: 'Show in Folder',
+    emptyLibrary:
+      'Your library is empty. Videos you download show up here, sorted by platform and account.',
+    downloadVideoBtn: 'Download a video',
+    noFilterResults: 'No videos match these filters.',
+    clearFilters: 'Clear filters',
+    copyFileTooltip: 'Copy file (to paste into a chat)',
+    revealTooltip: 'Show in folder',
+    openOriginalTooltip: 'Open original post',
+    deleteTooltip: 'Delete',
+    deleteConfirm: 'Delete this video from your library and your disk?',
     copyFile: 'Copy File',
     copied: 'Copied ✓',
-    openFolder: 'Open Root Folder',
     saveRoot: 'Download Root Folder',
     chooseFolder: 'Choose Folder',
     orgPreset: 'Folder Organization Structure',
+    orgPresetPlatformCreatorMonth: 'Platform / @account / YYYY-MM (recommended)',
+    orgPresetPlatformCreator: 'Platform / @account',
+    orgPresetCollection: 'Collection / Platform / @account',
+    orgPresetDatePlatform: 'YYYY-MM / Platform',
     quality: 'Video Quality',
+    qualityBest: 'Best (MP4)',
+    quality1080: 'Up to 1080p',
+    quality720: 'Up to 720p',
     cookies: 'Browser Cookies (Auto)',
-    cookiesFile: 'Netscape cookies.txt (Recommended on Windows Chrome)',
+    cookiesNone: 'None',
+    cookiesFile: 'Cookies file (cookies.txt) — only for posts that need login',
     chooseFile: 'Choose File',
     clear: 'Clear',
     collections: 'Collections',
@@ -121,11 +248,34 @@ const STRINGS = {
     notifyOnComplete: 'Show desktop notification when a download completes',
     launchAtStartup: 'Launch automatically at system startup',
     language: 'Language / Dil',
-    extensionGuideTitle: 'Browser Extension & Global Shortcut',
+    engineRow: 'Download engine: yt-dlp {v} · ffmpeg: {ffmpeg}',
+    engineUpdate: 'Update engine',
+    installEngine: 'Install engine',
+    notInstalled: 'not installed',
+    ffmpegReady: 'ready',
+    ffmpegNotFound: 'not found',
+    extensionGuideTitle: 'Browser extension & shortcut',
     extensionGuideBody:
-      'Load extension/ in chrome://extensions for 1-click Save buttons on X, Instagram, TikTok, YouTube & Reddit. Press Cmd/Ctrl+Shift+V anywhere to download the link in your clipboard.'
+      'Adds a one-click "Save" button on X, TikTok and Instagram. To install: 1) Open the extension folder below. 2) Turn on Developer mode at edge://extensions (Edge) or chrome://extensions (Chrome). 3) Click "Load unpacked" and pick that folder. {mod}+Shift+V downloads the link in your clipboard from anywhere.',
+    openExtensionFolder: 'Open extension folder',
+    extensionFolderMissing: "The extension folder isn't included in this install.",
+    bridgeLine: 'Extension link: 127.0.0.1:{port}',
+    quickTrim: 'Quick trim (s):',
+    saveClip: 'Save clip',
+    trimming: 'Trimming…',
+    trimError: 'End must be after start.',
+    transcript: 'Transcript:'
   }
-} as const;
+};
+
+type Strings = typeof STRINGS.tr;
+
+const ACTIVE_JOB_STATUSES = new Set<DownloadJob['status']>([
+  'queued',
+  'fetching_info',
+  'downloading',
+  'organizing'
+]);
 
 function formatBytes(bytes: number): string {
   if (!bytes) return '0 MB';
@@ -140,35 +290,93 @@ function formatDuration(seconds: number | null): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-function platformLabel(p: Platform): string {
-  if (p === 'twitter') return 'X / Twitter';
-  if (p === 'instagram') return 'Instagram';
-  if (p === 'tiktok') return 'TikTok';
-  if (p === 'youtube') return 'YouTube';
-  if (p === 'reddit') return 'Reddit';
-  return 'Other';
+function platformLabel(p: Platform, t: Strings): string {
+  if (p === 'twitter') return t.platTwitter;
+  if (p === 'instagram') return t.platInstagram;
+  if (p === 'tiktok') return t.platTiktok;
+  if (p === 'youtube') return t.platYoutube;
+  if (p === 'reddit') return t.platReddit;
+  return t.platOther;
 }
 
-function presetPreview(preset: OrganizationPreset, root: string): string {
-  const base = root || '~/Videos/VaultClip';
-  switch (preset) {
-    case 'platform_creator':
-      return `${base}/X-Twitter/@creator/2026-12-05_title_id.mp4`;
-    case 'collection_platform_creator':
-      return `${base}/Inspiration/X-Twitter/@creator/2026-12-05_title_id.mp4`;
-    case 'date_platform':
-      return `${base}/2026-12/X-Twitter/2026-12-05_title_id.mp4`;
-    case 'platform_creator_month':
+function jobStatusLabel(job: DownloadJob, t: Strings): string {
+  switch (job.status) {
+    case 'queued':
+      return t.statusQueued;
+    case 'fetching_info':
+      return t.statusFetchingInfo;
+    case 'downloading':
+      return t.statusDownloading.replace('{p}', String(Math.round(job.progress)));
+    case 'organizing':
+      return t.statusOrganizing;
+    case 'completed':
+      return t.statusCompleted;
+    case 'duplicate':
+      return t.statusDuplicate;
+    case 'failed':
+      return t.statusFailed;
     default:
-      return `${base}/X-Twitter/@creator/2026-12/2026-12-05_title_id.mp4`;
+      return '';
   }
 }
 
-function extractUrlsFromText(text: string): string[] {
-  return text
-    .split(/[\r\n\s]+/)
-    .map((s) => s.trim())
-    .filter((s) => /^https?:\/\//i.test(s));
+function inputErrorText(error: InputError, t: Strings): string {
+  if (error.kind === 'unsupported') return t.errorUnsupported.replace('{host}', error.host);
+  if (error.kind === 'not_video') return t.errorNotVideo;
+  return t.errorNoLink;
+}
+
+function dirname(p: string): string {
+  const idx = Math.max(p.lastIndexOf('\\'), p.lastIndexOf('/'));
+  return idx > 0 ? p.slice(0, idx) : p;
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
+  }
+}
+
+function presetPreview(preset: OrganizationPreset, root: string, sep: string): string {
+  const base = root || '~/Videos/VaultClip';
+  switch (preset) {
+    case 'platform_creator':
+      return `${base}${sep}X-Twitter${sep}@creator${sep}2026-12-05_title_id.mp4`;
+    case 'collection_platform_creator':
+      return `${base}${sep}Inspiration${sep}X-Twitter${sep}@creator${sep}2026-12-05_title_id.mp4`;
+    case 'date_platform':
+      return `${base}${sep}2026-12${sep}X-Twitter${sep}2026-12-05_title_id.mp4`;
+    case 'platform_creator_month':
+    default:
+      return `${base}${sep}X-Twitter${sep}@creator${sep}2026-12${sep}2026-12-05_title_id.mp4`;
+  }
+}
+
+function BrandMark({ size }: { size: number }) {
+  const rawId = useId();
+  const gradientId = `vc-brand-${rawId.replace(/:/g, '')}`;
+  return (
+    <svg width={size} height={size} viewBox="0 0 256 256">
+      <defs>
+        <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#6366f1" />
+          <stop offset="1" stopColor="#ec4899" />
+        </linearGradient>
+      </defs>
+      <rect x="8" y="8" width="240" height="240" rx="56" fill={`url(#${gradientId})`} />
+      <path
+        d="M64 58L128 152L192 58"
+        fill="none"
+        stroke="#fff"
+        strokeWidth="36"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <rect x="68" y="194" width="120" height="24" rx="12" fill="#fff" />
+    </svg>
+  );
 }
 
 export default function App() {
@@ -179,6 +387,7 @@ export default function App() {
   const [library, setLibrary] = useState<LibraryItem[]>([]);
 
   const [urlInput, setUrlInput] = useState('');
+  const [inputError, setInputError] = useState<InputError | null>(null);
   const [selectedCollection, setSelectedCollection] = useState('Inbox');
   const [selectedFormat, setSelectedFormat] = useState<DownloadFormat>('mp4');
   const [newCollection, setNewCollection] = useState('');
@@ -197,6 +406,10 @@ export default function App() {
   const [trimEnd, setTrimEnd] = useState('10');
   const [trimming, setTrimming] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
+
+  const isMac = window.vaultclip.platform === 'darwin';
+  const modKey = isMac ? '⌘' : 'Ctrl';
 
   useEffect(() => {
     void Promise.all([
@@ -227,18 +440,32 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!engine || engine.ytDlpInstalled !== false) return;
+    if (!engine || engine.ytDlpInstalled) return;
     const interval = setInterval(() => {
-      void window.vaultclip.getEngineStatus().then((status) => {
-        setEngine(status);
-        if (status.ytDlpInstalled) clearInterval(interval);
-      });
+      void window.vaultclip
+        .getEngineStatus()
+        .then((status) => setEngine(status))
+        .catch(() => {});
     }, 2000);
     return () => clearInterval(interval);
   }, [engine?.ytDlpInstalled]);
 
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
   const lang = settings?.language || 'tr';
   const t = STRINGS[lang];
+
+  const activeJobsCount = jobs.filter((job) => ACTIVE_JOB_STATUSES.has(job.status)).length;
+  const hasFinishedJobs = jobs.some((job) => !ACTIVE_JOB_STATUSES.has(job.status));
 
   const creators = useMemo(() => {
     const set = new Set<string>();
@@ -278,24 +505,39 @@ export default function App() {
   };
 
   const triggerDownloadMany = async (rawText: string) => {
-    const urls = extractUrlsFromText(rawText);
-    if (urls.length === 0) return;
-    for (const u of urls) {
+    const { checks } = checkLinks(rawText);
+    const okLinks = checks.filter((check) => check.status === 'ok');
+    for (const check of okLinks) {
       await window.vaultclip.enqueue({
-        url: u,
+        url: check.url,
         collection: selectedCollection,
         format: selectedFormat,
         source: 'app'
       });
     }
-    setUrlInput('');
+
+    const unsupported = checks.find((check) => check.status === 'unsupported_site');
+    const notVideo = checks.find((check) => check.status === 'not_a_video');
+    if (unsupported) {
+      setInputError({ kind: 'unsupported', host: hostOf(unsupported.url) });
+    } else if (notVideo) {
+      setInputError({ kind: 'not_video' });
+    } else if (checks.length === 0 && rawText.trim() !== '') {
+      setInputError({ kind: 'no_links' });
+    } else {
+      setInputError(null);
+    }
+
+    if (okLinks.length > 0) setUrlInput('');
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const pasted = e.clipboardData.getData('text').trim();
-    const urls = extractUrlsFromText(pasted);
-    if (settings?.autoDownloadOnPaste && urls.length > 0) {
+    const { checks, hasNonLinkText } = checkLinks(pasted);
+    if (settings?.autoDownloadOnPaste && (checks.length > 0 || hasNonLinkText)) {
       e.preventDefault();
+      // Hatalı yapıştırmada metin kutuda görünür kalsın diye önce yazıyoruz.
+      setUrlInput(pasted);
       void triggerDownloadMany(pasted);
     }
   };
@@ -310,10 +552,9 @@ export default function App() {
     try {
       const next = await window.vaultclip.installEngine();
       setEngine(next);
-    } catch (err) {
+    } catch {
       const next = await window.vaultclip.getEngineStatus();
       setEngine(next);
-      alert(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -338,7 +579,7 @@ export default function App() {
     const s = Number(trimStart);
     const e = Number(trimEnd);
     if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) {
-      alert('End time must be greater than start time.');
+      alert(t.trimError);
       return;
     }
     setTrimming(true);
@@ -352,16 +593,48 @@ export default function App() {
     }
   };
 
+  const clearFilters = () => {
+    setSearch('');
+    setFilterPlatform('all');
+    setFilterCollection('all');
+    setFilterCreator('all');
+  };
+
   if (!settings) {
-    return <div className="empty-state">VaultClip loading...</div>;
+    return (
+      <div className="boot-screen">
+        <BrandMark size={48} />
+      </div>
+    );
   }
 
+  const sep = settings.downloadRoot.includes('\\') ? '\\' : '/';
+  const formatFolderPath = (p: string): string => {
+    const rawRoot = settings.downloadRoot;
+    const root = rawRoot.replace(/[\\/]+$/, '');
+    let out = p;
+    if (root && out.startsWith(root)) {
+      const rootName = root.split(/[\\/]/).filter(Boolean).pop() || 'VaultClip';
+      out = rootName + out.slice(root.length);
+    }
+    return out.replace(/[\\/]+/g, ' › ');
+  };
+
+  const engineInstallFailed = Boolean(
+    engine && !engine.ytDlpInstalled && engine.lastInstallError && !engine.installing
+  );
+  const enginePreparing = Boolean(engine && !engine.ytDlpInstalled && !engineInstallFailed);
+  const engineVersion = engine?.ytDlpInstalled ? `v${engine?.ytDlpVersion ?? ''}` : t.notInstalled;
+  const engineRowText = t.engineRow
+    .replace('{v}', engineVersion)
+    .replace('{ffmpeg}', engine?.ffmpegInstalled ? t.ffmpegReady : t.ffmpegNotFound);
+
   return (
-    <div className="app-shell">
+    <div className={`app-shell${isMac ? ' is-mac' : ''}`}>
       <header className="topbar">
         <div className="topbar-brand">
           <div className="brand-icon">
-            <Video size={17} />
+            <BrandMark size={30} />
           </div>
           <div>
             <div className="brand-title">VaultClip</div>
@@ -373,15 +646,16 @@ export default function App() {
           <button
             className={`toggle-pill ${settings.autoWatchClipboard ? 'on' : ''}`}
             onClick={() => void updateSettings({ autoWatchClipboard: !settings.autoWatchClipboard })}
-            title="Auto-download copied links"
+            title={t.clipboardTitle}
           >
+            <span className="toggle-dot" aria-hidden="true" />
             <Clipboard size={13} />
-            {settings.autoWatchClipboard ? t.clipboardOn : t.clipboardOff}
+            {t.clipboardButton}
           </button>
 
           <button className="btn btn-sm" onClick={() => void window.vaultclip.openFolder(settings.downloadRoot)}>
             <FolderOpen size={14} />
-            {t.openFolder}
+            {t.downloadsFolder}
           </button>
         </div>
       </header>
@@ -390,7 +664,7 @@ export default function App() {
         <button className={`tab-btn ${tab === 'download' ? 'active' : ''}`} onClick={() => setTab('download')}>
           <Download size={15} />
           {t.tabDownload}
-          {jobs.length > 0 && <span className="badge-count">{jobs.length}</span>}
+          {activeJobsCount > 0 && <span className="badge-count">{activeJobsCount}</span>}
         </button>
         <button className={`tab-btn ${tab === 'library' ? 'active' : ''}`} onClick={() => setTab('library')}>
           <Library size={15} />
@@ -404,19 +678,27 @@ export default function App() {
       </nav>
 
       <main className="main-content">
-        {engine && !engine.ytDlpInstalled && (
-          <div className="banner">
-            <div className="banner-text">
-              <strong>Engine Required:</strong> {t.engineMissing}
-            </div>
-            <button
-              className="btn btn-primary"
-              disabled={engine.installing}
-              onClick={() => void handleInstallEngine()}
-            >
-              <Sparkles size={14} />
-              {engine.installing ? t.installing : t.installEngine}
+        {!isOnline && (
+          <div className="banner banner-warn">
+            <div className="banner-text">{t.offline}</div>
+          </div>
+        )}
+
+        {engineInstallFailed && (
+          <div className="banner banner-error">
+            <div className="banner-text">{t.engineInstallFailed}</div>
+            <button className="btn btn-sm btn-primary" onClick={() => void handleInstallEngine()}>
+              {t.tryAgain}
             </button>
+          </div>
+        )}
+
+        {enginePreparing && (
+          <div className="banner">
+            <div className="banner-text" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <Loader2 size={16} className="spin" />
+              <span>{t.enginePreparing}</span>
+            </div>
           </div>
         )}
 
@@ -434,7 +716,10 @@ export default function App() {
                   className="input textarea-url"
                   rows={1}
                   value={urlInput}
-                  onChange={(e) => setUrlInput(e.target.value)}
+                  onChange={(e) => {
+                    setUrlInput(e.target.value);
+                    if (inputError) setInputError(null);
+                  }}
                   onPaste={handlePaste}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) {
@@ -448,7 +733,7 @@ export default function App() {
                   className="select"
                   value={selectedFormat}
                   onChange={(e) => setSelectedFormat(e.target.value as DownloadFormat)}
-                  title="Format"
+                  title={t.formatTitle}
                 >
                   <option value="mp4">MP4</option>
                   <option value="mp3">MP3</option>
@@ -458,6 +743,7 @@ export default function App() {
                   className="select"
                   value={selectedCollection}
                   onChange={(e) => setSelectedCollection(e.target.value)}
+                  title={t.collectionTitle}
                 >
                   {settings.collections.map((col) => (
                     <option key={col} value={col}>
@@ -465,17 +751,24 @@ export default function App() {
                     </option>
                   ))}
                 </select>
-                <button className="btn btn-primary" type="submit" disabled={extractUrlsFromText(urlInput).length === 0}>
+                <button className="btn btn-primary" type="submit" disabled={!urlInput.trim()}>
                   <Download size={15} />
                   {t.downloadBtn}
                 </button>
               </form>
+              {inputError ? (
+                <div className="input-error" role="alert">
+                  {inputErrorText(inputError, t)}
+                </div>
+              ) : (
+                <div className="paste-hint">{t.pasteHint}</div>
+              )}
             </div>
 
             <div className="card">
               <div className="section-header">
                 <div className="section-title">{t.activeQueue}</div>
-                {jobs.length > 0 && (
+                {hasFinishedJobs && (
                   <button className="btn btn-sm" onClick={() => void window.vaultclip.clearFinishedJobs()}>
                     {t.clearDone}
                   </button>
@@ -483,49 +776,153 @@ export default function App() {
               </div>
 
               {jobs.length === 0 ? (
-                <div className="empty-state">{t.emptyQueue}</div>
+                <div className="empty-steps">
+                  <div className="empty-steps-title">{t.emptyQueueTitle}</div>
+                  <ol>
+                    <li>{t.emptyQueueStep1}</li>
+                    <li>{t.emptyQueueStep2}</li>
+                    <li>
+                      {t.emptyQueueStep3}
+                      <div className="lib-path">
+                        {formatFolderPath(
+                          settings.downloadRoot + sep + 'TikTok' + sep + '@hesap' + sep + 'YYYY-AA'
+                        )}
+                      </div>
+                    </li>
+                  </ol>
+                  <div className="hint">{t.emptyQueueNote.replace('{mod}', modKey)}</div>
+                </div>
               ) : (
                 <div className="job-list">
-                  {jobs.map((job) => (
-                    <div className="job-row" key={job.id}>
-                      <div className="job-top">
-                        <div className="job-meta">
-                          <span className={`platform-tag platform-${job.platform}`}>{job.platform}</span>
-                          <span className="thumb-pill">{job.format}</span>
-                          <span className="job-title">
-                            {job.creatorHandle ? `${job.creatorHandle} — ` : ''}
-                            {job.title || job.url}
-                          </span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span className="hint">
+                  {jobs.map((job) => {
+                    const isActiveJob = ACTIVE_JOB_STATUSES.has(job.status);
+                    const isIndeterminate =
+                      job.status === 'queued' || job.status === 'fetching_info';
+                    return (
+                      <div className="job-row" key={job.id} data-status={job.status}>
+                        <div className="job-top">
+                          <div className="job-meta">
+                            <span className={`platform-tag platform-${job.platform}`}>
+                              {platformLabel(job.platform, t)}
+                            </span>
+                            <span className="thumb-pill">{job.format}</span>
+                            {job.title ? (
+                              <span className="job-title">
+                                {job.creatorHandle ? `${job.creatorHandle} — ` : ''}
+                                {job.title}
+                              </span>
+                            ) : (
+                              <span className="job-url">{job.url}</span>
+                            )}
+                          </div>
+                          <div className="job-status">
                             {job.status === 'completed' && <CheckCircle2 size={14} color="#22c55e" />}
-                            {' '}
-                            {job.status} ({job.progress}%)
-                          </span>
-                          {job.filePath && (
-                            <button
-                              className="btn btn-sm"
-                              onClick={() => void window.vaultclip.revealFile(job.filePath!)}
-                            >
-                              <FolderOpen size={13} />
-                              {t.reveal}
-                            </button>
-                          )}
+                            {job.status === 'failed' && <AlertCircle size={14} color="#ef4444" />}
+                            {job.status === 'duplicate' && <Info size={14} color="#60a5fa" />}
+                            <span>{jobStatusLabel(job, t)}</span>
+                          </div>
                         </div>
+
+                        {isActiveJob && (
+                          <div className="progress-track">
+                            {isIndeterminate ? (
+                              <div className="progress-fill indeterminate" />
+                            ) : (
+                              <div className="progress-fill" style={{ width: `${job.progress}%` }} />
+                            )}
+                          </div>
+                        )}
+
+                        {job.status === 'completed' && job.filePath && (
+                          <>
+                            <div className="job-path" title={job.filePath}>
+                              {formatFolderPath(dirname(job.filePath))}
+                            </div>
+                            <div className="job-actions">
+                              <button
+                                className="btn btn-sm"
+                                onClick={() => void window.vaultclip.openFile(job.filePath!)}
+                              >
+                                <Play size={13} />
+                                {t.play}
+                              </button>
+                              <button
+                                className="btn btn-sm"
+                                onClick={() => void window.vaultclip.revealFile(job.filePath!)}
+                              >
+                                <FolderOpen size={13} />
+                                {t.reveal}
+                              </button>
+                            </div>
+                          </>
+                        )}
+
+                        {job.status === 'duplicate' && (
+                          <>
+                            {job.filePath && (
+                              <div className="job-path" title={job.filePath}>
+                                {formatFolderPath(dirname(job.filePath))}
+                              </div>
+                            )}
+                            <div className="job-actions">
+                              {job.filePath && (
+                                <button
+                                  className="btn btn-sm"
+                                  onClick={() => void window.vaultclip.revealFile(job.filePath!)}
+                                >
+                                  <FolderOpen size={13} />
+                                  {t.reveal}
+                                </button>
+                              )}
+                              <button
+                                className="btn btn-sm"
+                                onClick={() =>
+                                  void window.vaultclip.enqueue({
+                                    url: job.url,
+                                    collection: job.collection,
+                                    format: job.format,
+                                    source: 'app',
+                                    force: true
+                                  })
+                                }
+                              >
+                                <Download size={13} />
+                                {t.downloadAgain}
+                              </button>
+                            </div>
+                          </>
+                        )}
+
+                        {job.status === 'failed' && (
+                          <>
+                            {job.error && <div className="job-error">{job.error}</div>}
+                            <div className="job-actions">
+                              <button
+                                className="btn btn-sm"
+                                onClick={() => void window.vaultclip.retryJob(job.id)}
+                              >
+                                <RotateCcw size={13} />
+                                {t.retry}
+                              </button>
+                              <button
+                                className="btn btn-sm"
+                                onClick={() => void window.vaultclip.removeJob(job.id)}
+                              >
+                                <Trash2 size={13} />
+                                {t.remove}
+                              </button>
+                            </div>
+                            {job.errorDetail && (
+                              <details className="job-detail">
+                                <summary>{t.details}</summary>
+                                <pre>{job.errorDetail}</pre>
+                              </details>
+                            )}
+                          </>
+                        )}
                       </div>
-                      {(job.status === 'fetching_info' || job.status === 'downloading' || job.status === 'organizing') && (
-                        <div className="progress-track">
-                          <div className="progress-fill" style={{ width: `${job.progress}%` }} />
-                        </div>
-                      )}
-                      {job.error && (
-                        <div className="hint" style={{ color: '#fca5a5' }}>
-                          {job.error}
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -555,11 +952,12 @@ export default function App() {
                 onChange={(e) => setFilterPlatform(e.target.value as 'all' | Platform)}
               >
                 <option value="all">{t.allPlatforms}</option>
-                <option value="twitter">X / Twitter</option>
-                <option value="instagram">Instagram</option>
-                <option value="tiktok">TikTok</option>
-                <option value="youtube">YouTube</option>
-                <option value="reddit">Reddit</option>
+                <option value="twitter">{platformLabel('twitter', t)}</option>
+                <option value="instagram">{platformLabel('instagram', t)}</option>
+                <option value="tiktok">{platformLabel('tiktok', t)}</option>
+                <option value="youtube">{platformLabel('youtube', t)}</option>
+                <option value="reddit">{platformLabel('reddit', t)}</option>
+                <option value="other">{platformLabel('other', t)}</option>
               </select>
 
               <select
@@ -589,8 +987,25 @@ export default function App() {
               </select>
             </div>
 
-            {filteredLibrary.length === 0 ? (
-              <div className="card empty-state">{t.emptyLibrary}</div>
+            {library.length === 0 ? (
+              <div className="card empty-steps">
+                <div className="empty-steps-text">{t.emptyLibrary}</div>
+                <div style={{ marginTop: 10 }}>
+                  <button className="btn btn-primary" onClick={() => setTab('download')}>
+                    <Download size={14} />
+                    {t.downloadVideoBtn}
+                  </button>
+                </div>
+              </div>
+            ) : filteredLibrary.length === 0 ? (
+              <div className="card empty-steps">
+                <div className="empty-steps-text">{t.noFilterResults}</div>
+                <div style={{ marginTop: 10 }}>
+                  <button className="btn" onClick={clearFilters}>
+                    {t.clearFilters}
+                  </button>
+                </div>
+              </div>
             ) : (
               <div className="library-grid">
                 {filteredLibrary.map((item) => {
@@ -616,7 +1031,7 @@ export default function App() {
 
                       <div className="lib-card-head">
                         <span className={`platform-tag platform-${item.platform}`}>
-                          {platformLabel(item.platform)}
+                          {platformLabel(item.platform, t)}
                         </span>
                         <span className="lib-creator">{item.creatorHandle}</span>
                       </div>
@@ -641,7 +1056,7 @@ export default function App() {
                       )}
 
                       <div className="lib-path" title={item.filePath}>
-                        {item.filePath.replace(settings.downloadRoot, 'VaultClip')}
+                        {formatFolderPath(item.filePath)}
                       </div>
 
                       <div className="lib-footer">
@@ -667,7 +1082,7 @@ export default function App() {
                           <button
                             className="btn btn-sm"
                             onClick={() => void handleCopyFile(item)}
-                            title={t.copyFile}
+                            title={t.copyFileTooltip}
                           >
                             <Copy size={13} />
                             {copiedId === item.id ? '✓' : ''}
@@ -675,21 +1090,25 @@ export default function App() {
                           <button
                             className="btn btn-sm"
                             onClick={() => void window.vaultclip.revealFile(item.filePath)}
-                            title={t.reveal}
+                            title={t.revealTooltip}
                           >
                             <FolderOpen size={13} />
                           </button>
                           <button
                             className="btn btn-sm"
                             onClick={() => void window.vaultclip.openExternal(item.url)}
-                            title="Open Original"
+                            title={t.openOriginalTooltip}
                           >
                             <ExternalLink size={13} />
                           </button>
                           <button
                             className="btn btn-sm btn-danger"
-                            onClick={() => void window.vaultclip.removeLibraryItem(item.id, true)}
-                            title="Delete"
+                            onClick={() => {
+                              if (window.confirm(t.deleteConfirm)) {
+                                void window.vaultclip.removeLibraryItem(item.id, true);
+                              }
+                            }}
+                            title={t.deleteTooltip}
                           >
                             <Trash2 size={13} />
                           </button>
@@ -733,13 +1152,13 @@ export default function App() {
                     void updateSettings({ organizationPreset: e.target.value as OrganizationPreset })
                   }
                 >
-                  <option value="platform_creator_month">Platform / @Creator / YYYY-MM (Önerilen)</option>
-                  <option value="platform_creator">Platform / @Creator</option>
-                  <option value="collection_platform_creator">Collection / Platform / @Creator</option>
-                  <option value="date_platform">YYYY-MM / Platform</option>
+                  <option value="platform_creator_month">{t.orgPresetPlatformCreatorMonth}</option>
+                  <option value="platform_creator">{t.orgPresetPlatformCreator}</option>
+                  <option value="collection_platform_creator">{t.orgPresetCollection}</option>
+                  <option value="date_platform">{t.orgPresetDatePlatform}</option>
                 </select>
                 <div className="lib-path" style={{ marginTop: 6 }}>
-                  {presetPreview(settings.organizationPreset, settings.downloadRoot)}
+                  {presetPreview(settings.organizationPreset, settings.downloadRoot, sep)}
                 </div>
               </div>
 
@@ -750,9 +1169,9 @@ export default function App() {
                   value={settings.quality}
                   onChange={(e) => void updateSettings({ quality: e.target.value as VideoQuality })}
                 >
-                  <option value="best">Best Available (MP4)</option>
-                  <option value="1080p">Max 1080p</option>
-                  <option value="720p">Max 720p</option>
+                  <option value="best">{t.qualityBest}</option>
+                  <option value="1080p">{t.quality1080}</option>
+                  <option value="720p">{t.quality720}</option>
                 </select>
               </div>
 
@@ -763,7 +1182,7 @@ export default function App() {
                   value={settings.cookiesBrowser}
                   onChange={(e) => void updateSettings({ cookiesBrowser: e.target.value as CookiesBrowser })}
                 >
-                  <option value="none">None</option>
+                  <option value="none">{t.cookiesNone}</option>
                   <option value="chrome">Google Chrome</option>
                   <option value="brave">Brave</option>
                   <option value="edge">Microsoft Edge</option>
@@ -951,26 +1370,34 @@ export default function App() {
 
               <div className="field" style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <div className="hint">
-                    yt-dlp: {engine?.ytDlpInstalled ? `v${engine.ytDlpVersion}` : 'Not installed'} · ffmpeg:{' '}
-                    {engine?.ffmpegInstalled ? 'Ready' : 'Not found'}
-                  </div>
+                  <div className="hint">{engineRowText}</div>
                   <button
                     className="btn btn-sm"
                     disabled={engine?.installing}
                     onClick={() => void handleInstallEngine()}
                   >
                     <RefreshCw size={13} />
-                    {engine?.ytDlpInstalled ? 'Update yt-dlp' : t.installEngine}
+                    {engine?.ytDlpInstalled ? t.engineUpdate : t.installEngine}
                   </button>
                 </div>
               </div>
 
               <div className="field" style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
                 <div className="field-label">{t.extensionGuideTitle}</div>
-                <div className="hint">{t.extensionGuideBody}</div>
+                <div className="hint">{t.extensionGuideBody.replace('{mod}', modKey)}</div>
+                <button
+                  className="btn btn-sm"
+                  style={{ marginTop: 8, alignSelf: 'flex-start' }}
+                  onClick={async () => {
+                    const folder = await window.vaultclip.openExtensionFolder();
+                    if (!folder) alert(t.extensionFolderMissing);
+                  }}
+                >
+                  <FolderOpen size={13} />
+                  {t.openExtensionFolder}
+                </button>
                 <div className="lib-path" style={{ marginTop: 6 }}>
-                  Bridge API: http://127.0.0.1:{bridgePort ?? settings.bridgePort}
+                  {t.bridgeLine.replace('{port}', String(bridgePort ?? settings.bridgePort))}
                 </div>
               </div>
             </div>
@@ -1017,7 +1444,7 @@ export default function App() {
             {playingItem.format !== 'gif' && (
               <div className="trim-bar">
                 <Scissors size={14} color="#a5b4fc" />
-                <span className="hint">Quick Trim (s):</span>
+                <span className="hint">{t.quickTrim}</span>
                 <input
                   className="input"
                   style={{ width: 72, padding: '5px 8px' }}
@@ -1036,14 +1463,14 @@ export default function App() {
                   onChange={(e) => setTrimEnd(e.target.value)}
                 />
                 <button className="btn btn-sm btn-primary" disabled={trimming} onClick={() => void handleTrim()}>
-                  {trimming ? 'Trimming...' : 'Save Clip'}
+                  {trimming ? t.trimming : t.saveClip}
                 </button>
               </div>
             )}
 
             {playingItem.transcript && (
               <div className="transcript-box">
-                <strong>Transcript:</strong> {playingItem.transcript}
+                <strong>{t.transcript}</strong> {playingItem.transcript}
               </div>
             )}
 
