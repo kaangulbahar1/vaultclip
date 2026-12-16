@@ -32,14 +32,11 @@ jobs:
         working-directory: app
         run: npm ci
 
-      - name: Electron binary present
+      # Electron 45 fetches its binary lazily instead of in postinstall; fetch it up front so the smoke
+      # e2e does not spend its launch timeout downloading (the harness also does this if needed).
+      - name: Electron binary
         working-directory: app
-        shell: pwsh
-        run: |
-          $exe = node -e "console.log(require('electron'))"
-          if (-not (Test-Path $exe)) { node node_modules/electron/install.js; $exe = node -e "console.log(require('electron'))" }
-          if (-not (Test-Path $exe)) { throw "Electron binary missing: $exe" }
-          Write-Host "Electron binary: $exe"
+        run: node node_modules/electron/install.js
 
       - name: Lint
         run: npm run lint
