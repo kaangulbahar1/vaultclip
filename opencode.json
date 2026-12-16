@@ -1,0 +1,33 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permissions": [
+    { "action": "external_directory", "resource": "*", "effect": "deny" },
+    { "action": "read", "resource": "*.env", "effect": "deny" },
+    { "action": "read", "resource": "*.env.*", "effect": "deny" },
+    { "action": "edit", "resource": "*.env", "effect": "deny" },
+    { "action": "edit", "resource": "*.env.*", "effect": "deny" },
+    { "action": "read", "resource": "*settings.local.json", "effect": "deny" },
+    { "action": "read", "resource": "*Kurallar.md", "effect": "deny" },
+    { "action": "subagent", "resource": "*", "effect": "deny" },
+    { "action": "shell", "resource": "py *", "effect": "deny" },
+    { "action": "shell", "resource": "python *", "effect": "deny" },
+    { "action": "shell", "resource": "opencode *", "effect": "deny" },
+    { "action": "shell", "resource": "git commit *", "effect": "deny" },
+    { "action": "shell", "resource": "git push *", "effect": "deny" },
+    { "action": "shell", "resource": "git reset *", "effect": "deny" },
+    { "action": "shell", "resource": "git checkout *", "effect": "deny" },
+    { "action": "shell", "resource": "git stash *", "effect": "deny" },
+    { "action": "shell", "resource": "git clean *", "effect": "deny" },
+    { "action": "shell", "resource": "npm run yayinla *", "effect": "deny" },
+    { "action": "shell", "resource": "npx wrangler *", "effect": "deny" },
+    { "action": "shell", "resource": "wrangler *", "effect": "deny" },
+    { "action": "shell", "resource": "supabase *", "effect": "deny" },
+    { "action": "shell", "resource": "npx supabase *", "effect": "deny" },
+    { "action": "shell", "resource": "cat *.env*", "effect": "deny" },
+    { "action": "shell", "resource": "type *.env*", "effect": "deny" },
+    { "action": "shell", "resource": "Get-Content *.env*", "effect": "deny" },
+    { "action": "shell", "resource": "printenv *", "effect": "deny" },
+    { "action": "shell", "resource": "env *", "effect": "deny" },
+    { "action": "shell", "resource": "set *", "effect": "deny" }
+  ]
+}

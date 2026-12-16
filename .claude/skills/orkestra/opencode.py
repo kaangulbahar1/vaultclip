@@ -24,8 +24,8 @@ MODELLER = {
 SALT_OKUR = {"inceleme", "ikinci-gorus"}
 # OpenCode Go limiti dolunca iş durmasın: aynı model DeepSeek'in kendi API'sinden (DEEPSEEK_API_KEY) koşar.
 YEDEK = {
-    "opencode-go/deepseek-v4.1-flash": "deepseek/deepseek-flash",
-    "opencode-go/deepseek-v4-pro": "deepseek/deepseek-v4-pro",
+    "opencode-go/deepseek-v4.1-flash": "opencode/deepseek-v4.1-flash-free",
+    "opencode-go/deepseek-v4-pro": "opencode/deepseek-v4.1-flash-free",
 }
 
 
