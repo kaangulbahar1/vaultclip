@@ -126,6 +126,8 @@ const STRINGS = {
     quality720: 'En çok 720p',
     cookies: 'Tarayıcı Çerezleri (Otomatik)',
     cookiesNone: 'Yok',
+    cookiesWindowsHint:
+      "Windows'ta Chrome, Edge ve Brave çerezleri okunamıyor. Bu tarayıcılarda girişli gönderiler için bir cookies.txt dışa aktarıp (ör. 'Get cookies.txt' eklentisiyle) aşağıdan seç.",
     cookiesFile: 'Çerez dosyası (cookies.txt) — yalnız girişle görülen gönderiler için',
     chooseFile: 'Dosya Seç',
     clear: 'Temizle',
@@ -243,6 +245,8 @@ const STRINGS = {
     quality720: 'Up to 720p',
     cookies: 'Browser Cookies (Auto)',
     cookiesNone: 'None',
+    cookiesWindowsHint:
+      "On Windows, Chrome, Edge and Brave cookies can't be read. For logged-in posts from those browsers, export a cookies.txt (e.g. with a 'Get cookies.txt' extension) and choose it below.",
     cookiesFile: 'Cookies file (cookies.txt) — only for posts that need login',
     chooseFile: 'Choose File',
     clear: 'Clear',
@@ -1423,6 +1427,7 @@ export default function App() {
                     </option>
                   ))}
                 </select>
+                {window.vaultclip.platform === 'win32' && <div className="hint">{t.cookiesWindowsHint}</div>}
               </div>
 
               <div className="field">

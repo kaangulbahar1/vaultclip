@@ -13,8 +13,8 @@ Size: **S** < half a day · **M** about a day · **L** several days.
 | ID | Title | Type | P | Size | Acceptance criterion |
 |---|---|---|---|---|---|
 | VC-004 | Portable build: extension folder disappears when the app closes | bug | P1 | S | On first run the app copies `resources/extension` to `<userData>/extension` (and refreshes it when the app version changes); "Eklenti klasörünü aç" opens that copy. Unit test for the copy/refresh rule; e2e loads the extension from the copied folder. |
-| VC-002 | Extension texts in Turkish and English | UX | P1 | S | Popup and in-page texts (Save, Saved ✓, Connected, App Offline, Save Current Tab) come from `chrome.i18n` with `_locales/tr` and `_locales/en`; browser language decides. Extension e2e checks `data-state` attributes, not English text, and passes in both locales. |
-| VC-008 | A subtitle error kills the whole download | bug | P2 | S | `--sub-langs` narrowed to `en,tr,en-orig`; if yt-dlp fails and stderr mentions subtitles, retry once with no subtitles. Unit test on the args and the retry decision. |
+| VC-002 | Extension texts in Turkish and English (QA 2026-12-17 F1) | UX | P1 | S | Popup and in-page texts (Save, Saved ✓, Connected, App Offline, Save Current Tab, collection/format labels, job statuses instead of raw `[failed]` keys) come from `chrome.i18n` with `_locales/tr` and `_locales/en`; browser language decides. Extension e2e checks `data-state` attributes, not English text, and passes in both locales. |
+| VC-008 | A subtitle error kills the whole download (QA F4, seen on YouTube) | bug | P2 | S | `--sub-langs` narrowed to `en,tr,en-orig`; if yt-dlp fails and stderr mentions subtitles, retry once with no subtitles. Unit test on the args and the retry decision. |
 | VC-013 | Show download speed and time left | UX | P2 | S | Download rows show speed and ETA parsed from yt-dlp progress lines (TR/EN), hidden when unknown. Unit test on the parser; e2e sees the fields during a real download. |
 | VC-020 | Split `App.tsx` (1,700 lines) into components | tech-debt | P2 | M | Roadmap chunk 04. Behaviour unchanged: unit, smoke and full e2e green, screenshots identical. |
 | VC-012 | Main process stalls 2-4 s while the engine installs on first run | perf | P2 | M | Profile the first run; the stall source (antivirus scan, SHA-256, sync I/O) is found and moved off the main thread. Bridge `/health` answers in < 500 ms during install (measured in e2e). |
@@ -37,6 +37,11 @@ Size: **S** < half a day · **M** about a day · **L** several days.
 | VC-032 | `VaultClip.bat` dev launcher fails on Node 26 + npm 11 | bug | P3 | S | Root cause (found in sprint 0): npm 11 does not run dependency install scripts unless approved, and Electron 45 downloads its binary lazily anyway; the e2e harness now runs `electron/install.js` when the binary is missing. The launcher runs `node node_modules/electron/install.js` when `node_modules/electron/dist` is empty, or the repo approves the electron/ffmpeg-static install scripts (`npm install-scripts approve`). |
 | VC-033 | E2E for MP3/GIF formats, collections and routing rules | test | P2 | S | App e2e downloads one post as MP3 and one as GIF (ffprobe checks the stream) and a routing rule sends a creator to its collection folder. |
 | VC-034 | ffmpeg is 80 MB of the 136 MB installer | perf | P3 | M | Evaluate a smaller ffmpeg build with only the codecs used (h264/aac merge, mp3, gif, trim); installer shrinks by ≥ 40 MB with all e2e formats green. |
+| VC-035 | Routing rules: explain what they do; Enter adds a collection/rule | UX | P2 | S | One explanatory sentence under "Otomatik Yönlendirme Kuralları" (TR/EN); Enter in both inputs adds; e2e covers adding a rule with Enter. (QA 2026-12-17 F6) |
+| VC-036 | Player: Esc closes it; close button has an aria-label | UX | P3 | S | Esc closes the player and returns focus to the card; screen-reader label "Kapat/Close". (QA F7) |
+| VC-037 | Copy consistency: "Dosyayı kopyala" casing, tray label says "menu bar" on Windows | UX | P3 | S | One casing everywhere; tray wording platform-aware. (QA F8) |
+| VC-038 | Row/card polish: full-ish download path, duration badge for Instagram, Play on duplicate rows | UX | P3 | S | Rows show a shortened real path with the full path as tooltip; Instagram cards show duration; duplicate rows offer Play. (QA F9, F10) |
+| VC-039 | Settings left column half empty at default size; "engine ready" confirmation | UX | P3 | S | Balanced settings columns at 1180×790 (screenshot); a short "Motor hazır" toast after first install. (QA F11, F12) |
 | VC-018 | X DOM selector fragility | tech-debt | P3 | S | X Save-button selector moved to one constant with a fallback; a fixture HTML test in the extension e2e. |
 
 ## Roadmap (creator tracking and selling, see `docs/ROADMAP.md`)
@@ -69,3 +74,4 @@ Size: **S** < half a day · **M** about a day · **L** several days.
 | VC-047 | Smaller package: renderer libs out of app.asar, 2 Chromium locales | perf | target v1.2.0 |
 | VC-048 | Remove debug `console.log`; secrets scan of tree + history (clean) | cleanup | target v1.2.0 |
 | VC-049 | Tests: guards unit tests, clipboard-watch e2e, smoke hardening checks | test | target v1.2.0 |
+| VC-050 | Bridge rejects non-video links with a clear TR/EN reason; Windows cookies hint (QA F2, F3, F5) | bug | target v1.2.0 |

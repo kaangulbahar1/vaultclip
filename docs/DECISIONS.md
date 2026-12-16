@@ -60,3 +60,6 @@ The renderer is sandboxed (`sandbox: true`), has a production CSP (`script-src '
 
 ## D-012 · 2026-12-17 · Smaller package
 `react`, `react-dom` and `lucide-react` are bundled into the renderer by Vite, but as `dependencies` electron-builder also copied them into `app.asar` (about 3,500 files of lucide-react alone). Moved to `devDependencies`. Chromium UI locales trimmed to `tr` and `en-US` (`electronLanguages`), matching the app's two languages. Measurements before/after are in `STATE.md`.
+
+## D-013 · 2026-12-17 · v1.2.0 ships with the extension popup still in English
+The first independent QA pass (`docs/qa/2026-12-17-v1.2.0.md`) rated the English-only extension popup (F1) as P1. RELEASE.md says P1 findings are fixed before release, but this one is not new: it has been there since v1.0, is listed as known in `STATE.md`, and is already the top backlog item (VC-002, next sprint). v1.2.0 is mainly a security release (Electron 33 → 45), and holding it for an existing copy issue would keep users on an end-of-life runtime longer. The P1 findings that this release could have caused or that were cheap (F2, F3, F5) were fixed before release. Rule kept: a P1 *introduced* by a release always blocks it.

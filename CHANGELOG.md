@@ -5,6 +5,12 @@ The section for a version is used as its GitHub release notes (`app/scripts/rele
 
 ## [Unreleased]
 
+### Fixed
+- When the extension sends a link that is not a video (a profile, an unsupported site, the extension's own page), the app answers with a clear reason in your language instead of adding a failed row with an English error.
+
+### Changed
+- Settings › Browser cookies explains on Windows how to use Chrome/Edge/Brave logins (export a cookies.txt).
+
 ### Process
 - Development process for a Tier A project: `docs/PROCESS.md`, `docs/BACKLOG.md`, `docs/RELEASE.md`, `docs/DECISIONS.md`, this changelog.
 - CI on every pull request: lint (new ESLint setup for app and extension), typecheck, unit tests, build, smoke e2e on the real app (no requests to X/TikTok/Instagram), production dependency audit.

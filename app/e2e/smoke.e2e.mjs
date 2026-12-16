@@ -81,6 +81,22 @@ describe('VaultClip smoke (ağsız)', () => {
     const noToken = await fetch(`${base}/media?id=x`);
     assert.equal(noToken.status, 403, 'jetonsuz medya isteği 403 almalı');
 
+    // The extension sending a non-video link gets a clear reason and no failed job row (QA F2/F3).
+    const profile = await fetch(`${base}/download`, {
+      method: 'POST',
+      headers: { 'Sec-Fetch-Site': 'none', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://x.com/naval' })
+    });
+    assert.equal(profile.status, 400);
+    assert.match((await profile.json()).error, /videoya gitmiyor/);
+    const popupUrl = await fetch(`${base}/download`, {
+      method: 'POST',
+      headers: { 'Sec-Fetch-Site': 'none', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'chrome-extension://abc/popup.html' })
+    });
+    assert.equal(popupUrl.status, 400);
+    assert.equal(((await cdp.evaluate('window.vaultclip.getJobs()')) || []).length, 0, 'reddedilen linkler iş satırı açmamalı');
+
     // DNS rebinding: right headers, foreign Host (fetch cannot override Host, so use http.request).
     const rebindStatus = await new Promise((resolve, reject) => {
       const req = http.request(

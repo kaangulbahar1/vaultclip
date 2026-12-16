@@ -87,3 +87,18 @@ describe('çerez tarayıcısı budaması', () => {
     assert.equal(cookies.effectiveCookieBrowser('none', 'darwin'), null);
   });
 });
+
+describe('köprü link denetimi (QA F2/F3)', () => {
+  const { linkProblem } = require(path.join(appDir, 'dist-electron', 'shared', 'links.js'));
+
+  test('video linkini geçirir, profil/desteklenmeyen/sayfa dışı linkleri anlaşılır nedenle reddeder', () => {
+    assert.equal(linkProblem('https://x.com/CAF_Online/status/1349365911120195585', 'tr'), null);
+    assert.equal(linkProblem('https://www.tiktok.com/@khaby.lame/video/7255327059302419738', 'en'), null);
+    assert.equal(linkProblem('x.com/CAF_Online/status/1349365911120195585', 'tr'), null);
+    assert.match(linkProblem('https://x.com/naval', 'tr'), /videoya gitmiyor/);
+    assert.match(linkProblem('https://example.com/a', 'tr'), /desteklenmiyor: example\.com/);
+    assert.match(linkProblem('https://example.com/a', 'en'), /isn't supported: example\.com/);
+    assert.match(linkProblem('chrome-extension://abc/popup.html', 'tr'), /video linki değil/);
+    assert.match(linkProblem('', 'en'), /not a video link/);
+  });
+});

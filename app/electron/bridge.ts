@@ -6,6 +6,7 @@ import { DownloadFormat } from '../shared/types';
 import { readAppVersion } from './appVersion';
 import { DownloadManager, findExistingDownload } from './downloader';
 import { DownloadEngine } from './engine';
+import { linkProblem } from '../shared/links';
 import { cleanFormat, isLoopbackHost, RateLimiter } from './guards';
 import { detectPlatform, extractVideoKey } from './organizer';
 import { AppStore } from './store';
@@ -269,6 +270,11 @@ export class LocalBridgeServer {
             };
             if (!parsed.url || typeof parsed.url !== 'string') {
               this.sendJson(res, 400, { ok: false, error: 'Missing url' });
+              return;
+            }
+            const problem = linkProblem(parsed.url, this.store.getSettings().language);
+            if (problem) {
+              this.sendJson(res, 400, { ok: false, error: problem });
               return;
             }
             const job = this.downloader.enqueue({
