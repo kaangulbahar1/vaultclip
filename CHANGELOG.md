@@ -1,0 +1,44 @@
+# Changelog
+
+All notable changes to VaultClip. Format: [Keep a Changelog](https://keepachangelog.com/), versions follow [semver](https://semver.org/).
+The section for a version is used as its GitHub release notes (`app/scripts/release-notes.cjs`), so write it for users first.
+
+## [Unreleased]
+
+### Process
+- Development process for a Tier A project: `docs/PROCESS.md`, `docs/BACKLOG.md`, `docs/RELEASE.md`, `docs/DECISIONS.md`, this changelog.
+- CI on every pull request: lint (new ESLint setup for app and extension), typecheck, unit tests, build, smoke e2e on the real app (no network), production dependency audit.
+- Releases are published only from version tags (`vX.Y.Z`), after tests and a smoke run on the packaged app. A push to `main` no longer publishes a "latest" build.
+
+### Fixed
+- The extension e2e retries when X serves the post page without rendering the post (seen as an intermittent failure of the X Save-button test).
+
+## [1.1.0] - 2026-12-16
+
+### Added
+- App icon everywhere: installer, exe, window, tray (separate bold drawing below 32 px) and extension.
+- First-run guidance: empty queue shows three steps and where the file will land; "engine is being prepared" banner, red banner with Retry if the engine cannot be installed.
+- Finished rows show the folder (`VaultClip › TikTok › @account › 2023-07`) with Play and Show in folder; failed rows have Retry and Remove; duplicate rows have "Download anyway".
+- Inline warning under the link box for unsupported sites, profile links and text that is not a link (no job is opened); `x.com/...` without `https://` is accepted.
+- Offline banner; empty and no-results states in the library.
+- Micro-interactions: sliding tab pill, Download button that turns into progress and then success/error, press-and-hold to delete in the library, thumbnail skeleton with cross-fade, clipboard switch with a squash animation. All honour reduced motion and work with keyboard and screen readers.
+- "Open extension folder" in Settings; the extension ships inside the installer.
+
+### Changed
+- Clear, Turkish error messages instead of raw yt-dlp output (raw output under "Details"); separate messages for not found, offline, login required, private and rate-limited.
+- Remaining English texts in settings, tray menu, trim window, notifications and tooltips translated.
+
+### Fixed
+- The extension always showed "App Offline": real MV3 service workers send no `Origin` header; the bridge now accepts a missing Origin only together with `Sec-Fetch-Site: none`.
+- On first run the extension no longer shows "App Offline" while the engine installs (bridge answers within 2 s).
+
+## [1.0.0] - 2026-12-15
+
+First Windows release.
+
+### Added
+- One-click Windows installer and portable exe; yt-dlp downloads and installs itself on first run.
+- Download from X, TikTok and Instagram into `Videos\VaultClip\Platform\@account\YYYY-MM\`, with duplicate protection, MP4/MP3/GIF, quality setting, cookies.txt for login-only posts.
+- Library with thumbnails, player, quick trim, filters by platform, collection and account; tray mode and global shortcut (Ctrl+Shift+V downloads the link on the clipboard).
+- Browser extension (Chrome/Edge/Brave): Save button on X, TikTok and Instagram that sends the video to the app over a local bridge.
+- Local bridge security: extension-only origins, per-launch media token; settings and library stored safely (atomic writes, single instance).

@@ -8,7 +8,8 @@ let cached: string | null = null;
 export function readAppVersion(): string {
   if (cached) return cached;
   try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    // Lazy require: this module is also loaded by plain-Node unit tests, where 'electron' is only a path string.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const electron = require('electron') as { app?: { getVersion?: () => string } } | string;
     if (typeof electron === 'object' && electron.app?.getVersion) {
       cached = electron.app.getVersion();

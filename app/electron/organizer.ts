@@ -61,6 +61,8 @@ export function sanitizeSegment(input: string, fallback = 'unknown', maxLen = 70
   const cleaned = input
     .normalize('NFKC')
     .replace(/[\r\n\t]+/g, ' ')
+    // Control characters are illegal in Windows file names, so the range is intentional.
+    // eslint-disable-next-line no-control-regex
     .replace(/[<>:"/\\|?*\x00-\x1f]/g, '')
     .replace(/\s+/g, ' ')
     .trim()

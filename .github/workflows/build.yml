@@ -1,8 +1,10 @@
-name: Build VaultClip (Windows & macOS)
+name: Release VaultClip
 
+# Releases are cut from version tags only (docs/RELEASE.md): `git tag vX.Y.Z && git push origin vX.Y.Z`.
+# A push to main no longer publishes anything. workflow_dispatch builds the installers as workflow
+# artifacts without publishing (useful to test packaging on a branch).
 on:
   push:
-    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
@@ -12,6 +14,7 @@ permissions:
 jobs:
   build-windows:
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -25,13 +28,38 @@ jobs:
         working-directory: app
         run: npm ci
 
+      - name: Tag matches package version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $version = (Get-Content app/package.json -Raw | ConvertFrom-Json).version
+          if ("v$version" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} does not match app/package.json version $version" }
+
+      - name: Lint, typecheck, unit tests
+        run: |
+          npm run lint
+          npm run typecheck
+          npm --prefix app test
+
       - name: Build Windows .exe (Installer & Portable)
         working-directory: app
         run: npm run dist:win
 
+      - name: Smoke e2e on the packaged app
+        working-directory: app
+        shell: pwsh
+        run: |
+          $env:VAULTCLIP_EXE = (Resolve-Path release/win-unpacked/VaultClip.exe).Path
+          node --test --test-concurrency=1 --test-timeout=300000 e2e/smoke.e2e.mjs
+
       - name: Package Browser Extension
         shell: pwsh
         run: Compress-Archive -Path extension\* -DestinationPath app\release\VaultClip-Extension.zip -Force
+
+      - name: Release notes from CHANGELOG
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: node app/scripts/release-notes.cjs "${{ github.ref_name }}" > release-notes.md
 
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
@@ -42,17 +70,23 @@ jobs:
             app/release/VaultClip-Extension.zip
 
       - name: Publish Release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: VaultClip Latest Build
-          prerelease: false
+          tag_name: ${{ github.ref_name }}
+          name: VaultClip ${{ github.ref_name }}
+          body_path: release-notes.md
+          make_latest: true
           files: |
-            app/release/*.exe
+            app/release/VaultClip-Setup-*.exe
+            app/release/VaultClip-Portable-*.exe
             app/release/VaultClip-Extension.zip
 
+  # The macOS package is built so packaging regressions show up, but it is not published until it has
+  # been verified on a real Mac (backlog VC-016, docs/DECISIONS.md D-006).
   build-macos:
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -73,13 +107,5 @@ jobs:
       - name: Upload macOS Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: VaultClip-macOS
+          name: VaultClip-macOS-unverified
           path: app/release/*.dmg
-
-      - name: Publish macOS to Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          name: VaultClip Latest Build
-          files: |
-            app/release/*.dmg

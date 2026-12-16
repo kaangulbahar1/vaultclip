@@ -2,6 +2,12 @@
 
 **Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.1.0 (ikon + ilk açılış deneyimi).
 
+## Süreç (2026-12-17, Sprint 0)
+Proje artık Tier A sürecinde: `docs/PROCESS.md` (iş akışı), `docs/BACKLOG.md` (tek iş listesi; `v1.1.md` buraya taşındı), `docs/RELEASE.md` (sürüm listesi), `docs/DECISIONS.md` (kararlar ve gerekçeleri), `CHANGELOG.md`. Her PR'da CI: lint, typecheck, birim testleri, derleme, ağsız smoke e2e. Sürüm yalnız `vX.Y.Z` etiketinden yayınlanır (main'e push artık yayın yapmaz).
+- Karar (D-003): ağlı e2e (gerçek X/TikTok/Instagram + Edge) CI'da değil, her sürümden önce yerelde koşar; barındırılan CI IP'leri bu sitelerce engelleniyor.
+- Karar (D-006): macOS dmg bir Mac'te denenene kadar yayınlanmaz, yalnız CI çıktısı.
+- Sprint 0 başında tam e2e 21/22: X Save testi X'in gönderiyi hiç çizmediği bir yüklemede düştü (sonda: 30+ sn `article` yok; tekrar açılışta geçti). Test artık bu durumda tıklamadan önce en çok 3 kez yeniden deniyor.
+
 ## v1 (2026-12-15, tamam)
 - [x] Windows paketi (Setup + Portable), motorun (yt-dlp) kendiliğinden kurulumu, X/TikTok/Instagram indirme, kopya koruması, çerez dosyası, tek kopya, tarayıcı eklentisi (Save butonu). Ayrıntı: git geçmişi.
 
@@ -18,7 +24,7 @@
   - Hatalı satırda Tekrar dene ve Kaldır yoktu → eklendi. Biten satırda dosyanın yeri yazmıyordu → `VaultClip › TikTok › @hesap › 2023-07` + Oynat + Klasörde göster. Kopya satırında "Yine de indir".
   - Çevrimdışı bandı; kütüphanede boş ve filtre-boş durumları; silme onay istemiyordu (dosyayı da siliyordu) → onay.
   - Ayarlar, tepsi menüsü, kırpma penceresi, bildirim, ipuçlarındaki İngilizce metinler Türkçe. Eklenti artık pakete giriyor: Ayarlar › "Eklenti klasörünü aç".
-- [ ] **Kod imzalama** (SmartScreen uyarısı): ücretli, Kaan'ın kararı ve ödemesi gerekir (v1.1.md).
+- [ ] **Kod imzalama** (SmartScreen uyarısı): ücretli, Kaan'ın kararı ve ödemesi gerekir (`docs/BACKLOG.md` VC-001).
 
 - [x] **Cila** (8 madde, 2026-12-16): koyu kaydırma çubuğu, motor bandı mor bilgi renginde, belirsiz ilerleme çubuğu görünür (0 → %65 → 0), yumuşak hata kırmızısı (`#fca5a5`), boş kütüphane kartı dolgusu, sürüm okunamazsa "kurulu", eklenti penceresinde ikon-başlık aralığı, motor kurulamamışken "İndirme motoru kurulamadı…" hatası.
 - [x] **Eklenti bağlantısı onarıldı** (origin/main'den gelen hata, v1.1 ile birleştirirken bulundu): köprü yalnız `Origin: chrome-extension://` başlıklı istekleri kabul ediyordu, ama gerçek MV3 servis çalışanı `Origin` göndermiyor (yalnız `Sec-Fetch-Site: none`; Edge'de ölçüldü). Eklenti her zaman "App Offline" diyordu; e2e harness'i başlığı kendisi eklediği için gizli kalmıştı. Artık: Origin varsa eklenti kökeni olmalı; yoksa `Sec-Fetch-Site: none` şart (web sayfaları bu başlığı koyamaz; img/form/fetch istekleri cross-site gelir). Birim testi: 8 durum.

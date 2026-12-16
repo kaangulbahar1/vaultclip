@@ -37,7 +37,8 @@ async function readPageState(page) {
       return {
         title: document.title || '',
         buttonText: btn ? (btn.textContent || '').trim() : '(buton yok)',
-        buttonTitle: btn ? (btn.title || '') : ''
+        buttonTitle: btn ? (btn.title || '') : '',
+        articles: document.querySelectorAll('article').length
       };
     })()`);
     return state || { title: '(okunamadı)', buttonText: '(okunamadı)', buttonTitle: '' };
@@ -115,14 +116,16 @@ describe(
     });
 
     // TikTok bazen video yerine genel "TikTok - Make Your Day" sayfası veriyor (buton 0x0 kalıyor).
-    // Tıklamadan önce bu sayfa gelirse sekme kapatılıp en çok 3 kez yeniden denenir; tıklamadan sonra deneme yok.
+    // X de girişsiz ziyaretçiye bazen gönderiyi hiç çizmiyor: başlık gelir ama 30+ sn tek `article` yok
+    // (2026-12-17 sondasında görüldü; aynı sayfa bir sonraki açılışta düzgün geldi).
+    // Tıklamadan önce bu durumlardan biri olursa sekme kapatılıp en çok 3 kez yeniden denenir; tıklamadan sonra deneme yok.
     async function runExtensionSave(opts) {
       for (let attempt = 1; ; attempt += 1) {
         try {
           return await runExtensionSaveOnce(opts);
         } catch (err) {
           if (err.retryable && attempt < 3) {
-            console.log(`${opts.label}: genel "Make Your Day" sayfası geldi, yeniden deneniyor (${attempt}/3)`);
+            console.log(`${opts.label}: ${err.retryReason}, yeniden deneniyor (${attempt}/3)`);
             await new Promise((resolve) => setTimeout(resolve, 5000));
             continue;
           }
@@ -345,7 +348,10 @@ describe(
         const wrapped = new Error(
           `${label} Save butonu testi başarısız: ${err.message} | sayfa başlığı: "${info.title}", buton metni: "${info.buttonText}", buton title: "${info.buttonTitle}"`
         );
-        wrapped.retryable = !clicked && /make your day/i.test(String(info.title || ''));
+        const genericTikTok = /make your day/i.test(String(info.title || ''));
+        const xNotRendered = platform === 'twitter' && info.articles === 0;
+        wrapped.retryable = !clicked && (genericTikTok || xNotRendered);
+        wrapped.retryReason = genericTikTok ? 'genel "Make Your Day" sayfası geldi' : 'X gönderiyi çizmedi (article yok)';
         throw wrapped;
       } finally {
         if (page) {

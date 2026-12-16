@@ -36,7 +36,7 @@ VITE_DEV_SERVER_URL=http://localhost:5173 npm --prefix app run dev:electron
 ```
 
 ### 2. Mac ve Windows Kurulum Paketi Oluşturma
-> Not: v1 yalnız Windows için doğrulandı. Mac paketi v1.1'de (bkz. v1.1.md).
+> Not: v1 yalnız Windows için doğrulandı. Mac paketi henüz bir Mac'te doğrulanmadı (bkz. `docs/BACKLOG.md`, VC-016).
 - **macOS (`.dmg` / `.zip`)**:
   ```bash
   npm run dist:mac

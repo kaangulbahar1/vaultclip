@@ -19,11 +19,13 @@ Product direction and work plan: `docs/ROADMAP.md`. Work is done in chunks: `doc
 - `app/shared/types.ts`: types shared by main and renderer
 - `app/src/App.tsx`, `app/src/styles.css`: React UI
 - `extension/`: MV3 extension (`background.js` talks to the bridge, `content.js` injects buttons)
-- `.github/workflows/build.yml`: CI builds `.exe` and `.dmg` on every push to main
+- `.github/workflows/ci.yml`: every PR runs lint, typecheck, unit tests, build, smoke e2e (`app/e2e/smoke.e2e.mjs`, no network)
+- `.github/workflows/build.yml`: a `vX.Y.Z` tag builds and publishes the release (Windows exe; the macOS dmg is an unpublished artifact)
+- Process: `docs/PROCESS.md` (SDLC), `docs/BACKLOG.md`, `docs/RELEASE.md`, `docs/DECISIONS.md`, `CHANGELOG.md`
 
 ## Rules
-- Verify every change with `npm run typecheck && npm run build:app` from the repo root (and `npm --prefix app test` once tests exist).
+- Verify every change with `npm run lint && npm run typecheck && npm test` from the repo root, plus `npm run test:smoke` for UI or main-process changes.
 - yt-dlp is always spawned with an argument array. Never build a shell string; always put `--` before a URL.
 - Never host or upload users' media anywhere. Only metadata may leave the machine.
 - Keep UI strings in the existing style (Turkish default, `language` setting).
-- Pushing to main triggers a release build; commit locally, push only when the user asks.
+- Work goes through a branch + PR into main (docs/PROCESS.md). Only a `vX.Y.Z` tag publishes a release (docs/RELEASE.md); pushing main does not.
