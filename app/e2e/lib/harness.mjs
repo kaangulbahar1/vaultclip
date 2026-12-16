@@ -247,6 +247,16 @@ export class Cdp {
     } catch {
       return;
     }
+    if (msg && typeof msg.id !== 'number' && typeof msg.method === 'string') {
+      for (const listener of this.eventListeners || []) {
+        try {
+          listener(msg.method, msg.params || {});
+        } catch {
+          // dinleyici hatası bağlantıyı bozmasın
+        }
+      }
+      return;
+    }
     if (!msg || typeof msg.id !== 'number') return;
     const pending = this.pending.get(msg.id);
     if (!pending) return;
@@ -256,6 +266,15 @@ export class Cdp {
     } else {
       pending.resolve(msg.result);
     }
+  }
+
+  // CDP olaylarını dinle (ör. Fetch.requestPaused). Dinleyiciyi kaldıran bir işlev döner.
+  onEvent(listener) {
+    if (!this.eventListeners) this.eventListeners = [];
+    this.eventListeners.push(listener);
+    return () => {
+      this.eventListeners = this.eventListeners.filter((l) => l !== listener);
+    };
   }
 
   handleClose(err) {

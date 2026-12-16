@@ -103,6 +103,7 @@ body {
 }
 
 .nav-tabs {
+  position: relative;
   display: flex;
   gap: 6px;
   padding: 10px 22px;
@@ -133,6 +134,36 @@ body {
 .tab-btn.active {
   color: #fff;
   background: var(--accent);
+}
+
+/* Tap pill glide: the accent pill is one element that slides between tabs. */
+.tab-btn {
+  position: relative;
+  z-index: 1;
+}
+
+.nav-tabs.has-indicator .tab-btn.active,
+.nav-tabs.has-indicator .tab-btn.active:hover {
+  background: transparent;
+}
+
+.tab-indicator {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 100px;
+  border-radius: 9px;
+  background: var(--accent);
+  transform-origin: left center;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.tab-indicator.is-ready {
+  transition:
+    transform 300ms cubic-bezier(0.34, 1.25, 0.64, 1),
+    opacity 150ms ease;
 }
 
 .badge-count {
@@ -306,17 +337,66 @@ body {
   color: #86efac;
 }
 
-.toggle-dot {
-  width: 7px;
-  height: 7px;
+/* Toggle squash: the clipboard switch knob stretches while it travels, then springs back. */
+.mini-switch {
+  position: relative;
+  width: 22px;
+  height: 12px;
   border-radius: 999px;
-  background: var(--muted);
-  display: inline-block;
+  background: rgba(147, 160, 184, 0.25);
   flex-shrink: 0;
 }
 
-.toggle-pill.on .toggle-dot {
+.toggle-pill.on .mini-switch {
+  background: rgba(34, 197, 94, 0.35);
+}
+
+.mini-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--muted);
+  transform: translateX(0);
+}
+
+.toggle-pill.on .mini-knob {
   background: var(--success);
+  transform: translateX(10px);
+}
+
+.mini-knob.animate {
+  animation: knob-off 320ms cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.toggle-pill.on .mini-knob.animate {
+  animation: knob-on 320ms cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+@keyframes knob-on {
+  0% {
+    transform: translateX(0) scale(1, 1);
+  }
+  45% {
+    transform: translateX(6px) scale(1.55, 0.7);
+  }
+  100% {
+    transform: translateX(10px) scale(1, 1);
+  }
+}
+
+@keyframes knob-off {
+  0% {
+    transform: translateX(10px) scale(1, 1);
+  }
+  45% {
+    transform: translateX(4px) scale(1.55, 0.7);
+  }
+  100% {
+    transform: translateX(0) scale(1, 1);
+  }
 }
 
 .section-header {
@@ -551,10 +631,46 @@ body {
 }
 
 .lib-thumb-img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
+  opacity: 0;
+  transition: opacity 260ms ease;
+}
+
+.lib-thumb-img.is-loaded {
+  opacity: 1;
+}
+
+/* Skeleton handoff: same box as the thumbnail, shimmer moves with transform only. */
+.thumb-skeleton {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #171d2e;
+  transition: opacity 260ms ease;
+}
+
+.thumb-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.06), transparent);
+  transform: translateX(-100%);
+  animation: shimmer 1.2s ease-in-out infinite;
+}
+
+.thumb-skeleton.is-done {
+  opacity: 0;
+}
+
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
 }
 
 .lib-thumb-overlay {
@@ -792,4 +908,172 @@ body {
   white-space: pre-wrap;
   overflow: auto;
   max-height: 120px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Button to progress: İndir -> spinner -> Eklendi / Eklenemedi -> İndir. Colour fades via an overlay. */
+.submit-btn {
+  position: relative;
+  overflow: hidden;
+  min-width: 124px;
+  justify-content: center;
+}
+
+.submit-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--success);
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.submit-btn.is-done::before {
+  opacity: 1;
+}
+
+.submit-btn.is-error::before {
+  background: var(--danger);
+  opacity: 0.85;
+}
+
+.submit-btn.is-busy:disabled,
+.submit-btn.is-done:disabled,
+.submit-btn.is-error:disabled {
+  opacity: 1;
+}
+
+.submit-btn.is-busy {
+  cursor: progress;
+}
+
+.submit-icon,
+.submit-label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  animation: submit-pop 220ms ease-out;
+}
+
+@keyframes submit-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Hold to confirm (library delete). */
+.hold-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.hold-btn {
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+
+.hold-fill {
+  position: absolute;
+  inset: 0;
+  background: rgba(239, 68, 68, 0.45);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 150ms ease-out;
+}
+
+.hold-btn.is-holding .hold-fill {
+  transform: scaleX(1);
+  transition: transform var(--hold-ms, 900ms) linear;
+}
+
+.hold-content {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.hold-hint {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: hint-in 160ms ease-out;
+  z-index: 5;
+}
+
+@keyframes hint-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-indicator.is-ready,
+  .submit-btn::before,
+  .lib-thumb-img,
+  .thumb-skeleton {
+    transition: none;
+  }
+
+  .mini-knob.animate,
+  .toggle-pill.on .mini-knob.animate,
+  .submit-icon,
+  .submit-label,
+  .hold-hint,
+  .thumb-skeleton::after {
+    animation: none;
+  }
+
+  .progress-fill.indeterminate {
+    animation: none;
+    width: 100%;
+    margin-left: 0;
+    opacity: 0.6;
+  }
+
+  /* The hold still has to last HOLD_MS; show it as a fade instead of a moving fill. */
+  .hold-fill,
+  .hold-btn.is-holding .hold-fill {
+    transform: none;
+  }
+
+  .hold-fill {
+    opacity: 0;
+    transition: opacity 150ms linear;
+  }
+
+  .hold-btn.is-holding .hold-fill {
+    opacity: 1;
+    transition: opacity var(--hold-ms, 900ms) linear;
+  }
 }

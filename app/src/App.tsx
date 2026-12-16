@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -55,6 +55,9 @@ const STRINGS = {
     formatTitle: 'Biçim',
     collectionTitle: 'Koleksiyon',
     downloadBtn: 'İndir',
+    submitBusy: 'Ekleniyor',
+    submitDone: 'Eklendi',
+    submitError: 'Eklenemedi',
     errorNoLink:
       'Bu bir link değil. Videoyu açıp Paylaş › Linki kopyala ile linkini al, buraya yapıştır.',
     errorUnsupported:
@@ -105,8 +108,8 @@ const STRINGS = {
     copyFileTooltip: 'Dosyayı kopyala (sohbete yapıştırmak için)',
     revealTooltip: 'Klasörde göster',
     openOriginalTooltip: 'Orijinal gönderiyi aç',
-    deleteTooltip: 'Sil',
-    deleteConfirm: 'Bu video kütüphaneden ve diskten silinsin mi?',
+    deleteHold: 'Silmek için basılı tut (video diskten de silinir)',
+    deleteHoldHint: 'Silmek için basılı tut',
     copyFile: 'Dosyayı Kopyala',
     copied: 'Kopyalandı ✓',
     saveRoot: 'İndirme Ana Klasörü',
@@ -168,6 +171,9 @@ const STRINGS = {
     formatTitle: 'Format',
     collectionTitle: 'Collection',
     downloadBtn: 'Download',
+    submitBusy: 'Adding',
+    submitDone: 'Added',
+    submitError: 'Not added',
     errorNoLink:
       "That's not a link. Open the video, use Share › Copy link, and paste it here.",
     errorUnsupported:
@@ -219,8 +225,8 @@ const STRINGS = {
     copyFileTooltip: 'Copy file (to paste into a chat)',
     revealTooltip: 'Show in folder',
     openOriginalTooltip: 'Open original post',
-    deleteTooltip: 'Delete',
-    deleteConfirm: 'Delete this video from your library and your disk?',
+    deleteHold: 'Hold to delete (also removes the file from disk)',
+    deleteHoldHint: 'Hold to delete',
     copyFile: 'Copy File',
     copied: 'Copied ✓',
     saveRoot: 'Download Root Folder',
@@ -381,6 +387,125 @@ function BrandMark({ size }: { size: number }) {
   );
 }
 
+// Skeleton handoff: the shimmer keeps the 16:9 box while the thumbnail loads, then cross-fades out.
+function ThumbImage({ src, alt }: { src: string; alt: string }) {
+  const [state, setState] = useState<'loading' | 'loaded' | 'error'>('loading');
+  const imgRef = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const img = imgRef.current;
+    setState(img && img.complete && img.naturalWidth > 0 ? 'loaded' : 'loading');
+  }, [src]);
+  if (state === 'error') return <Video size={32} color="#64748b" />;
+  return (
+    <>
+      <span className={`thumb-skeleton ${state === 'loaded' ? 'is-done' : ''}`} aria-hidden="true" />
+      <img
+        ref={imgRef}
+        className={`lib-thumb-img ${state === 'loaded' ? 'is-loaded' : ''}`}
+        src={src}
+        alt={alt}
+        loading="lazy"
+        onLoad={() => setState('loaded')}
+        onError={() => setState('error')}
+      />
+    </>
+  );
+}
+
+const HOLD_MS = 900;
+
+// Hold to confirm: a destructive action runs only after the button is held for HOLD_MS
+// (mouse, touch, or Enter/Space). Releasing early cancels and shows a short hint.
+function HoldToConfirmButton({
+  onConfirm,
+  label,
+  hint,
+  className,
+  children
+}: {
+  onConfirm: () => void;
+  label: string;
+  hint: string;
+  className: string;
+  children: React.ReactNode;
+}) {
+  const [holding, setHolding] = useState(false);
+  const [showHint, setShowHint] = useState(false);
+  const holdTimer = useRef<number | null>(null);
+  const hintTimer = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (holdTimer.current) window.clearTimeout(holdTimer.current);
+      if (hintTimer.current) window.clearTimeout(hintTimer.current);
+    },
+    []
+  );
+
+  const start = () => {
+    if (holdTimer.current) return;
+    setShowHint(false);
+    setHolding(true);
+    holdTimer.current = window.setTimeout(() => {
+      holdTimer.current = null;
+      setHolding(false);
+      onConfirm();
+    }, HOLD_MS);
+  };
+
+  const cancel = () => {
+    if (!holdTimer.current) return;
+    window.clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+    setHolding(false);
+    setShowHint(true);
+    if (hintTimer.current) window.clearTimeout(hintTimer.current);
+    hintTimer.current = window.setTimeout(() => setShowHint(false), 1800);
+  };
+
+  const isActivationKey = (key: string) => key === 'Enter' || key === ' ';
+
+  return (
+    <span className="hold-wrap">
+      <button
+        type="button"
+        className={`${className} hold-btn ${holding ? 'is-holding' : ''}`}
+        aria-label={label}
+        title={label}
+        style={{ '--hold-ms': `${HOLD_MS}ms` } as React.CSSProperties}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          start();
+        }}
+        onPointerUp={cancel}
+        onPointerLeave={cancel}
+        onPointerCancel={cancel}
+        onKeyDown={(e) => {
+          if (!isActivationKey(e.key)) return;
+          e.preventDefault();
+          if (!e.repeat) start();
+        }}
+        onKeyUp={(e) => {
+          if (!isActivationKey(e.key)) return;
+          e.preventDefault();
+          cancel();
+        }}
+        onBlur={cancel}
+      >
+        <span className="hold-fill" aria-hidden="true" />
+        <span className="hold-content">{children}</span>
+      </button>
+      {showHint && (
+        <span className="hold-hint" role="status">
+          {hint}
+        </span>
+      )}
+    </span>
+  );
+}
+
+type SubmitState = 'idle' | 'busy' | 'done' | 'error';
+
 export default function App() {
   const [tab, setTab] = useState<Tab>('download');
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -390,6 +515,39 @@ export default function App() {
 
   const [urlInput, setUrlInput] = useState('');
   const [inputError, setInputError] = useState<InputError | null>(null);
+  const [submitState, setSubmitState] = useState<SubmitState>('idle');
+  const submitResetTimer = useRef<number | null>(null);
+  const [clipboardSwitchAnimated, setClipboardSwitchAnimated] = useState(false);
+
+  // Tap pill glide: one accent pill slides under the active tab instead of each tab painting its own.
+  const navRef = useRef<HTMLElement>(null);
+  const [tabIndicator, setTabIndicator] = useState<{ x: number; w: number } | null>(null);
+  const [tabIndicatorReady, setTabIndicatorReady] = useState(false);
+  const settingsLoaded = settings !== null;
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const measure = () => {
+      const active = nav.querySelector<HTMLElement>('.tab-btn.active');
+      if (!active) return;
+      setTabIndicator({ x: active.offsetLeft, w: active.offsetWidth });
+    };
+    measure();
+    const frame = window.requestAnimationFrame(() => setTabIndicatorReady(true));
+    const observer = new ResizeObserver(measure);
+    nav.querySelectorAll('.tab-btn').forEach((btn) => observer.observe(btn));
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [tab, settingsLoaded]);
+
+  useEffect(
+    () => () => {
+      if (submitResetTimer.current) window.clearTimeout(submitResetTimer.current);
+    },
+    []
+  );
   const [selectedCollection, setSelectedCollection] = useState('Inbox');
   const [selectedFormat, setSelectedFormat] = useState<DownloadFormat>('mp4');
   const [newCollection, setNewCollection] = useState('');
@@ -507,6 +665,10 @@ export default function App() {
   };
 
   const triggerDownloadMany = async (rawText: string) => {
+    if (!rawText.trim()) return;
+    if (submitResetTimer.current) window.clearTimeout(submitResetTimer.current);
+    setSubmitState('busy');
+    const busySince = Date.now();
     const { checks } = checkLinks(rawText);
     const okLinks = checks.filter((check) => check.status === 'ok');
     for (const check of okLinks) {
@@ -531,6 +693,13 @@ export default function App() {
     }
 
     if (okLinks.length > 0) setUrlInput('');
+
+    // Button to progress: keep the spinner visible briefly, then show the result, then go back.
+    const minBusyMs = 350;
+    const elapsed = Date.now() - busySince;
+    if (elapsed < minBusyMs) await new Promise((resolve) => window.setTimeout(resolve, minBusyMs - elapsed));
+    setSubmitState(okLinks.length > 0 ? 'done' : 'error');
+    submitResetTimer.current = window.setTimeout(() => setSubmitState('idle'), 1400);
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -651,10 +820,20 @@ export default function App() {
         <div className="topbar-actions">
           <button
             className={`toggle-pill ${settings.autoWatchClipboard ? 'on' : ''}`}
-            onClick={() => void updateSettings({ autoWatchClipboard: !settings.autoWatchClipboard })}
+            role="switch"
+            aria-checked={settings.autoWatchClipboard}
+            onClick={() => {
+              setClipboardSwitchAnimated(true);
+              void updateSettings({ autoWatchClipboard: !settings.autoWatchClipboard });
+            }}
             title={t.clipboardTitle}
           >
-            <span className="toggle-dot" aria-hidden="true" />
+            <span className="mini-switch" aria-hidden="true">
+              <span
+                key={settings.autoWatchClipboard ? 'on' : 'off'}
+                className={`mini-knob ${clipboardSwitchAnimated ? 'animate' : ''}`}
+              />
+            </span>
             <Clipboard size={13} />
             {t.clipboardButton}
           </button>
@@ -666,7 +845,16 @@ export default function App() {
         </div>
       </header>
 
-      <nav className="nav-tabs">
+      <nav className={`nav-tabs ${tabIndicator ? 'has-indicator' : ''}`} ref={navRef}>
+        <span
+          className={`tab-indicator ${tabIndicatorReady ? 'is-ready' : ''}`}
+          aria-hidden="true"
+          style={
+            tabIndicator
+              ? { transform: `translateX(${tabIndicator.x}px) scaleX(${tabIndicator.w / 100})`, opacity: 1 }
+              : { opacity: 0 }
+          }
+        />
         <button className={`tab-btn ${tab === 'download' ? 'active' : ''}`} onClick={() => setTab('download')}>
           <Download size={15} />
           {t.tabDownload}
@@ -757,10 +945,42 @@ export default function App() {
                     </option>
                   ))}
                 </select>
-                <button className="btn btn-primary" type="submit" disabled={!urlInput.trim()}>
-                  <Download size={15} />
-                  {t.downloadBtn}
+                <button
+                  className={`btn btn-primary submit-btn is-${submitState}`}
+                  type="submit"
+                  data-state={submitState}
+                  disabled={submitState === 'busy' || (submitState === 'idle' && !urlInput.trim())}
+                >
+                  <span className="submit-icon" key={`i-${submitState}`} aria-hidden="true">
+                    {submitState === 'busy' ? (
+                      <Loader2 size={15} className="spin" />
+                    ) : submitState === 'done' ? (
+                      <CheckCircle2 size={15} />
+                    ) : submitState === 'error' ? (
+                      <AlertCircle size={15} />
+                    ) : (
+                      <Download size={15} />
+                    )}
+                  </span>
+                  <span className="submit-label" key={`l-${submitState}`}>
+                    {submitState === 'busy'
+                      ? t.submitBusy
+                      : submitState === 'done'
+                        ? t.submitDone
+                        : submitState === 'error'
+                          ? t.submitError
+                          : t.downloadBtn}
+                  </span>
                 </button>
+                <span className="sr-only" role="status">
+                  {submitState === 'busy'
+                    ? t.submitBusy
+                    : submitState === 'done'
+                      ? t.submitDone
+                      : submitState === 'error'
+                        ? t.submitError
+                        : ''}
+                </span>
               </form>
               {inputError ? (
                 <div className="input-error" role="alert">
@@ -1020,7 +1240,7 @@ export default function App() {
                     <div className="lib-card" key={item.id}>
                       <div className="lib-thumb-wrap" onClick={() => openPlayer(item)}>
                         {thumbSrc ? (
-                          <img className="lib-thumb-img" src={thumbSrc} alt={item.title} loading="lazy" />
+                          <ThumbImage src={thumbSrc} alt={item.title} />
                         ) : (
                           <Video size={32} color="#64748b" />
                         )}
@@ -1107,17 +1327,14 @@ export default function App() {
                           >
                             <ExternalLink size={13} />
                           </button>
-                          <button
+                          <HoldToConfirmButton
                             className="btn btn-sm btn-danger"
-                            onClick={() => {
-                              if (window.confirm(t.deleteConfirm)) {
-                                void window.vaultclip.removeLibraryItem(item.id, true);
-                              }
-                            }}
-                            title={t.deleteTooltip}
+                            label={t.deleteHold}
+                            hint={t.deleteHoldHint}
+                            onConfirm={() => void window.vaultclip.removeLibraryItem(item.id, true)}
                           >
                             <Trash2 size={13} />
-                          </button>
+                          </HoldToConfirmButton>
                         </div>
                       </div>
                     </div>

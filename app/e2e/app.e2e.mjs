@@ -526,48 +526,74 @@ describe('VaultClip uygulama uçtan uca', () => {
     );
   });
 
-  test('14. Silme onay ister', async () => {
+  test('14. Silme basılı tutma ister (fare ve klavye)', async () => {
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     await ensureLibraryTab(cdp);
     await waitFor(
-      () => cdp.evaluate(`Boolean(document.querySelector('.lib-card'))`),
-      { timeoutMs: 10000, intervalMs: 200, label: 'kütüphane kartı' }
+      () => cdp.evaluate(`document.querySelectorAll('.lib-card .hold-btn').length >= 2`),
+      { timeoutMs: 10000, intervalMs: 200, label: 'kütüphanede en az iki silme düğmesi' }
     );
     const beforeLibrary = await cdp.evaluate('window.vaultclip.getLibrary()');
-    assert.ok(
-      Array.isArray(beforeLibrary) && beforeLibrary.length > 0,
-      'silme denemesi öncesi kütüphanede kayıt olmalı'
-    );
-    const firstItem = beforeLibrary[0];
+    assert.ok(Array.isArray(beforeLibrary) && beforeLibrary.length >= 2, 'kütüphanede en az iki kayıt olmalı');
 
-    await cdp.evaluate(`(() => {
-      window.__vaultclipOrigConfirm = window.confirm;
-      window.confirm = () => false;
-      const btn = document.querySelector('.lib-card .btn-danger');
-      if (!btn) throw new Error('.lib-card .btn-danger bulunamadı');
-      btn.click();
-      return true;
+    const center = await cdp.evaluate(`(() => {
+      const b = document.querySelector('.lib-card .hold-btn');
+      b.scrollIntoView({ block: 'center' });
+      const r = b.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     })()`);
-    try {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      const afterLibrary = await cdp.evaluate('window.vaultclip.getLibrary()');
-      assert.equal(
-        afterLibrary.length,
-        beforeLibrary.length,
-        'onay reddedilince kütüphanedeki kayıt sayısı değişmemeli'
-      );
-      assert.ok(
-        fs.existsSync(firstItem.filePath),
-        `dosya diskte durmalı: ${firstItem.filePath}`
-      );
-    } finally {
-      await cdp
-        .evaluate(`(() => {
-          if (window.__vaultclipOrigConfirm) window.confirm = window.__vaultclipOrigConfirm;
-          delete window.__vaultclipOrigConfirm;
-          return true;
-        })()`)
-        .catch(() => {});
+    const mouse = (type) =>
+      cdp.send('Input.dispatchMouseEvent', { type, x: center.x, y: center.y, button: 'left', clickCount: 1 });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: center.x, y: center.y });
+
+    // Kısa tıklama silmez, ipucu gösterir.
+    await mouse('mousePressed');
+    await sleep(150);
+    await mouse('mouseReleased');
+    await waitFor(
+      () => cdp.evaluate(`(document.querySelector('.hold-hint') || {}).textContent === 'Silmek için basılı tut'`),
+      { timeoutMs: 2000, intervalMs: 50, label: 'basılı tut ipucu' }
+    );
+    await sleep(1200);
+    const afterShort = await cdp.evaluate('window.vaultclip.getLibrary()');
+    assert.equal(afterShort.length, beforeLibrary.length, 'kısa tıklama kaydı silmemeli');
+    for (const item of beforeLibrary) {
+      assert.ok(fs.existsSync(item.filePath), `kısa tıklamadan sonra dosya durmalı: ${item.filePath}`);
     }
+
+    // Fareyle basılı tutunca dolum görünür, süre dolunca kayıt ve dosya silinir.
+    await mouse('mousePressed');
+    await sleep(300);
+    const holding = await cdp.evaluate(`Boolean(document.querySelector('.hold-btn.is-holding'))`);
+    assert.equal(holding, true, 'basılı tutarken düğme is-holding olmalı');
+    await sleep(900);
+    await mouse('mouseReleased');
+    const afterMouse = await waitFor(
+      async () => {
+        const lib = await cdp.evaluate('window.vaultclip.getLibrary()');
+        return lib.length === beforeLibrary.length - 1 ? lib : null;
+      },
+      { timeoutMs: 5000, intervalMs: 100, label: 'fareyle basılı tutunca silinme' }
+    );
+    const removedByMouse = beforeLibrary.find((x) => !afterMouse.some((y) => y.id === x.id));
+    assert.ok(removedByMouse, 'silinen kayıt bulunamadı');
+    assert.ok(!fs.existsSync(removedByMouse.filePath), `dosya diskten silinmeli: ${removedByMouse.filePath}`);
+
+    // Klavye: odak + Enter basılı tutma da siler.
+    await waitFor(
+      () => cdp.evaluate(`Boolean(document.querySelector('.lib-card .hold-btn'))`),
+      { timeoutMs: 5000, intervalMs: 100, label: 'kalan silme düğmesi' }
+    );
+    await cdp.evaluate(`(() => { document.querySelector('.lib-card .hold-btn').focus(); return true; })()`);
+    const key = (type) =>
+      cdp.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await key('keyDown');
+    await sleep(1200);
+    await key('keyUp');
+    await waitFor(
+      async () => (await cdp.evaluate('window.vaultclip.getLibrary()')).length === afterMouse.length - 1,
+      { timeoutMs: 5000, intervalMs: 100, label: 'klavyeyle basılı tutunca silinme' }
+    );
   });
 
   test('15. İnternet yokken anlaşılır hata ve Tekrar dene düğmesi', async () => {
@@ -652,6 +678,94 @@ describe('VaultClip uygulama uçtan uca', () => {
       } catch {
         // yoksay
       }
+    }
+  });
+
+  test('16. İndir düğmesi ilerleme ve sonuç gösterir', async () => {
+    await ensureDownloadTab(cdp);
+    const state = () =>
+      cdp.evaluate(`(() => {
+        const b = document.querySelector('form.paste-box button[type=submit]');
+        return b ? { state: b.dataset.state, text: (b.innerText || '').trim() } : null;
+      })()`);
+
+    await typeAndSubmit(cdp, 'https://example.com/video');
+    const failed = await waitFor(
+      async () => {
+        const s = await state();
+        return s && s.state === 'error' ? s : null;
+      },
+      { timeoutMs: 3000, intervalMs: 40, label: 'düğmenin Eklenemedi durumu' }
+    );
+    assert.equal(failed.text, 'Eklenemedi');
+    await waitFor(async () => (await state()).state === 'idle', {
+      timeoutMs: 4000,
+      intervalMs: 100,
+      label: 'düğmenin İndir durumuna dönmesi'
+    });
+
+    await typeAndSubmit(cdp, X_URL);
+    const done = await waitFor(
+      async () => {
+        const s = await state();
+        return s && s.state === 'done' ? s : null;
+      },
+      { timeoutMs: 3000, intervalMs: 40, label: 'düğmenin Eklendi durumu' }
+    );
+    assert.equal(done.text, 'Eklendi');
+    const back = await waitFor(
+      async () => {
+        const s = await state();
+        return s && s.state === 'idle' ? s : null;
+      },
+      { timeoutMs: 4000, intervalMs: 100, label: 'düğmenin İndir durumuna dönmesi' }
+    );
+    assert.equal(back.text, 'İndir');
+  });
+
+  test('17. Sekme göstergesi kayar, pano anahtarı, azaltılmış hareket', async () => {
+    const indicatorOnActive = () =>
+      cdp.evaluate(`(() => {
+        const nav = document.querySelector('nav.nav-tabs');
+        const ind = nav.querySelector('.tab-indicator');
+        const act = nav.querySelector('.tab-btn.active');
+        if (!ind || !act) return false;
+        const a = act.getBoundingClientRect();
+        const i = ind.getBoundingClientRect();
+        return Math.abs(a.left - i.left) < 1.5 && Math.abs(a.width - i.width) < 1.5;
+      })()`);
+    for (const index of [2, 1, 0]) {
+      await cdp.evaluate(`(() => { document.querySelectorAll('nav.nav-tabs button.tab-btn')[${index}].click(); return true; })()`);
+      await waitFor(indicatorOnActive, { timeoutMs: 2000, intervalMs: 50, label: `gösterge sekme ${index} altında` });
+    }
+
+    const checked = () =>
+      cdp.evaluate(`(document.querySelector('button.toggle-pill[role=switch]') || {}).getAttribute?.('aria-checked') ?? null`);
+    const initial = await checked();
+    assert.ok(initial === 'true' || initial === 'false', `pano anahtarında aria-checked yok: ${initial}`);
+    const flip = async (expected) => {
+      await cdp.evaluate(`(() => { document.querySelector('button.toggle-pill[role=switch]').click(); return true; })()`);
+      await waitFor(async () => (await checked()) === expected, {
+        timeoutMs: 3000,
+        intervalMs: 50,
+        label: `pano anahtarı ${expected}`
+      });
+    };
+    await flip(initial === 'true' ? 'false' : 'true');
+    const animated = await cdp.evaluate(`Boolean(document.querySelector('.mini-knob.animate'))`);
+    assert.equal(animated, true, 'tıklamadan sonra düğme topu canlanmalı');
+    await flip(initial);
+
+    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    try {
+      const reduced = await cdp.evaluate(`(() => ({
+        knob: getComputedStyle(document.querySelector('.mini-knob')).animationName,
+        indicator: getComputedStyle(document.querySelector('.tab-indicator')).transitionDuration
+      }))()`);
+      assert.equal(reduced.knob, 'none', `azaltılmış harekette top canlanmamalı: ${reduced.knob}`);
+      assert.equal(reduced.indicator, '0s', `azaltılmış harekette gösterge kaymamalı: ${reduced.indicator}`);
+    } finally {
+      await cdp.send('Emulation.setEmulatedMedia', { features: [] });
     }
   });
 });

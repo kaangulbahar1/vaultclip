@@ -175,6 +175,7 @@ async function main() {
         ),
       { timeoutMs: 60000, intervalMs: 50, label: 'indiriliyor satırı' }
     );
+    await delay(450); // sekme göstergesi ve İndir düğmesi geçişi otursun
     await shot(cdp1, '03-indiriliyor.png');
 
     // 04: indirme tamamlanınca
@@ -193,6 +194,11 @@ async function main() {
       () => cdp1.evaluate(`Boolean(document.querySelector('.input-error'))`),
       { timeoutMs: 5000, intervalMs: 100, label: 'hatalı link uyarısı' }
     );
+    await waitFor(
+      () => cdp1.evaluate(`(document.querySelector('form.paste-box button[type=submit]') || {}).dataset?.state === 'error'`),
+      { timeoutMs: 3000, intervalMs: 30, label: 'İndir düğmesinin Eklenemedi durumu' }
+    );
+    await delay(260); // düğme metninin belirme geçişi bitsin
     await shot(cdp1, '05-hatali-link.png');
 
     // 06: iki hata satırı ve açılmış ilk ayrıntı
@@ -211,10 +217,72 @@ async function main() {
     await delay(400);
     await shot(cdp1, '06-hata-satirlari.png');
 
-    // 07: kütüphane
+    // 21: İndir düğmesi "Ekleniyor" anı (aynı TikTok linki yeniden; kopya olduğu için indirme başlamaz)
+    await typeAndSubmit(cdp1, TIKTOK_URL);
+    await waitFor(
+      () => cdp1.evaluate(`(document.querySelector('form.paste-box button[type=submit]') || {}).dataset?.state === 'busy'`),
+      { timeoutMs: 3000, intervalMs: 20, label: 'İndir düğmesinin Ekleniyor durumu' }
+    );
+    await delay(150); // metnin belirme geçişi bitsin (meşgul durumu en az 350 ms sürer)
+    await shot(cdp1, '21-indir-ekleniyor.png');
+    await delay(1800);
+
+    // 19: küçük resim yüklenirken iskelet. Görsel istekleri CDP Fetch ile bekletilir, sonra serbest bırakılır.
+    const pausedImages = [];
+    const stopListening = cdp1.onEvent((method, params) => {
+      if (method === 'Fetch.requestPaused') pausedImages.push(params.requestId);
+    });
+    await cdp1.send('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Image', requestStage: 'Request' }] });
     await switchTab(cdp1, 1, '.lib-card', 'Kütüphane');
+    await waitFor(
+      () => cdp1.evaluate(`Boolean(document.querySelector('.lib-card .thumb-skeleton:not(.is-done)'))`),
+      { timeoutMs: 5000, intervalMs: 50, label: 'küçük resim iskeleti' }
+    );
+    await delay(500);
+    await shot(cdp1, '19-iskelet.png');
+    for (const requestId of pausedImages) {
+      await cdp1.send('Fetch.continueRequest', { requestId }).catch(() => {});
+    }
+    stopListening();
+    await cdp1.send('Fetch.disable');
+    await waitFor(
+      () => cdp1.evaluate(`Boolean(document.querySelector('.lib-card .lib-thumb-img.is-loaded'))`),
+      { timeoutMs: 10000, intervalMs: 100, label: 'küçük resmin iskeletten devralması' }
+    );
+
+    // 07: kütüphane
     await delay(1500);
     await shot(cdp1, '07-kutuphane.png');
+
+    // 17: silme basılı tutuluyor (gerçek fare basışı; 900 ms dolmadan bırakılır, kayıt silinmez)
+    const holdCenter = await cdp1.evaluate(`(() => {
+      const b = document.querySelector('.lib-card .hold-btn');
+      if (!b) return null;
+      const r = b.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    if (holdCenter) {
+      const mouse = (type) =>
+        cdp1.send('Input.dispatchMouseEvent', { type, x: holdCenter.x, y: holdCenter.y, button: 'left', clickCount: 1 });
+      await cdp1.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: holdCenter.x, y: holdCenter.y });
+      await mouse('mousePressed');
+      await delay(420);
+      await shot(cdp1, '17-basili-tut-sil.png');
+      await mouse('mouseReleased');
+      await delay(200);
+      await shot(cdp1, '18-basili-tut-ipucu.png');
+      await delay(1900);
+    }
+
+    // 20: sekme pill'i Kütüphane'den Ayarlar'a kayarken. Gerçek geçiş, CDP Animation ile 1/10 hızda.
+    await cdp1.send('Animation.enable');
+    await cdp1.send('Animation.setPlaybackRate', { playbackRate: 0.1 });
+    await cdp1.evaluate(`(() => { document.querySelectorAll('nav.nav-tabs button.tab-btn')[2].click(); return true; })()`);
+    await delay(1100);
+    await shot(cdp1, '20-sekme-kaymasi.png');
+    await cdp1.send('Animation.setPlaybackRate', { playbackRate: 1 });
+    await cdp1.send('Animation.disable');
+    await delay(800);
 
     // 08 ve 09: ayarlar (sayfa uzunsa en alta kaydırılmış ikinci görüntü)
     await switchTab(cdp1, 2, '.settings-grid', 'Ayarlar');
