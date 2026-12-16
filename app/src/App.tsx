@@ -599,8 +599,9 @@ export default function App() {
     };
   }, []);
 
+  const engineMissing = engine !== null && !engine.ytDlpInstalled;
   useEffect(() => {
-    if (!engine || engine.ytDlpInstalled) return;
+    if (!engineMissing) return;
     const interval = setInterval(() => {
       void window.vaultclip
         .getEngineStatus()
@@ -608,7 +609,7 @@ export default function App() {
         .catch(() => {});
     }, 2000);
     return () => clearInterval(interval);
-  }, [engine?.ytDlpInstalled]);
+  }, [engineMissing]);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);

@@ -8,6 +8,9 @@
     "build:app": "npm --prefix app run build",
     "dist:mac": "npm --prefix app run dist:mac",
     "dist:win": "npm --prefix app run dist:win",
-    "typecheck": "npm --prefix app run typecheck"
+    "typecheck": "npm --prefix app run typecheck",
+    "lint": "node app/node_modules/eslint/bin/eslint.js .",
+    "test": "npm --prefix app test",
+    "test:smoke": "npm --prefix app run test:smoke"
   }
 }

@@ -308,3 +308,19 @@ describe('ikonlar ve bridge', () => {
     assert.equal(ok({}), false);
   });
 });
+
+describe('sürüm notları', () => {
+  const { sectionFor } = require(path.join(appDir, 'scripts', 'release-notes.cjs'));
+  const changelog = '# Changelog\n\n## [Unreleased]\n- yeni\n\n## [1.2.0] - 2026-12-17\n### Added\n- bir\n\n## [1.1.0] - 2026-12-16\n- eski\n';
+
+  test('sectionFor yalnız istenen sürümün bölümünü döndürür', () => {
+    assert.equal(sectionFor(changelog, 'v1.2.0'), '### Added\n- bir');
+    assert.equal(sectionFor(changelog, '1.1.0'), '- eski');
+    assert.equal(sectionFor(changelog, 'v9.9.9'), null);
+  });
+
+  test('gerçek CHANGELOG.md her yayınlanmış sürüm için bölüm içerir', () => {
+    const real = fs.readFileSync(path.join(appDir, '..', 'CHANGELOG.md'), 'utf-8');
+    for (const v of ['1.0.0', '1.1.0']) assert.ok(sectionFor(real, v), `CHANGELOG.md ${v} bölümü yok`);
+  });
+});

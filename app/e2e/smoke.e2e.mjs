@@ -1,0 +1,150 @@
+// VaultClip smoke e2e: the real Electron app, no requests to X/TikTok/Instagram (the app may still
+// fetch the yt-dlp engine from GitHub on a fresh profile; no assertion depends on it). Runs in CI on every PR
+// (windows-latest) and against a packaged exe with VAULTCLIP_EXE (release + production smoke).
+// Covers: window loads, bridge answers the extension and refuses web pages, empty states,
+// inline link warnings (no job opened), tab pill + clipboard switch + reduced motion, TR/EN switch.
+// The full networked suite (app.e2e.mjs, extension.e2e.mjs) stays a local release gate.
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { makeTempProfile, launchApp, stopApp, waitFor, Cdp, typeAndSubmit } from './lib/harness.mjs';
+
+const CDP_PORT = 39311;
+
+describe('VaultClip smoke (ağsız)', () => {
+  let profile;
+  let appProc;
+  let cdp;
+
+  before(async () => {
+    profile = makeTempProfile('smoke');
+    const launched = launchApp({ userData: profile.userData, cdpPort: CDP_PORT });
+    appProc = launched.proc;
+    appProc.on('exit', (code) => {
+      if (code) console.log(`Uygulama ${code} koduyla çıktı. Günlük:\n${launched.logs.join('')}`);
+    });
+    cdp = await Cdp.connectPage(
+      CDP_PORT,
+      (target) => target.type === 'page' && typeof target.url === 'string' && target.url.includes('index.html')
+    );
+  });
+
+  after(async () => {
+    try {
+      if (cdp) cdp.close();
+    } catch {}
+    try {
+      if (appProc) await stopApp(appProc);
+    } catch {}
+  });
+
+  test('1. Pencere açılır, marka ve sekmeler görünür', async () => {
+    await waitFor(() => cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn').length === 3`), {
+      timeoutMs: 30000,
+      label: 'üç sekme'
+    });
+    const title = await cdp.evaluate('document.title');
+    assert.equal(title, 'VaultClip');
+    const api = await cdp.evaluate(`typeof window.vaultclip === 'object' && typeof window.require`);
+    assert.equal(api, 'undefined', 'renderer Node erişimi olmamalı (require tanımsız)');
+    const empty = await cdp.evaluate(`(document.querySelector('.empty-steps-title') || {}).innerText || ''`);
+    assert.ok(empty.includes('İlk videonu indir'), `boş kuyruk adımları görünmeli: ${empty}`);
+  });
+
+  test('2. Köprü eklentiye yanıt verir, web sayfalarını reddeder', async () => {
+    // Use this app's own port (another VaultClip on the machine could hold the first candidate port).
+    const port = await waitFor(() => cdp.evaluate('window.vaultclip.getBridgePort()'), {
+      timeoutMs: 30000,
+      label: 'köprü portu'
+    });
+    const base = `http://127.0.0.1:${port}`;
+
+    // The real MV3 service worker sends no Origin, only Sec-Fetch-Site: none (CHANGELOG 1.1.0).
+    const real = await fetch(`${base}/health`, { headers: { 'Sec-Fetch-Site': 'none' } });
+    assert.equal(real.status, 200, 'gerçek eklenti başlık biçimi kabul edilmeli');
+    const health = await real.json();
+    assert.equal(health.app, 'VaultClip');
+    assert.equal(health.port, port);
+    assert.equal(typeof health.version, 'string');
+
+    const evil = await fetch(`${base}/health`, { headers: { Origin: 'https://evil.example' } });
+    assert.equal(evil.status, 403, 'web kökenli istek 403 almalı');
+    const crossSite = await fetch(`${base}/status`, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
+    assert.equal(crossSite.status, 403, 'Origin yok + cross-site istek 403 almalı');
+    const noToken = await fetch(`${base}/media?id=x`);
+    assert.equal(noToken.status, 403, 'jetonsuz medya isteği 403 almalı');
+  });
+
+  test('3. Hatalı link satır içi uyarı verir, iş açmaz', async () => {
+    const inputError = () =>
+      cdp.evaluate(`(() => { const el = document.querySelector('.input-error'); return el ? el.innerText : ''; })()`);
+    const cases = [
+      ['https://example.com/foo', 'desteklenmiyor'],
+      ['https://x.com/naval', 'videoya gitmiyor'],
+      ['merhaba dünya', 'link değil']
+    ];
+    for (const [text, expected] of cases) {
+      await typeAndSubmit(cdp, text);
+      await waitFor(async () => (await inputError()).includes(expected), {
+        timeoutMs: 5000,
+        intervalMs: 100,
+        label: `satır içi uyarı "${expected}"`
+      });
+    }
+    const jobs = await cdp.evaluate('window.vaultclip.getJobs()');
+    assert.equal((jobs || []).length, 0, 'hatalı linkler iş açmamalı');
+  });
+
+  test('4. Kütüphane ve Ayarlar boş/varsayılan durumda açılır', async () => {
+    await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[1].click()`);
+    await waitFor(
+      () => cdp.evaluate(`((document.querySelector('.empty-steps-text') || {}).innerText || '').includes('Kütüphanen boş')`),
+      { timeoutMs: 5000, label: 'boş kütüphane metni' }
+    );
+    await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[2].click()`);
+    await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('.settings-grid'))`), {
+      timeoutMs: 5000,
+      label: 'ayarlar ızgarası'
+    });
+  });
+
+  test('5. Sekme göstergesi kayar, pano anahtarı, azaltılmış hareket', async () => {
+    const indicatorOnActive = () =>
+      cdp.evaluate(`(() => {
+        const nav = document.querySelector('nav.nav-tabs');
+        const ind = nav.querySelector('.tab-indicator');
+        const act = nav.querySelector('.tab-btn.active');
+        if (!ind || !act) return false;
+        const a = act.getBoundingClientRect();
+        const i = ind.getBoundingClientRect();
+        return Math.abs(a.left - i.left) < 1.5 && Math.abs(a.width - i.width) < 1.5;
+      })()`);
+    for (const index of [2, 1, 0]) {
+      await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[${index}].click()`);
+      await waitFor(indicatorOnActive, { timeoutMs: 2000, intervalMs: 50, label: `gösterge sekme ${index} altında` });
+    }
+    const checked = () => cdp.evaluate(`document.querySelector('button.toggle-pill[role=switch]').getAttribute('aria-checked')`);
+    const initial = await checked();
+    assert.ok(initial === 'true' || initial === 'false', `pano anahtarında aria-checked yok: ${initial}`);
+    for (const expected of [initial === 'true' ? 'false' : 'true', initial]) {
+      await cdp.evaluate(`document.querySelector('button.toggle-pill[role=switch]').click()`);
+      await waitFor(async () => (await checked()) === expected, { timeoutMs: 3000, intervalMs: 50, label: `anahtar ${expected}` });
+    }
+    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    try {
+      const reduced = await cdp.evaluate(`getComputedStyle(document.querySelector('.tab-indicator')).transitionDuration`);
+      assert.equal(reduced, '0s', `azaltılmış harekette gösterge kaymamalı: ${reduced}`);
+    } finally {
+      await cdp.send('Emulation.setEmulatedMedia', { features: [] });
+    }
+  });
+
+  test('6. Dil İngilizceye geçer ve geri döner', async () => {
+    const tabsText = () => cdp.evaluate(`Array.from(document.querySelectorAll('nav.nav-tabs button.tab-btn')).map((b) => b.innerText.trim()).join('|')`);
+    await cdp.evaluate(`window.vaultclip.updateSettings({ language: 'en' })`);
+    await cdp.evaluate(`setTimeout(() => location.reload(), 0)`);
+    await waitFor(async () => /Library/.test(await tabsText()), { timeoutMs: 15000, label: 'İngilizce sekmeler' });
+    await cdp.evaluate(`window.vaultclip.updateSettings({ language: 'tr' })`);
+    await cdp.evaluate(`setTimeout(() => location.reload(), 0)`);
+    await waitFor(async () => /Kütüphane/.test(await tabsText()), { timeoutMs: 15000, label: 'Türkçe sekmeler' });
+  });
+});
