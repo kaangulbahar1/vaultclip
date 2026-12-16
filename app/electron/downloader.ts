@@ -86,6 +86,13 @@ export function friendlyError(raw: string, lang: 'tr' | 'en'): string {
   const hasAny = (patterns: string[]): boolean => patterns.some((p) => lower.includes(p));
   const tr = lang === 'tr';
 
+  // 0. İndirme motoru (yt-dlp) kurulamadı
+  if (hasAny(['download engine', 'yt-dlp could not be installed', 'yt-dlp not found', 'yt-dlp bulunamadı'])) {
+    return tr
+      ? "İndirme motoru kurulamadı. İnternet bağlantını kontrol edip Tekrar dene'ye bas; sorun sürerse Ayarlar › Motoru kur."
+      : "The download engine couldn't be installed. Check your internet connection and press Retry; if it keeps failing, use Settings › Install engine.";
+  }
+
   // 1. Giriş gerektiren içerik
   if (
     hasAny(['empty media response', 'login required', 'log in', 'sign in', 'cookies', 'registered users'])

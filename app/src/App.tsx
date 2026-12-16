@@ -139,6 +139,7 @@ const STRINGS = {
     engineUpdate: 'Motoru güncelle',
     installEngine: 'Motoru kur',
     notInstalled: 'kurulu değil',
+    installedNoVersion: 'kurulu',
     ffmpegReady: 'hazır',
     ffmpegNotFound: 'bulunamadı',
     extensionGuideTitle: 'Tarayıcı eklentisi ve kısayol',
@@ -252,6 +253,7 @@ const STRINGS = {
     engineUpdate: 'Update engine',
     installEngine: 'Install engine',
     notInstalled: 'not installed',
+    installedNoVersion: 'installed',
     ffmpegReady: 'ready',
     ffmpegNotFound: 'not found',
     extensionGuideTitle: 'Browser extension & shortcut',
@@ -624,7 +626,11 @@ export default function App() {
     engine && !engine.ytDlpInstalled && engine.lastInstallError && !engine.installing
   );
   const enginePreparing = Boolean(engine && !engine.ytDlpInstalled && !engineInstallFailed);
-  const engineVersion = engine?.ytDlpInstalled ? `v${engine?.ytDlpVersion ?? ''}` : t.notInstalled;
+  const engineVersion = engine?.ytDlpInstalled
+    ? engine.ytDlpVersion?.trim()
+      ? `v${engine.ytDlpVersion.trim()}`
+      : t.installedNoVersion
+    : t.notInstalled;
   const engineRowText = t.engineRow
     .replace('{v}', engineVersion)
     .replace('{ffmpeg}', engine?.ffmpegInstalled ? t.ffmpegReady : t.ffmpegNotFound);

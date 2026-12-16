@@ -1,6 +1,6 @@
 # VaultClip v1.1 ekranları (2026-12-16)
 
-Hepsi gerçek uygulamadan (Electron, CDP) alındı; 01-09 ve 12-13 `npm run screens` ile, 14 ayrı sondayla. İndirme kökü demo için `Videolar\VaultClip Demo`.
+Hepsi gerçek uygulamadan (Electron, CDP) alındı; 01-09 ve 12-13 `npm run screens` ile, 14 ve 16 ayrı sondayla. İndirme kökü demo için `Videolar\VaultClip Demo`.
 
 | Dosya | Ne gösteriyor |
 |---|---|
@@ -18,5 +18,6 @@ Hepsi gerçek uygulamadan (Electron, CDP) alındı; 01-09 ve 12-13 `npm run scre
 | 13-kutuphane-bos | Boş kütüphane |
 | 14-motor-kurulamadi | İlk açılışta motor inemezse kırmızı bant + Tekrar dene |
 | 15-exe-ikonlari | Paketlenmiş VaultClip.exe, Setup ve Portable exe'lerinin ikonu |
+| 16-eklenti-penceresi | Tarayıcı eklentisinin açılır penceresi, gerçek uygulamaya bağlı |
 
-**Bilinen, henüz düzeltilmemiş cila** (kod kotası dolu; ayrıntı STATE.md "Bekleyen cila"): açık renk kaydırma çubuğu (06, 09), motor bandının sarı uyarı rengi (01), 03'te belirsiz ilerleme çubuğunun karede neredeyse görünmemesi, sert hata kırmızısı (05, 06, 12), boş kütüphane kartında dolgu yok (13), ayarlarda sürüm okunamayınca "yt-dlp v" (09).
+**Cila uygulandı** (STATE.md): koyu kaydırma çubuğu (06, 09), mor motor bandı (01), görünür belirsiz ilerleme çubuğu (03), yumuşak hata kırmızısı (05, 06, 12), boş kütüphane kartı dolgusu (13), ayarlarda yt-dlp sürümü (09), eklenti penceresinde ikon aralığı (16). Eklenti metinleri henüz İngilizce.

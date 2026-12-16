@@ -20,24 +20,18 @@
   - Ayarlar, tepsi menüsü, kırpma penceresi, bildirim, ipuçlarındaki İngilizce metinler Türkçe. Eklenti artık pakete giriyor: Ayarlar › "Eklenti klasörünü aç".
 - [ ] **Kod imzalama** (SmartScreen uyarısı): ücretli, Kaan'ın kararı ve ödemesi gerekir (v1.1.md).
 
-**Test kanıtı (2026-12-16):** `npm test` 12/12. `npm run test:e2e` geliştirme derlemesinde 19/20 (TikTok eklenti testi TikTok'un genel "Make Your Day" sayfası döndürmesiyle düştü; eklenti takımı yeniden koşunca 4/4). Paketlenmiş `release/win-unpacked/VaultClip.exe` ile 19/20 (uygulama 16/16 dahil yeni testler; düşen yine TikTok eklenti testi). Yeni e2e testleri 11-15: hatalı link satır içi uyarı, biten satırın yolu ve düğmeleri, hata satırı + Tekrar dene, silme onayı, internet yokken (yt-dlp'ye kapalı vekil sunucu) anlaşılır hata + çevrimdışı bandı. Ayrı sonda: gerçek `paste` olayıyla otomatik indirme ve hatalı yapıştırma (5/5), motor kurulamayınca kırmızı bant. Ekranlar `docs/screens/01-15` (gerçek uygulamadan, `npm run screens`).
+- [x] **Cila** (8 madde, 2026-12-16): koyu kaydırma çubuğu, motor bandı mor bilgi renginde, belirsiz ilerleme çubuğu görünür (0 → %65 → 0), yumuşak hata kırmızısı (`#fca5a5`), boş kütüphane kartı dolgusu, sürüm okunamazsa "kurulu", eklenti penceresinde ikon-başlık aralığı, motor kurulamamışken "İndirme motoru kurulamadı…" hatası.
+- [x] **Eklenti bağlantısı onarıldı** (origin/main'den gelen hata, v1.1 ile birleştirirken bulundu): köprü yalnız `Origin: chrome-extension://` başlıklı istekleri kabul ediyordu, ama gerçek MV3 servis çalışanı `Origin` göndermiyor (yalnız `Sec-Fetch-Site: none`; Edge'de ölçüldü). Eklenti her zaman "App Offline" diyordu; e2e harness'i başlığı kendisi eklediği için gizli kalmıştı. Artık: Origin varsa eklenti kökeni olmalı; yoksa `Sec-Fetch-Site: none` şart (web sayfaları bu başlığı koyamaz; img/form/fetch istekleri cross-site gelir). Birim testi: 8 durum.
+- [x] **İlk açılışta eklenti "App Offline" demiyor:** motor kurulurken `/health` 4 sn'yi aşıyordu; köprü artık en geç 2 sn'de "motor hazır değil" diye yanıt veriyor, eklentinin bekleme süresi 10 sn, motor dosyası eşzamansız yazılıyor. Ölçüm: açılıştan hemen sonra açılan pencere "App Ready (No Engine)" gösteriyor.
+- [x] TikTok eklenti testi: TikTok genel "Make Your Day" sayfası verirse (tıklamadan önce) sekmeyi kapatıp en çok 3 kez yeniden dener ve günlüğe yazar.
 
-**Açık: TikTok eklenti testi kararsız.** Düşüşlerin hepsinde TikTok video yerine genel "TikTok - Make Your Day" sayfası veriyor, buton 0x0 kalıyor. Yeni manifest'le (ikonlar + 1.1.0) 9 koşuda 4 düşüş, eski manifest'le 4 koşuda 0; manifest'te içerik betiğini etkileyen bir alan yok, TikTok'un aynı IP'ye gün boyu çok istek sonrası farklı sayfa vermesi de olası. Instagram ve X eklenti testleri her koşuda geçti. Sonraki adım: kota açılınca testi bu sayfayı tanıyıp yeniden yükleyecek hale getirmek ve iki manifesti aynı saatte 10'ar kez karşılaştırmak.
+**Test kanıtı (2026-12-16, origin/main ile birleştirildikten sonra):** `npm test` = vitest 53/53 + birim 13/13. `npm run test:e2e` 20/20: uygulama 15/15 (motor kurulumu, X/TikTok/Instagram indirme, kopya koruması, anlaşılır hata, oynatıcı, çerez, tek kopya, hatalı link uyarısı, biten satırın yolu ve düğmeleri, Tekrar dene, silme onayı, internetsiz hata), eski motorla ilk açılış 1/1, gerçek Edge eklentisi 4/4 (popup bağlı, TikTok/Instagram/X Save butonu ile indirme). Ayrı sonda: ilk açılışta eklenti penceresi (yukarıda). Ekranlar `docs/screens/01-16` (gerçek uygulamadan, `npm run screens`).
 
 **Test edilemeyen sınırlar:** tepsi ikonunun görev çubuğundaki görüntüsü (bu oturumun masaüstü yok: ekran yakalama "handle is invalid"; tepsi ikonu birim testinde PNG boyutlarıyla doğrulandı); giriş gerektiren X/Instagram gönderileri (hesap gerekir); Chrome'da otomatik eklenti testi (Edge'de test edildi).
 
-## Bekleyen cila (kod; DeepSeek kotası dolu olduğu için yapılamadı)
-OpenCode Go haftalık kota %100 (21 Aralık'ta sıfırlanır), DeepSeek API yedeğinde bakiye yok ("Insufficient Balance"). Kural gereği kodu Claude yazmıyor; şartname hazır, kota açılınca tek koşu:
-1. Koyu kaydırma çubuğu: `:root { color-scheme: dark }` + `::-webkit-scrollbar` (thumb `#2a3247`). Şu an açık gri Windows çubuğu görünüyor (`06-hata-satirlari.png`, `09-ayarlar-eklenti.png`).
-2. "Motor hazırlanıyor" bandı uyarı (sarı) renginde; temel `.banner` mor bilgi rengi olmalı (`rgba(99,102,241,.1)` / `.35`).
-3. Belirsiz ilerleme çubuğu karede neredeyse görünmüyor (`03-indiriliyor.png`): `@keyframes indeterminate` 0 → %65 → 0, 1.6 sn.
-4. Hata kırmızısı koyu zeminde sert: `.input-error`, `.job-error` → `#fca5a5`.
-5. Boş kütüphane kartında dolgu yok (`13-kutuphane-bos.png`): `.card.empty-steps { padding: 24px }`.
-6. Ayarlar'da sürüm okunamayınca "yt-dlp v" yazıyor (`09-ayarlar-eklenti.png`): sürüm boşsa "kurulu".
-7. Eklenti açılır penceresinde ikon ile "VaultClip" yazısı bitişik: `.title { display:flex; align-items:center; gap:8px }`.
-8. Motor kurulamamışken indirilen iş genel "Video indirilemedi" diyor: `friendlyError`'a `download engine` → "İndirme motoru kurulamadı…" sınıfı.
+**Bilinen:** eklentinin metinleri (Save, Connected, App Offline, açılır pencere) İngilizce; uygulama Türkçe. Sonraki iş: `chrome.i18n` ile tr/en.
 
 ## Sıradaki 3 adım
-1. Kaan (para): DeepSeek API bakiyesi ya da 21 Aralık; sonra yukarıdaki 8 cila maddesi tek şartnameyle.
-2. Kaan (para): kod imzalama sertifikası (SmartScreen).
+1. Kaan (para): kod imzalama sertifikası (SmartScreen uyarısı kalkar).
+2. Eklenti metinlerini Türkçeleştirme (`chrome.i18n`, tarayıcı diline göre tr/en).
 3. v1.2: Instagram çerezlerini eklentiden iletme (cookies.txt dışa aktarmadan girişli gönderiler).

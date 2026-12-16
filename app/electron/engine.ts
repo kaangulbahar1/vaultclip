@@ -195,10 +195,12 @@ export class DownloadEngine {
             `yt-dlp checksum mismatch for ${assetName}: expected ${expected}, got ${actual}. The file was not installed.`
           );
         }
-        fs.writeFileSync(tempPath, buf);
-        fs.renameSync(tempPath, targetPath);
+        // Async writes: the ~18 MB exe is scanned by antivirus on write/rename, which blocked the
+        // main process (and the bridge) for several seconds when done synchronously.
+        await fs.promises.writeFile(tempPath, buf);
+        await fs.promises.rename(tempPath, targetPath);
         if (process.platform !== 'win32') {
-          fs.chmodSync(targetPath, 0o755);
+          await fs.promises.chmod(targetPath, 0o755);
         }
         this.lastInstallError = null;
         return await this.getStatus();

@@ -308,8 +308,18 @@ async function main() {
     await delay(300);
     await shot(cdp2, '12-cevrimdisi.png');
 
-    // 13: çevrimdışı profilde boş kütüphane
+    // 13: boş kütüphane (ağ geri açılır, çevrimdışı bandı kalkar)
+    await cdp2.send('Network.emulateNetworkConditions', {
+      offline: false,
+      latency: 0,
+      downloadThroughput: -1,
+      uploadThroughput: -1
+    });
     await switchTab(cdp2, 1, '.empty-steps-text', 'Kütüphane');
+    await waitFor(
+      () => cdp2.evaluate(`!document.querySelector('.banner.banner-warn')`),
+      { timeoutMs: 5000, intervalMs: 100, label: 'çevrimdışı bandının kalkması' }
+    );
     await delay(200);
     await shot(cdp2, '13-kutuphane-bos.png');
   } catch (err) {

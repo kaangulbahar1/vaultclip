@@ -114,8 +114,26 @@ describe(
       if (profile) console.log(`Eklenti testi geçici profil dizini: ${profile.root}`);
     });
 
-    async function runExtensionSave({ platform, url, expectedFolder, label }) {
+    // TikTok bazen video yerine genel "TikTok - Make Your Day" sayfası veriyor (buton 0x0 kalıyor).
+    // Tıklamadan önce bu sayfa gelirse sekme kapatılıp en çok 3 kez yeniden denenir; tıklamadan sonra deneme yok.
+    async function runExtensionSave(opts) {
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          return await runExtensionSaveOnce(opts);
+        } catch (err) {
+          if (err.retryable && attempt < 3) {
+            console.log(`${opts.label}: genel "Make Your Day" sayfası geldi, yeniden deneniyor (${attempt}/3)`);
+            await new Promise((resolve) => setTimeout(resolve, 5000));
+            continue;
+          }
+          throw err;
+        }
+      }
+    }
+
+    async function runExtensionSaveOnce({ platform, url, expectedFolder, label }) {
       let page = null;
+      let clicked = false;
       try {
         page = await openTab(EDGE_PORT, url);
         await waitFor(
@@ -232,6 +250,7 @@ describe(
           );
         }
 
+        clicked = true;
         await page.send('Input.dispatchMouseEvent', {
           type: 'mouseMoved',
           x: hit.cx,
@@ -323,9 +342,11 @@ describe(
         const info = page
           ? await readPageState(page)
           : { title: '(sekme yok)', buttonText: '(yok)', buttonTitle: '' };
-        throw new Error(
+        const wrapped = new Error(
           `${label} Save butonu testi başarısız: ${err.message} | sayfa başlığı: "${info.title}", buton metni: "${info.buttonText}", buton title: "${info.buttonTitle}"`
         );
+        wrapped.retryable = !clicked && /make your day/i.test(String(info.title || ''));
+        throw wrapped;
       } finally {
         if (page) {
           try {

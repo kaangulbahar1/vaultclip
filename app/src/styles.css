@@ -14,6 +14,27 @@
   --instagram: #e1306c;
   --tiktok: #25f4ee;
   --radius: 12px;
+  --error-text: #fca5a5;
+  color-scheme: dark;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2a3247;
+  border-radius: 999px;
+  border: 2px solid var(--bg);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #36405a;
 }
 
 * {
@@ -138,8 +159,8 @@ body {
   gap: 16px;
   padding: 14px 16px;
   border-radius: var(--radius);
-  border: 1px solid rgba(245, 158, 11, 0.4);
-  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(99, 102, 241, 0.35);
+  background: rgba(99, 102, 241, 0.1);
   margin-bottom: 18px;
 }
 
@@ -405,15 +426,18 @@ body {
 .progress-fill.indeterminate {
   width: 35%;
   transition: none;
-  animation: indeterminate 1.3s ease-in-out infinite;
+  animation: indeterminate 1.6s ease-in-out infinite;
 }
 
 @keyframes indeterminate {
   0% {
-    margin-left: -35%;
+    margin-left: 0;
+  }
+  50% {
+    margin-left: 65%;
   }
   100% {
-    margin-left: 100%;
+    margin-left: 0;
   }
 }
 
@@ -662,7 +686,7 @@ body {
 }
 
 .input-error {
-  color: var(--danger);
+  color: var(--error-text);
   font-size: 13px;
   margin-top: 8px;
   line-height: 1.45;
@@ -678,6 +702,10 @@ body {
 .empty-steps {
   text-align: left;
   padding: 6px 2px;
+}
+
+.card.empty-steps {
+  padding: 24px;
 }
 
 .empty-steps-title {
@@ -731,7 +759,7 @@ body {
 }
 
 .job-error {
-  color: var(--danger);
+  color: var(--error-text);
   font-size: 13px;
   line-height: 1.45;
 }

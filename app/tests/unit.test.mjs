@@ -211,6 +211,11 @@ describe('downloader', () => {
         en: 'deleted, private or blocked'
       },
       {
+        raw: 'Download engine (yt-dlp) could not be installed. Check your internet connection and try again.',
+        tr: 'İndirme motoru kurulamadı',
+        en: "download engine couldn't be installed"
+      },
+      {
         raw: 'ERROR: something totally new',
         tr: 'Video indirilemedi',
         en: "Couldn't download this video"
@@ -287,5 +292,19 @@ describe('ikonlar ve bridge', () => {
 
   test('BRIDGE_PORTS yedek port sırasını korur', () => {
     assert.deepEqual(bridge.BRIDGE_PORTS, [47821, 38421, 29421]);
+  });
+
+  test('isExtensionRequest eklentiyi kabul eder, web sayfalarını reddeder', () => {
+    const ok = bridge.isExtensionRequest;
+    // Gerçek MV3 servis çalışanı: Origin yok, Sec-Fetch-Site: none (Edge'de ölçüldü)
+    assert.equal(ok({ 'sec-fetch-site': 'none' }), true);
+    assert.equal(ok({ origin: 'chrome-extension://abc', 'sec-fetch-site': 'cross-site' }), true);
+    assert.equal(ok({ origin: 'moz-extension://abc' }), true);
+    // Web sayfası fetch'i, <img>/form isteği, sandbox iframe, başlıksız istek
+    assert.equal(ok({ origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' }), false);
+    assert.equal(ok({ 'sec-fetch-site': 'cross-site' }), false);
+    assert.equal(ok({ origin: 'null', 'sec-fetch-site': 'cross-site' }), false);
+    assert.equal(ok({ origin: 'https://evil.example', 'sec-fetch-site': 'none' }), false);
+    assert.equal(ok({}), false);
   });
 });

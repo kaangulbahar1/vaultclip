@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { DownloadFormat } from '../shared/types';
+import { readAppVersion } from './appVersion';
 import { DownloadManager, findExistingDownload } from './downloader';
 import { DownloadEngine } from './engine';
 import { detectPlatform, extractVideoKey } from './organizer';
@@ -15,6 +16,17 @@ const ALLOWED_ORIGIN_PREFIXES = ['chrome-extension://', 'moz-extension://'];
 function isAllowedOrigin(origin: string | undefined): origin is string {
   if (!origin) return false;
   return ALLOWED_ORIGIN_PREFIXES.some((prefix) => origin.startsWith(prefix));
+}
+
+// API calls must come from the extension. Requests that carry an Origin must be an extension origin.
+// Chrome/Edge MV3 service-worker fetches to a host listed in host_permissions carry NO Origin header,
+// only `Sec-Fetch-Site: none` (measured 2026-12-16). Web pages cannot set Sec-Fetch-* headers, and
+// everything a page can trigger (fetch, <img>, form posts, navigations it starts) is sent as
+// cross-site/same-site, so a missing Origin is accepted only together with `Sec-Fetch-Site: none`.
+export function isExtensionRequest(headers: http.IncomingHttpHeaders): boolean {
+  const origin = headers.origin;
+  if (typeof origin === 'string' && origin.length > 0) return isAllowedOrigin(origin);
+  return headers['sec-fetch-site'] === 'none';
 }
 
 function tokensMatch(expected: string, actual: string): boolean {
@@ -98,11 +110,13 @@ export class LocalBridgeServer {
           return;
         }
       } else {
-        if (!isAllowedOrigin(origin)) {
+        if (!isExtensionRequest(req.headers)) {
           this.sendJson(res, 403, { ok: false, error: 'Forbidden' });
           return;
         }
-        res.setHeader('Access-Control-Allow-Origin', origin);
+        if (isAllowedOrigin(origin)) {
+          res.setHeader('Access-Control-Allow-Origin', origin);
+        }
         res.setHeader('Vary', 'Origin');
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
         res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range');
@@ -115,12 +129,21 @@ export class LocalBridgeServer {
       }
 
       if (req.method === 'GET' && reqUrl.pathname === '/health') {
-        void this.engine.getStatus().then((engineStatus) => {
+        // The extension gives up after 10 s (4 s before 1.1.0). While the engine is being installed (first run) or
+        // scanned by antivirus, getStatus can take longer, so answer within 2 s and report the
+        // engine as not ready yet instead of letting the popup show "App Offline".
+        const slowStatus = new Promise<{ ytDlpInstalled: boolean }>((resolve) =>
+          setTimeout(() => resolve({ ytDlpInstalled: false }), 2000)
+        );
+        void Promise.race([
+          this.engine.getStatus().catch(() => ({ ytDlpInstalled: false })),
+          slowStatus
+        ]).then((engineStatus) => {
           const settings = this.store.getSettings();
           this.sendJson(res, 200, {
             ok: true,
             app: 'VaultClip',
-            version: '1.0.0',
+            version: readAppVersion(),
             collections: settings.collections,
             defaultCollection: settings.defaultCollection,
             defaultFormat: settings.defaultFormat,
