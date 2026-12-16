@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { AppSettings, EnqueueRequest, LibraryItem } from '../shared/types';
+import { isAllowedUserFile, isInsideDir, isSafeExternalUrl } from './guards';
 import { LocalBridgeServer } from './bridge';
 import { DownloadManager, getUniqueFilePath, moveFileSafe } from './downloader';
 import { DownloadEngine } from './engine';
@@ -136,8 +137,21 @@ function createWindow(): void {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      sandbox: true
     }
+  });
+
+  // The window only ever shows the bundled UI. Links open in the user's browser; any attempt to
+  // navigate the app window elsewhere or to open a new Electron window is refused.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (isSafeExternalUrl(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    const devUrl = process.env.VITE_DEV_SERVER_URL;
+    const internal = url.startsWith('file://') || (devUrl ? url.startsWith(devUrl) : false);
+    if (!internal) event.preventDefault();
   });
 
   const devUrl = process.env.VITE_DEV_SERVER_URL;
@@ -329,13 +343,26 @@ function registerIpcHandlers(): void {
     return result.filePaths[0];
   });
 
+  // Renderer-supplied paths are limited to the download root and library files (guards.ts).
+  const allowedFile = (filePath: unknown): filePath is string =>
+    typeof filePath === 'string' &&
+    isAllowedUserFile(
+      filePath,
+      store.getSettings().downloadRoot,
+      store.getLibrary().map((item) => item.filePath)
+    );
+
   ipcMain.handle('shell:openFolder', async (_e, folderPath: string) => {
+    const root = store.getSettings().downloadRoot;
+    if (typeof folderPath !== 'string' || !isInsideDir(folderPath, root)) {
+      throw new Error('Folder is outside the download folder');
+    }
     fs.mkdirSync(folderPath, { recursive: true });
     await shell.openPath(folderPath);
   });
 
   ipcMain.handle('shell:openFile', async (_e, filePath: string) => {
-    if (!fs.existsSync(filePath)) {
+    if (!allowedFile(filePath) || !fs.existsSync(filePath)) {
       throw new Error('File not found');
     }
     await shell.openPath(filePath);
@@ -351,6 +378,7 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('shell:revealFile', (_e, filePath: string) => {
+    if (!allowedFile(filePath)) return;
     if (fs.existsSync(filePath)) {
       shell.showItemInFolder(filePath);
     } else {
@@ -360,7 +388,7 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('shell:copyFileToClipboard', async (_e, filePath: string) => {
-    if (!fs.existsSync(filePath)) {
+    if (!allowedFile(filePath) || !fs.existsSync(filePath)) {
       throw new Error('File not found');
     }
     if (process.platform === 'darwin') {
@@ -375,7 +403,7 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('shell:openExternal', async (_e, url: string) => {
-    if (url.startsWith('http://') || url.startsWith('https://')) {
+    if (isSafeExternalUrl(url)) {
       await shell.openExternal(url);
     }
   });
@@ -447,7 +475,6 @@ if (gotLock) {
     setTimeout(() => {
       void backfillThumbnails(store, engine, thumbsDir, 2)
         .then((r) => {
-          console.log('[thumbs] backfill', r);
           if (r.created > 0) broadcastLibrary();
         })
         .catch(() => {});

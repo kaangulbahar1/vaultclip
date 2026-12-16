@@ -2,10 +2,12 @@
 // fetch the yt-dlp engine from GitHub on a fresh profile; no assertion depends on it). Runs in CI on every PR
 // (windows-latest) and against a packaged exe with VAULTCLIP_EXE (release + production smoke).
 // Covers: window loads, bridge answers the extension and refuses web pages, empty states,
-// inline link warnings (no job opened), tab pill + clipboard switch + reduced motion, TR/EN switch.
+// inline link warnings (no job opened), tab pill + clipboard switch + reduced motion, window hardening
+// (CSP, sandbox, window.open and outside navigation blocked), TR/EN switch.
 // The full networked suite (app.e2e.mjs, extension.e2e.mjs) stays a local release gate.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { makeTempProfile, launchApp, stopApp, waitFor, Cdp, typeAndSubmit } from './lib/harness.mjs';
 
 const CDP_PORT = 39311;
@@ -72,6 +74,20 @@ describe('VaultClip smoke (ağsız)', () => {
     assert.equal(crossSite.status, 403, 'Origin yok + cross-site istek 403 almalı');
     const noToken = await fetch(`${base}/media?id=x`);
     assert.equal(noToken.status, 403, 'jetonsuz medya isteği 403 almalı');
+
+    // DNS rebinding: right headers, foreign Host (fetch cannot override Host, so use http.request).
+    const rebindStatus = await new Promise((resolve, reject) => {
+      const req = http.request(
+        { host: '127.0.0.1', port, path: '/health', headers: { Host: `rebind.example:${port}`, 'Sec-Fetch-Site': 'none' } },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        }
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(rebindStatus, 403, 'yabancı Host başlığı 403 almalı');
   });
 
   test('3. Hatalı link satır içi uyarı verir, iş açmaz', async () => {
@@ -138,7 +154,30 @@ describe('VaultClip smoke (ağsız)', () => {
     }
   });
 
-  test('6. Dil İngilizceye geçer ve geri döner', async () => {
+  test('6. Pencere sertleştirmesi: CSP, sandbox, yeni pencere ve dış gezinme engelli', async () => {
+    const csp = await cdp.evaluate(
+      `(document.querySelector('meta[http-equiv="Content-Security-Policy"]') || {}).content || ''`
+    );
+    assert.ok(csp.includes("script-src 'self'") && csp.includes("object-src 'none'"), `CSP yok ya da eksik: ${csp}`);
+    const inline = await cdp.evaluate(`(() => {
+      const el = document.createElement('script');
+      el.textContent = 'window.__inlineRan = true';
+      document.head.appendChild(el);
+      return window.__inlineRan === true;
+    })()`);
+    assert.equal(inline, false, 'CSP satır içi betiği engellemeli');
+    const sandboxed = await cdp.evaluate(`typeof process === 'undefined' || !process.versions || !process.versions.node`);
+    assert.equal(sandboxed, true, 'renderer Node süreç nesnesine erişmemeli');
+    const opened = await cdp.evaluate(`window.open('about:blank') === null`);
+    assert.equal(opened, true, 'window.open reddedilmeli');
+    const before = await cdp.evaluate('location.href');
+    await cdp.evaluate(`setTimeout(() => { location.href = 'https://example.com/'; }, 0)`);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const after = await cdp.evaluate('location.href');
+    assert.equal(after, before, `pencere dış adrese gitmemeli: ${after}`);
+  });
+
+  test('7. Dil İngilizceye geçer ve geri döner', async () => {
     const tabsText = () => cdp.evaluate(`Array.from(document.querySelectorAll('nav.nav-tabs button.tab-btn')).map((b) => b.innerText.trim()).join('|')`);
     await cdp.evaluate(`window.vaultclip.updateSettings({ language: 'en' })`);
     await cdp.evaluate(`setTimeout(() => location.reload(), 0)`);

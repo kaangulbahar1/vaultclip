@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { effectiveCookieBrowser } from '../shared/cookies';
 import { AppSettings, DownloadFormat, EngineStatus } from '../shared/types';
 import { extractHashtags, isThumbnailFile, parseVttToText } from './parse';
 
@@ -286,8 +287,9 @@ export class DownloadEngine {
     }
     if (settings.cookiesFilePath && fs.existsSync(settings.cookiesFilePath)) {
       args.push('--cookies', settings.cookiesFilePath);
-    } else if (settings.cookiesBrowser && settings.cookiesBrowser !== 'none') {
-      args.push('--cookies-from-browser', settings.cookiesBrowser);
+    } else {
+      const browser = effectiveCookieBrowser(settings.cookiesBrowser, process.platform);
+      if (browser) args.push('--cookies-from-browser', browser);
     }
     return args;
   }

@@ -1,0 +1,87 @@
+// Hardening sprint 1: ağsız birim testleri — IPC/köprü/kuyruk korumaları ve çerez tarayıcısı budaması.
+// Derlenmiş ana süreç modüllerini (dist-electron) saf Node ortamında doğrular.
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const guards = require(path.join(appDir, 'dist-electron', 'electron', 'guards.js'));
+const cookies = require(path.join(appDir, 'dist-electron', 'shared', 'cookies.js'));
+
+describe('güvenlik korumaları (guards)', () => {
+  test('isInsideDir kök içini kabul eder, dışarı kaçışı ve null baytı reddeder', () => {
+    const root = 'C:\\Users\\a\\Videos\\VaultClip';
+    assert.equal(guards.isInsideDir(root, root, 'win32'), true);
+    assert.equal(guards.isInsideDir(`${root}\\TikTok\\x.mp4`, root, 'win32'), true);
+    assert.equal(guards.isInsideDir('c:\\users\\A\\videos\\vaultclip\\x.mp4', root, 'win32'), true);
+    assert.equal(guards.isInsideDir(`${root}\\..\\evil.exe`, root, 'win32'), false);
+    assert.equal(guards.isInsideDir('C:\\Users\\a\\Videos\\VaultClipEvil\\x.mp4', root, 'win32'), false);
+    assert.equal(guards.isInsideDir('D:\\x.mp4', root, 'win32'), false);
+    assert.equal(guards.isInsideDir(`${root}\\x.mp4\0.exe`, root, 'win32'), false);
+    assert.equal(guards.isInsideDir('', root, 'win32'), false);
+    assert.equal(guards.isInsideDir('/home/a/dl/x.mp4', '/home/a/dl', 'linux'), true);
+    assert.equal(guards.isInsideDir('/home/a/DL/x.mp4', '/home/a/dl', 'linux'), false);
+  });
+
+  test('isAllowedUserFile yalnız indirme kökünü ve kütüphane dosyalarını kabul eder', () => {
+    const root = 'C:\\dl';
+    const lib = ['E:\\old\\clip.mp4'];
+    assert.equal(guards.isAllowedUserFile('C:\\dl\\X\\a.mp4', root, lib, 'win32'), true);
+    assert.equal(guards.isAllowedUserFile('e:\\OLD\\clip.mp4', root, lib, 'win32'), true);
+    assert.equal(guards.isAllowedUserFile('C:\\Windows\\System32\\calc.exe', root, lib, 'win32'), false);
+    assert.equal(guards.isAllowedUserFile('\\\\server\\share\\a.exe', root, lib, 'win32'), false);
+    assert.equal(guards.isAllowedUserFile(42, root, lib, 'win32'), false);
+  });
+
+  test('isSafeExternalUrl yalnız http(s) bağlantılarını geçirir', () => {
+    assert.equal(guards.isSafeExternalUrl('https://x.com/a/status/1'), true);
+    assert.equal(guards.isSafeExternalUrl('http://example.com'), true);
+    assert.equal(guards.isSafeExternalUrl('file:///C:/Windows/calc.exe'), false);
+    assert.equal(guards.isSafeExternalUrl('javascript:alert(1)'), false);
+    assert.equal(guards.isSafeExternalUrl('ms-msdt:/id'), false);
+    assert.equal(guards.isSafeExternalUrl('not a url'), false);
+    assert.equal(guards.isSafeExternalUrl(`https://a.com/${'x'.repeat(3000)}`), false);
+  });
+
+  test('isLoopbackHost DNS rebinding Host başlıklarını reddeder', () => {
+    assert.equal(guards.isLoopbackHost('127.0.0.1:47821', 47821), true);
+    assert.equal(guards.isLoopbackHost('LOCALHOST:47821', 47821), true);
+    assert.equal(guards.isLoopbackHost('evil.example:47821', 47821), false);
+    assert.equal(guards.isLoopbackHost('127.0.0.1:1', 47821), false);
+    assert.equal(guards.isLoopbackHost(undefined, 47821), false);
+    assert.equal(guards.isLoopbackHost('127.0.0.1:47821', null), false);
+  });
+
+  test('RateLimiter pencere başına sınırı uygular ve pencere geçince açar', () => {
+    const limiter = new guards.RateLimiter(3, 1000);
+    assert.deepEqual([0, 10, 20, 30].map((t) => limiter.allow('k', t)), [true, true, true, false]);
+    assert.equal(limiter.allow('other', 30), true);
+    assert.equal(limiter.allow('k', 1001), true);
+  });
+
+  test('clean* eklentiden gelen biçim, koleksiyon ve etiketleri düzeltir', () => {
+    assert.equal(guards.cleanFormat('mp3', 'mp4'), 'mp3');
+    assert.equal(guards.cleanFormat('exe', 'mp4'), 'mp4');
+    assert.equal(guards.cleanFormat(undefined, 'gif'), 'gif');
+    assert.equal(guards.cleanCollection('  Memes ', 'Inbox'), 'Memes');
+    assert.equal(guards.cleanCollection({}, 'Inbox'), 'Inbox');
+    assert.equal(guards.cleanCollection('x'.repeat(100), 'Inbox').length, 60);
+    assert.deepEqual(guards.cleanTags(['a', 1, ' b ', '', null]), ['a', 'b']);
+    assert.equal(guards.cleanTags(Array.from({ length: 50 }, (_, i) => `t${i}`)).length, 20);
+    assert.deepEqual(guards.cleanTags('a,b'), []);
+  });
+});
+
+describe('çerez tarayıcısı budaması', () => {
+  test('Windows yalnız Firefox sunar, kayıtlı Chrome yok sayılır', () => {
+    assert.deepEqual(cookies.cookieBrowsersFor('win32'), ['none', 'firefox']);
+    assert.ok(cookies.cookieBrowsersFor('darwin').includes('safari'));
+    assert.equal(cookies.effectiveCookieBrowser('chrome', 'win32'), null);
+    assert.equal(cookies.effectiveCookieBrowser('firefox', 'win32'), 'firefox');
+    assert.equal(cookies.effectiveCookieBrowser('chrome', 'darwin'), 'chrome');
+    assert.equal(cookies.effectiveCookieBrowser('none', 'darwin'), null);
+  });
+});

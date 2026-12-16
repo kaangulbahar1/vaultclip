@@ -32,6 +32,7 @@ import type {
   Platform,
   VideoQuality
 } from '../shared/types';
+import { cookieBrowsersFor } from '../shared/cookies';
 import { checkLinks } from '../shared/links';
 
 type Tab = 'download' | 'library' | 'settings';
@@ -284,6 +285,16 @@ const ACTIVE_JOB_STATUSES = new Set<DownloadJob['status']>([
   'downloading',
   'organizing'
 ]);
+
+const COOKIE_BROWSER_LABELS: Record<CookiesBrowser, string> = {
+  none: '',
+  chrome: 'Google Chrome',
+  brave: 'Brave',
+  edge: 'Microsoft Edge',
+  safari: 'Safari',
+  firefox: 'Firefox'
+};
+const cookieBrowsers = cookieBrowsersFor(window.vaultclip?.platform ?? '');
 
 function formatBytes(bytes: number): string {
   if (!bytes) return '0 MB';
@@ -1403,15 +1414,14 @@ export default function App() {
                 <label className="field-label">{t.cookies}</label>
                 <select
                   className="select"
-                  value={settings.cookiesBrowser}
+                  value={cookieBrowsers.includes(settings.cookiesBrowser) ? settings.cookiesBrowser : 'none'}
                   onChange={(e) => void updateSettings({ cookiesBrowser: e.target.value as CookiesBrowser })}
                 >
-                  <option value="none">{t.cookiesNone}</option>
-                  <option value="chrome">Google Chrome</option>
-                  <option value="brave">Brave</option>
-                  <option value="edge">Microsoft Edge</option>
-                  <option value="safari">Safari</option>
-                  <option value="firefox">Firefox</option>
+                  {cookieBrowsers.map((b) => (
+                    <option key={b} value={b}>
+                      {b === 'none' ? t.cookiesNone : COOKIE_BROWSER_LABELS[b]}
+                    </option>
+                  ))}
                 </select>
               </div>
 

@@ -6,6 +6,7 @@ import { DownloadFormat } from '../shared/types';
 import { readAppVersion } from './appVersion';
 import { DownloadManager, findExistingDownload } from './downloader';
 import { DownloadEngine } from './engine';
+import { cleanFormat, isLoopbackHost, RateLimiter } from './guards';
 import { detectPlatform, extractVideoKey } from './organizer';
 import { AppStore } from './store';
 
@@ -76,6 +77,8 @@ export class LocalBridgeServer {
   private server: http.Server | null = null;
   private readonly mediaToken = crypto.randomBytes(32).toString('hex');
   private activePort: number | null = null;
+  // The extension saves one video per click; 30 a minute is far above human use and caps a runaway loop.
+  private readonly downloadLimiter = new RateLimiter(30, 60_000);
 
   constructor(
     private readonly store: AppStore,
@@ -101,6 +104,12 @@ export class LocalBridgeServer {
       const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
       const isTokenRoute = reqUrl.pathname === '/media' || reqUrl.pathname === '/thumb';
       const origin = req.headers.origin;
+
+      // DNS rebinding guard: a page on evil.example that resolves to 127.0.0.1 still sends its own Host.
+      if (!isLoopbackHost(req.headers.host, this.activePort)) {
+        this.sendJson(res, 403, { ok: false, error: 'Forbidden' });
+        return;
+      }
 
       if (isTokenRoute) {
         // Media and thumbnails are private resources: the renderer proves access with a
@@ -165,7 +174,7 @@ export class LocalBridgeServer {
 
       if (req.method === 'GET' && reqUrl.pathname === '/check') {
         const targetUrl = reqUrl.searchParams.get('url') || '';
-        const format = (reqUrl.searchParams.get('format') || 'mp4') as DownloadFormat;
+        const format = cleanFormat(reqUrl.searchParams.get('format'), 'mp4');
         const platform = detectPlatform(targetUrl);
         const baseKey = extractVideoKey(targetUrl, platform);
         const existing = findExistingDownload(this.store, baseKey, format);
@@ -238,6 +247,10 @@ export class LocalBridgeServer {
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/download') {
+        if (!this.downloadLimiter.allow('extension')) {
+          this.sendJson(res, 429, { ok: false, error: 'Too many requests' });
+          return;
+        }
         let body = '';
         req.on('data', (chunk: Buffer) => {
           body += chunk.toString('utf-8');
