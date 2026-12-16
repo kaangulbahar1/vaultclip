@@ -2,7 +2,8 @@ name: CI
 
 # Runs on every pull request (and on demand). Must be green before a PR is merged (docs/PROCESS.md).
 # The networked e2e suite (real X/TikTok/Instagram + Edge extension) is a local release gate, not a CI
-# check: hosted runner IPs are routinely blocked by those sites. CI runs the no-network smoke e2e instead.
+# check: hosted runner IPs are routinely blocked by those sites. CI runs the smoke e2e instead (real app,
+# no requests to those sites; a fresh profile may still fetch the yt-dlp engine from GitHub).
 on:
   pull_request:
   workflow_dispatch:
@@ -40,7 +41,7 @@ jobs:
       - name: Build + unit tests (vitest + node)
         run: npm --prefix app test
 
-      - name: Smoke e2e (real Electron app, no network)
+      - name: Smoke e2e (real Electron app, no social-site traffic)
         working-directory: app
         run: node --test --test-concurrency=1 --test-timeout=300000 e2e/smoke.e2e.mjs
 

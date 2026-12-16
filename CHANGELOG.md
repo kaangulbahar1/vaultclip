@@ -7,7 +7,7 @@ The section for a version is used as its GitHub release notes (`app/scripts/rele
 
 ### Process
 - Development process for a Tier A project: `docs/PROCESS.md`, `docs/BACKLOG.md`, `docs/RELEASE.md`, `docs/DECISIONS.md`, this changelog.
-- CI on every pull request: lint (new ESLint setup for app and extension), typecheck, unit tests, build, smoke e2e on the real app (no network), production dependency audit.
+- CI on every pull request: lint (new ESLint setup for app and extension), typecheck, unit tests, build, smoke e2e on the real app (no requests to X/TikTok/Instagram), production dependency audit.
 - Releases are published only from version tags (`vX.Y.Z`), after tests and a smoke run on the packaged app. A push to `main` no longer publishes a "latest" build.
 
 ### Fixed

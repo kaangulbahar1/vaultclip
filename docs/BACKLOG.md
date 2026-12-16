@@ -53,11 +53,11 @@ Size: **S** < half a day · **M** about a day · **L** several days.
 | VC-030 | 14 Opt-in error reporting | feature | P3 | S | As in chunk 14. |
 | VC-031 | 15 Cloud index design doc | feature | P3 | S | As in chunk 15. |
 
-## Done
+## Done (merged; the version is the release it ships in)
 
 | ID | Title | Type | Shipped |
 |---|---|---|---|
-| VC-040 | Process: PROCESS, BACKLOG, RELEASE, CHANGELOG, DECISIONS | tech-debt | v1.2.0 |
-| VC-041 | CI on every PR: lint, typecheck, unit tests, build, smoke e2e | tech-debt | v1.2.0 |
-| VC-042 | Releases only from version tags (no release build on every push to main) | tech-debt | v1.2.0 |
-| VC-043 | ESLint for app and extension | tech-debt | v1.2.0 |
+| VC-040 | Process: PROCESS, BACKLOG, RELEASE, CHANGELOG, DECISIONS | tech-debt | target v1.2.0 |
+| VC-041 | CI on every PR: lint, typecheck, unit tests, build, smoke e2e | tech-debt | target v1.2.0 |
+| VC-042 | Releases only from version tags (no release build on every push to main) | tech-debt | target v1.2.0 |
+| VC-043 | ESLint for app and extension | tech-debt | target v1.2.0 |

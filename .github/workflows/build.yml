@@ -1,15 +1,15 @@
 name: Release VaultClip
 
 # Releases are cut from version tags only (docs/RELEASE.md): `git tag vX.Y.Z && git push origin vX.Y.Z`.
-# A push to main no longer publishes anything. workflow_dispatch builds the installers as workflow
-# artifacts without publishing (useful to test packaging on a branch).
+# A push to main publishes nothing. workflow_dispatch builds and tests the installers as workflow
+# artifacts without publishing (a packaging dry run on any branch or tag).
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-windows:
@@ -28,18 +28,25 @@ jobs:
         working-directory: app
         run: npm ci
 
-      - name: Tag matches package version
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Tag matches app and extension versions
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
-          $version = (Get-Content app/package.json -Raw | ConvertFrom-Json).version
-          if ("v$version" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} does not match app/package.json version $version" }
+          $app = (Get-Content app/package.json -Raw | ConvertFrom-Json).version
+          $ext = (Get-Content extension/manifest.json -Raw | ConvertFrom-Json).version
+          if ("v$app" -cne $env:TAG) { throw "Tag $env:TAG does not match app/package.json version $app" }
+          if ("v$ext" -cne $env:TAG) { throw "Tag $env:TAG does not match extension/manifest.json version $ext" }
 
-      - name: Lint, typecheck, unit tests
-        run: |
-          npm run lint
-          npm run typecheck
-          npm --prefix app test
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build + unit tests
+        run: npm --prefix app test
 
       - name: Build Windows .exe (Installer & Portable)
         working-directory: app
@@ -56,31 +63,56 @@ jobs:
         shell: pwsh
         run: Compress-Archive -Path extension\* -DestinationPath app\release\VaultClip-Extension.zip -Force
 
-      - name: Release notes from CHANGELOG
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: All release files exist
         shell: pwsh
-        run: node app/scripts/release-notes.cjs "${{ github.ref_name }}" > release-notes.md
+        run: |
+          $version = (Get-Content app/package.json -Raw | ConvertFrom-Json).version
+          foreach ($f in @("VaultClip-Setup-$version.exe", "VaultClip-Portable-$version.exe", "VaultClip-Extension.zip")) {
+            if (-not (Test-Path "app/release/$f")) { throw "Missing release file: $f" }
+          }
 
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: VaultClip-Windows
+          if-no-files-found: error
           path: |
-            app/release/*.exe
+            app/release/VaultClip-Setup-*.exe
+            app/release/VaultClip-Portable-*.exe
             app/release/VaultClip-Extension.zip
 
+  # Only this job can write to the repository, and only for a pushed version tag.
+  publish:
+    needs: build-windows
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: VaultClip-Windows
+          path: dist
+
+      - name: Release notes from CHANGELOG
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node app/scripts/release-notes.cjs "$TAG" > release-notes.md
+
       - name: Publish Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           name: VaultClip ${{ github.ref_name }}
           body_path: release-notes.md
           make_latest: true
+          fail_on_unmatched_files: true
           files: |
-            app/release/VaultClip-Setup-*.exe
-            app/release/VaultClip-Portable-*.exe
-            app/release/VaultClip-Extension.zip
+            dist/VaultClip-Setup-*.exe
+            dist/VaultClip-Portable-*.exe
+            dist/VaultClip-Extension.zip
 
   # The macOS package is built so packaging regressions show up, but it is not published until it has
   # been verified on a real Mac (backlog VC-016, docs/DECISIONS.md D-006).

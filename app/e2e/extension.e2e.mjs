@@ -89,7 +89,10 @@ describe(
       );
 
       edge = startEdge({
-        extensionDir: path.join(repoRoot, 'extension'),
+        // With a packaged app, load the extension that ships inside it, not the source checkout.
+        extensionDir: process.env.VAULTCLIP_EXE
+          ? path.join(path.dirname(process.env.VAULTCLIP_EXE), 'resources', 'extension')
+          : path.join(repoRoot, 'extension'),
         profileDir: path.join(profile.root, 'edge'),
         port: EDGE_PORT
       });

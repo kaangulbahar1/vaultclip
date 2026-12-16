@@ -19,7 +19,7 @@ Product direction and work plan: `docs/ROADMAP.md`. Work is done in chunks: `doc
 - `app/shared/types.ts`: types shared by main and renderer
 - `app/src/App.tsx`, `app/src/styles.css`: React UI
 - `extension/`: MV3 extension (`background.js` talks to the bridge, `content.js` injects buttons)
-- `.github/workflows/ci.yml`: every PR runs lint, typecheck, unit tests, build, smoke e2e (`app/e2e/smoke.e2e.mjs`, no network)
+- `.github/workflows/ci.yml`: every PR runs lint, typecheck, unit tests, build, smoke e2e (`app/e2e/smoke.e2e.mjs`, no social-site traffic)
 - `.github/workflows/build.yml`: a `vX.Y.Z` tag builds and publishes the release (Windows exe; the macOS dmg is an unpublished artifact)
 - Process: `docs/PROCESS.md` (SDLC), `docs/BACKLOG.md`, `docs/RELEASE.md`, `docs/DECISIONS.md`, `CHANGELOG.md`
 

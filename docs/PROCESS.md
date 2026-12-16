@@ -13,9 +13,9 @@ Roles: **Hermes** is the PM/product owner. Coding agents are the developers. A *
 - Pick the top items. One branch per item (or a small coherent group): `feat/VC-012-short-name`, `fix/…`, `chore/…`, `hardening/sprint-N`. Then a PR into `main`.
 - **Definition of Done**
   - Acceptance criterion met.
-  - Tests added or updated and green: `npm --prefix app test` (vitest + node unit tests) and `npm --prefix app run test:smoke` (real app, no network). Flows that touch downloading or the extension also run the full suite `npm --prefix app run test:e2e` locally (it needs real X/TikTok/Instagram and Edge, so it is not a CI check).
+  - Tests added or updated and green: `npm --prefix app test` (vitest + node unit tests) and `npm --prefix app run test:smoke` (real app, no requests to X/TikTok/Instagram). Flows that touch downloading or the extension also run the full suite `npm --prefix app run test:e2e` locally (it needs real X/TikTok/Instagram and Edge, so it is not a CI check).
   - `npm run lint` and `npm run typecheck` clean, `npm run build:app` passes.
-  - UI changes: screenshots from the real app (`npm --prefix app run screens`, saved in `docs/screens/`) at the default window size (1180×790) and the minimum (920×640); Kaan's UI micro-interaction rule applied where it fits, and the PR lists which patterns were used.
+  - UI changes: screenshots from the real app (`npm --prefix app run screens`, saved in `docs/screens/`) at the default window size; layout changes also at the minimum window size (920×640, e.g. with CDP `Emulation.setDeviceMetricsOverride`); Kaan's UI micro-interaction rule applied where it fits, and the PR lists which patterns were used.
   - UI strings in Turkish and English (`language` setting); Turkish is the default.
   - `STATE.md` and `docs/BACKLOG.md` updated; `CHANGELOG.md` entry under "Unreleased".
 - **Code review**: before merge an independent reviewer checks correctness, security, readability and scope creep:
@@ -42,4 +42,4 @@ P0 bugs after a release: hotfix branch from the tag, same checklist in short for
 ## Sprint log
 | Sprint | Type | Dates | Result |
 |---|---|---|---|
-| 0 | Process setup + hardening #1 | 2026-12-17 | v1.2.0 |
+| 0 | Process setup + hardening #1 | 2026-12-17 | target v1.2.0 |

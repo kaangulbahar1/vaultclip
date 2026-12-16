@@ -1,11 +1,12 @@
-// VaultClip smoke e2e: the real Electron app, no social-network traffic. Runs in CI on every PR
+// VaultClip smoke e2e: the real Electron app, no requests to X/TikTok/Instagram (the app may still
+// fetch the yt-dlp engine from GitHub on a fresh profile; no assertion depends on it). Runs in CI on every PR
 // (windows-latest) and against a packaged exe with VAULTCLIP_EXE (release + production smoke).
 // Covers: window loads, bridge answers the extension and refuses web pages, empty states,
 // inline link warnings (no job opened), tab pill + clipboard switch + reduced motion, TR/EN switch.
 // The full networked suite (app.e2e.mjs, extension.e2e.mjs) stays a local release gate.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeTempProfile, launchApp, stopApp, findBridge, waitFor, Cdp, typeAndSubmit } from './lib/harness.mjs';
+import { makeTempProfile, launchApp, stopApp, waitFor, Cdp, typeAndSubmit } from './lib/harness.mjs';
 
 const CDP_PORT = 39311;
 
@@ -13,7 +14,6 @@ describe('VaultClip smoke (ağsız)', () => {
   let profile;
   let appProc;
   let cdp;
-  let bridge;
 
   before(async () => {
     profile = makeTempProfile('smoke');
@@ -51,15 +51,26 @@ describe('VaultClip smoke (ağsız)', () => {
   });
 
   test('2. Köprü eklentiye yanıt verir, web sayfalarını reddeder', async () => {
-    bridge = await findBridge(60000);
-    assert.equal(bridge.health.app, 'VaultClip');
-    assert.equal(typeof bridge.health.version, 'string');
+    // Use this app's own port (another VaultClip on the machine could hold the first candidate port).
+    const port = await waitFor(() => cdp.evaluate('window.vaultclip.getBridgePort()'), {
+      timeoutMs: 30000,
+      label: 'köprü portu'
+    });
+    const base = `http://127.0.0.1:${port}`;
 
-    const evil = await fetch(`${bridge.base}/health`, { headers: { Origin: 'https://evil.example' } });
+    // The real MV3 service worker sends no Origin, only Sec-Fetch-Site: none (CHANGELOG 1.1.0).
+    const real = await fetch(`${base}/health`, { headers: { 'Sec-Fetch-Site': 'none' } });
+    assert.equal(real.status, 200, 'gerçek eklenti başlık biçimi kabul edilmeli');
+    const health = await real.json();
+    assert.equal(health.app, 'VaultClip');
+    assert.equal(health.port, port);
+    assert.equal(typeof health.version, 'string');
+
+    const evil = await fetch(`${base}/health`, { headers: { Origin: 'https://evil.example' } });
     assert.equal(evil.status, 403, 'web kökenli istek 403 almalı');
-    const crossSite = await fetch(`${bridge.base}/status`, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
+    const crossSite = await fetch(`${base}/status`, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
     assert.equal(crossSite.status, 403, 'Origin yok + cross-site istek 403 almalı');
-    const noToken = await fetch(`${bridge.base}/media?id=x`);
+    const noToken = await fetch(`${base}/media?id=x`);
     assert.equal(noToken.status, 403, 'jetonsuz medya isteği 403 almalı');
   });
 
