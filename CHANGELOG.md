@@ -10,7 +10,19 @@ The section for a version is used as its GitHub release notes (`app/scripts/rele
 - CI on every pull request: lint (new ESLint setup for app and extension), typecheck, unit tests, build, smoke e2e on the real app (no requests to X/TikTok/Instagram), production dependency audit.
 - Releases are published only from version tags (`vX.Y.Z`), after tests and a smoke run on the packaged app. A push to `main` no longer publishes a "latest" build.
 
+### Security
+- Updated the built-in browser engine (Electron 33 → 45); the old version no longer received security fixes.
+- The app window is sandboxed, has a strict content security policy and can no longer be navigated away or open new windows; links open in your browser.
+- The app only opens, reveals or copies files in your download folder or library.
+- The local link to the extension rejects requests from other websites more strictly (DNS-rebinding protection) and limits how fast downloads can be queued.
+
+### Changed
+- Settings › Cookies from browser lists only browsers that work on your system (Windows: Firefox; for Chrome/Edge use a cookies.txt file).
+- The extension shows its Save button only on X, TikTok and Instagram (no longer on YouTube and Reddit). Pasting a YouTube or Reddit link in the app still works.
+- Smaller installer: unused files and extra Chromium languages are no longer packaged.
+
 ### Fixed
+- The extension's Save button no longer appears at the screen edge for TikTok preview videos that are scrolled out of view sideways.
 - The extension e2e retries when X serves the post page without rendering the post (seen as an intermittent failure of the X Save-button test).
 
 ## [1.1.0] - 2026-12-16

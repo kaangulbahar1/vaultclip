@@ -34,7 +34,9 @@ Size: **S** < half a day · **M** about a day · **L** several days.
 | VC-011 | Collection names are English (Inbox, Inspiration, …) | UX | P3 | M | Default collection names follow the language for new profiles; existing folders are not renamed (no data migration). |
 | VC-009 | Verify `vm.tiktok.com` short-link dedupe on a normal network | test | P3 | S | Real short link downloads once, second paste is `duplicate` (the dev machine IP is blocked by TikTok). |
 | VC-014 | Save button on a logged-in X timeline | test | P3 | S | Extension e2e on a logged-in X timeline (`Kaan` for a test account). |
-| VC-032 | `VaultClip.bat` dev launcher fails on Node 26 + npm 11 | bug | P3 | S | Electron's install script leaves `node_modules/electron/dist` empty there; the launcher detects it and runs `node node_modules/electron/install.js`, or the README pins the Node version (22 LTS, as CI). |
+| VC-032 | `VaultClip.bat` dev launcher fails on Node 26 + npm 11 | bug | P3 | S | Root cause (found in sprint 0): npm 11 does not run dependency install scripts unless approved, so Electron's binary is never downloaded. The launcher runs `node node_modules/electron/install.js` when `node_modules/electron/dist` is empty, or the repo approves the electron/ffmpeg-static install scripts (`npm install-scripts approve`). |
+| VC-033 | E2E for MP3/GIF formats, collections and routing rules | test | P2 | S | App e2e downloads one post as MP3 and one as GIF (ffprobe checks the stream) and a routing rule sends a creator to its collection folder. |
+| VC-034 | ffmpeg is 80 MB of the 136 MB installer | perf | P3 | M | Evaluate a smaller ffmpeg build with only the codecs used (h264/aac merge, mp3, gif, trim); installer shrinks by ≥ 40 MB with all e2e formats green. |
 | VC-018 | X DOM selector fragility | tech-debt | P3 | S | X Save-button selector moved to one constant with a fallback; a fixture HTML test in the extension e2e. |
 
 ## Roadmap (creator tracking and selling, see `docs/ROADMAP.md`)
@@ -61,3 +63,9 @@ Size: **S** < half a day · **M** about a day · **L** several days.
 | VC-041 | CI on every PR: lint, typecheck, unit tests, build, smoke e2e | tech-debt | target v1.2.0 |
 | VC-042 | Releases only from version tags (no release build on every push to main) | tech-debt | target v1.2.0 |
 | VC-043 | ESLint for app and extension | tech-debt | target v1.2.0 |
+| VC-044 | Electron 33 → 45 (EOL runtime with high advisories), electron-builder 26, vitest 5 | security | target v1.2.0 |
+| VC-045 | Window/IPC hardening: sandbox, CSP, navigation lock, path guards; bridge Host check, rate limit, input cleaning | security | target v1.2.0 |
+| VC-046 | Prune unusable cookie browsers on Windows; remove extension YouTube/Reddit buttons | cleanup | target v1.2.0 |
+| VC-047 | Smaller package: renderer libs out of app.asar, 2 Chromium locales | perf | target v1.2.0 |
+| VC-048 | Remove debug `console.log`; secrets scan of tree + history (clean) | cleanup | target v1.2.0 |
+| VC-049 | Tests: guards unit tests, clipboard-watch e2e, smoke hardening checks | test | target v1.2.0 |

@@ -26,14 +26,18 @@
         rect.width === 0 ||
         rect.height === 0 ||
         rect.bottom <= 0 ||
-        rect.top >= window.innerHeight
+        rect.top >= window.innerHeight ||
+        // Off-screen sideways too: TikTok keeps preview videos in carousels left/right of the viewport.
+        rect.right < 80 ||
+        rect.left > window.innerWidth - 80
       ) {
         btn.style.display = 'none';
         continue;
       }
       btn.style.display = '';
       btn.style.top = `${Math.max(rect.top, 0) + 12}px`;
-      btn.style.left = `${rect.right - btn.offsetWidth - 12}px`;
+      const right = Math.min(rect.right, window.innerWidth);
+      btn.style.left = `${Math.max(right - btn.offsetWidth - 12, 4)}px`;
     }
   }
 
@@ -239,48 +243,6 @@
     }
   }
 
-  function scanYouTube() {
-    if (window.location.pathname.startsWith('/shorts/')) {
-      const players = document.querySelectorAll(`ytd-reel-video-renderer:not([${PROCESSED_ATTR}])`);
-      for (const p of players) {
-        p.setAttribute(PROCESSED_ATTR, '1');
-        const actions = p.querySelector('#actions') || p;
-        const btn = createButton(() => window.location.href);
-        btn.style.marginTop = '8px';
-        actions.appendChild(btn);
-      }
-    } else if (window.location.pathname === '/watch') {
-      const bar = document.querySelector(`#top-level-buttons-computed:not([${PROCESSED_ATTR}])`);
-      if (bar) {
-        bar.setAttribute(PROCESSED_ATTR, '1');
-        const btn = createButton(() => window.location.href);
-        btn.style.marginLeft = '8px';
-        bar.appendChild(btn);
-      }
-    }
-  }
-
-  function scanReddit() {
-    const posts = document.querySelectorAll(`shreddit-post:not([${PROCESSED_ATTR}]), [data-testid="post-container"]:not([${PROCESSED_ATTR}])`);
-    for (const post of posts) {
-      const anchor = post.querySelector('video, shreddit-player');
-      if (!anchor) continue;
-      post.setAttribute(PROCESSED_ATTR, '1');
-
-      const getRedditUrl = () => {
-        const link = post.querySelector('a[href*="/comments/"]');
-        if (link) {
-          const href = link.getAttribute('href');
-          if (href) return new URL(href, window.location.origin).toString();
-        }
-        return window.location.href;
-      };
-
-      const btn = createButton(getRedditUrl, 'vaultclip-floating');
-      addFloatingButton(btn, anchor);
-    }
-  }
-
   function scanPage() {
     const host = window.location.hostname;
     if (host.includes('x.com') || host.includes('twitter.com')) {
@@ -289,10 +251,6 @@
       scanInstagram();
     } else if (host.includes('tiktok.com')) {
       scanTikTok();
-    } else if (host.includes('youtube.com')) {
-      scanYouTube();
-    } else if (host.includes('reddit.com')) {
-      scanReddit();
     }
   }
 

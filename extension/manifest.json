@@ -28,9 +28,7 @@
         "*://x.com/*",
         "*://twitter.com/*",
         "*://*.instagram.com/*",
-        "*://*.tiktok.com/*",
-        "*://*.youtube.com/*",
-        "*://*.reddit.com/*"
+        "*://*.tiktok.com/*"
       ],
       "js": ["content.js"],
       "css": ["content.css"],

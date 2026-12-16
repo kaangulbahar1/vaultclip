@@ -45,6 +45,6 @@ jobs:
         working-directory: app
         run: node --test --test-concurrency=1 --test-timeout=300000 e2e/smoke.e2e.mjs
 
-      - name: Dependency audit (production, high+)
+      - name: Runtime dependency audit (production deps + Electron, high+)
         working-directory: app
-        run: npm audit --omit=dev --audit-level=high
+        run: node scripts/audit-runtime.cjs

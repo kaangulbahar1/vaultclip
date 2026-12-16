@@ -33,7 +33,7 @@ if (!hasEdge) {
 async function readPageState(page) {
   try {
     const state = await page.evaluate(`(() => {
-      const btn = document.querySelector('.vaultclip-btn');
+      const btn = (Array.from(document.querySelectorAll('.vaultclip-btn')).find((b) => b.style.display !== 'none' && b.getBoundingClientRect().width > 0) || document.querySelector('.vaultclip-btn'));
       return {
         title: document.title || '',
         buttonText: btn ? (btn.textContent || '').trim() : '(buton yok)',
@@ -145,7 +145,7 @@ describe(
         await waitFor(
           () =>
             page
-              .evaluate(`Boolean(document.querySelector('.vaultclip-btn'))`)
+              .evaluate(`Boolean((Array.from(document.querySelectorAll('.vaultclip-btn')).find((b) => b.style.display !== 'none' && b.getBoundingClientRect().width > 0) || document.querySelector('.vaultclip-btn')))`)
               .then((value) => value === true),
           {
             timeoutMs: 45000,
@@ -160,7 +160,7 @@ describe(
               page
                 .evaluate(`(() => {
                   const now = Date.now();
-                  const btn = document.querySelector('.vaultclip-btn');
+                  const btn = (Array.from(document.querySelectorAll('.vaultclip-btn')).find((b) => b.style.display !== 'none' && b.getBoundingClientRect().width > 0) || document.querySelector('.vaultclip-btn'));
                   if (!btn || !window.__vcStableBtn || window.__vcStableBtn !== btn || !window.__vcStableBtn.isConnected) {
                     if (btn) {
                       window.__vcStableBtn = btn;
@@ -185,7 +185,7 @@ describe(
         }
 
         const hit = await page.evaluate(`(async () => {
-          const btn = document.querySelector('.vaultclip-btn');
+          const btn = (Array.from(document.querySelectorAll('.vaultclip-btn')).find((b) => b.style.display !== 'none' && b.getBoundingClientRect().width > 0) || document.querySelector('.vaultclip-btn'));
           if (!btn) return { ok: false, kind: 'missing' };
           btn.scrollIntoView({ block: 'center', inline: 'center' });
           await new Promise((resolve) => setTimeout(resolve, 500));

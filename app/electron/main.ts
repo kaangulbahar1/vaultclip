@@ -185,22 +185,42 @@ function broadcastLibrary(): void {
   }
 }
 
+async function readClipboardText(): Promise<string> {
+  try {
+    return (await clipboard.readText()).trim();
+  } catch {
+    return '';
+  }
+}
+
 function startClipboardWatcher(): void {
-  lastClipboardText = clipboard.readText().trim();
+  // Electron 45: clipboard reads are asynchronous. A tick is skipped while the previous read is pending.
+  let reading = true;
+  void readClipboardText().then((text) => {
+    lastClipboardText = text;
+    reading = false;
+  });
   clipboardTimer = setInterval(() => {
     const settings = store.getSettings();
-    if (!settings.autoWatchClipboard) return;
-    const current = clipboard.readText().trim();
-    if (!current || current === lastClipboardText) return;
-    lastClipboardText = current;
-    if (isSupportedSocialUrl(current)) {
-      downloader.enqueue({
-        url: current,
-        collection: settings.defaultCollection,
-        format: settings.defaultFormat,
-        source: 'clipboard'
+    if (!settings.autoWatchClipboard || reading) return;
+    reading = true;
+    void readClipboardText()
+      .then((current) => {
+        if (!current || current === lastClipboardText) return;
+        lastClipboardText = current;
+        if (isSupportedSocialUrl(current)) {
+          const latest = store.getSettings();
+          downloader.enqueue({
+            url: current,
+            collection: latest.defaultCollection,
+            format: latest.defaultFormat,
+            source: 'clipboard'
+          });
+        }
+      })
+      .finally(() => {
+        reading = false;
       });
-    }
   }, 1200);
 }
 
@@ -214,8 +234,8 @@ function applyLoginItem(openAtLogin: boolean): void {
 
 function registerGlobalShortcuts(): void {
   try {
-    globalShortcut.register('CommandOrControl+Shift+V', () => {
-      const url = normalizeLinkToken(clipboard.readText());
+    globalShortcut.register('CommandOrControl+Shift+V', async () => {
+      const url = normalizeLinkToken(await readClipboardText());
       if (url) {
         const settings = store.getSettings();
         downloader.enqueue({
@@ -398,7 +418,7 @@ function registerIpcHandlers(): void {
       const escaped = filePath.replace(/'/g, "''");
       await execFileAsync('powershell', ['-NoProfile', '-Command', `Set-Clipboard -Path '${escaped}'`]);
     } else {
-      clipboard.writeText(filePath);
+      await clipboard.writeText(filePath);
     }
   });
 
