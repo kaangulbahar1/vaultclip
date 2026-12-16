@@ -22,6 +22,8 @@ describe('güvenlik korumaları (guards)', () => {
     assert.equal(guards.isInsideDir('D:\\x.mp4', root, 'win32'), false);
     assert.equal(guards.isInsideDir(`${root}\\x.mp4\0.exe`, root, 'win32'), false);
     assert.equal(guards.isInsideDir('', root, 'win32'), false);
+    assert.equal(guards.isInsideDir(`${root}\\..foo\\x.mp4`, root, 'win32'), true);
+    assert.equal(guards.isInsideDir(`${root}\\..`, root, 'win32'), false);
     assert.equal(guards.isInsideDir('/home/a/dl/x.mp4', '/home/a/dl', 'linux'), true);
     assert.equal(guards.isInsideDir('/home/a/DL/x.mp4', '/home/a/dl', 'linux'), false);
   });

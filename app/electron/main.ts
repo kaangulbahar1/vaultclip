@@ -235,16 +235,20 @@ function applyLoginItem(openAtLogin: boolean): void {
 function registerGlobalShortcuts(): void {
   try {
     globalShortcut.register('CommandOrControl+Shift+V', async () => {
-      const url = normalizeLinkToken(await readClipboardText());
-      if (url) {
-        const settings = store.getSettings();
-        downloader.enqueue({
-          url,
-          collection: settings.defaultCollection,
-          format: settings.defaultFormat,
-          source: 'clipboard'
-        });
-      } else {
+      try {
+        const url = normalizeLinkToken(await readClipboardText());
+        if (url) {
+          const settings = store.getSettings();
+          downloader.enqueue({
+            url,
+            collection: settings.defaultCollection,
+            format: settings.defaultFormat,
+            source: 'clipboard'
+          });
+        } else {
+          showMainWindow();
+        }
+      } catch {
         showMainWindow();
       }
     });
@@ -415,8 +419,11 @@ function registerIpcHandlers(): void {
       const escaped = filePath.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
       await execFileAsync('osascript', ['-e', `set the clipboard to (POSIX file "${escaped}")`]);
     } else if (process.platform === 'win32') {
-      const escaped = filePath.replace(/'/g, "''");
-      await execFileAsync('powershell', ['-NoProfile', '-Command', `Set-Clipboard -Path '${escaped}'`]);
+      // The path goes through an environment variable, never into the command text: PowerShell also
+      // treats curly quotes (’ ‘) as quotes, so escaping only ' allowed injection via a video title.
+      await execFileAsync('powershell', ['-NoProfile', '-Command', 'Set-Clipboard -LiteralPath $env:VAULTCLIP_COPY_PATH'], {
+        env: { ...process.env, VAULTCLIP_COPY_PATH: filePath }
+      });
     } else {
       await clipboard.writeText(filePath);
     }

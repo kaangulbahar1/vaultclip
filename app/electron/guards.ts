@@ -17,7 +17,8 @@ export function isInsideDir(target: string, dir: string, platform: NodeJS.Platfo
     b = b.toLowerCase();
   }
   const rel = p.relative(b, a);
-  return rel === '' || (!rel.startsWith('..') && !p.isAbsolute(rel));
+  // `..foo` is a legitimate child name; only `..` itself or `../…` leaves the folder.
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${p.sep}`) && !p.isAbsolute(rel));
 }
 
 /**
@@ -62,7 +63,7 @@ export function isLoopbackHost(host: string | undefined, port: number | null): b
   return h === `127.0.0.1:${port}` || h === `localhost:${port}`;
 }
 
-/** Fixed-window rate limiter: at most `limit` hits per `windowMs` for each key. */
+/** Sliding-window rate limiter: at most `limit` hits in any `windowMs` span, per key. */
 export class RateLimiter {
   private readonly hits = new Map<string, number[]>();
 

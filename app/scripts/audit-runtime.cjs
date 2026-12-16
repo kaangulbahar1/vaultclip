@@ -10,11 +10,18 @@ const BLOCKING = new Set(['high', 'critical']);
 function audit(args) {
   // Fixed arguments only (no user input), so one shell command string is safe; npm is a .cmd on Windows.
   const r = spawnSync(['npm', 'audit', '--json', ...args].join(' '), { encoding: 'utf-8', shell: true });
+  let report;
   try {
-    return JSON.parse(r.stdout || '{}');
+    report = JSON.parse(r.stdout || '{}');
   } catch {
     throw new Error(`npm audit returned no JSON: ${r.stderr || r.stdout}`);
   }
+  // A registry or network failure still prints JSON (with an error and no vulnerabilities): fail loudly
+  // instead of reporting a clean audit.
+  if (report.error || !report.vulnerabilities || !report.metadata) {
+    throw new Error(`npm audit failed: ${JSON.stringify(report.error || report).slice(0, 500)}`);
+  }
+  return report;
 }
 
 function blockingFindings(report, onlyNames) {
