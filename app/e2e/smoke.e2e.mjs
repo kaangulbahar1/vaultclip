@@ -24,10 +24,16 @@ describe('VaultClip smoke (ağsız)', () => {
     appProc.on('exit', (code) => {
       if (code) console.log(`Uygulama ${code} koduyla çıktı. Günlük:\n${launched.logs.join('')}`);
     });
-    cdp = await Cdp.connectPage(
-      CDP_PORT,
-      (target) => target.type === 'page' && typeof target.url === 'string' && target.url.includes('index.html')
-    );
+    try {
+      cdp = await Cdp.connectPage(
+        CDP_PORT,
+        (target) => target.type === 'page' && typeof target.url === 'string' && target.url.includes('index.html')
+      );
+    } catch (err) {
+      // Diagnostics for CI: why did the window never show up?
+      console.log(`Uygulama penceresi yok. exitCode=${appProc.exitCode} günlük:\n${launched.logs.join('') || '(boş)'}`);
+      throw err;
+    }
   });
 
   after(async () => {

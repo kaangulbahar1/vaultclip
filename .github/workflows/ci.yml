@@ -32,6 +32,15 @@ jobs:
         working-directory: app
         run: npm ci
 
+      - name: Electron binary present
+        working-directory: app
+        shell: pwsh
+        run: |
+          $exe = node -e "console.log(require('electron'))"
+          if (-not (Test-Path $exe)) { node node_modules/electron/install.js; $exe = node -e "console.log(require('electron'))" }
+          if (-not (Test-Path $exe)) { throw "Electron binary missing: $exe" }
+          Write-Host "Electron binary: $exe"
+
       - name: Lint
         run: npm run lint
 
