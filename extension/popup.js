@@ -60,11 +60,14 @@ downloadTabBtn.addEventListener('click', async () => {
     collection: collectionSelect.value,
     format: formatSelect.value
   });
-  downloadTabBtn.textContent = res && res.ok ? 'Queued ✓' : 'Failed';
+  downloadTabBtn.textContent = res && res.ok ? 'Queued ✓' : res && res.rejected ? "Can't save" : 'Failed';
+  // Show the app's reason (TR/EN) when it refused the link, e.g. this tab is not a video page.
+  const tabMsg = document.getElementById('tab-msg');
+  if (tabMsg) tabMsg.textContent = res && !res.ok && res.error ? res.error : '';
   setTimeout(() => {
     downloadTabBtn.disabled = false;
     downloadTabBtn.textContent = 'Save Current Tab';
-  }, 1500);
+  }, res && res.rejected ? 4000 : 1500);
 });
 
 void init();

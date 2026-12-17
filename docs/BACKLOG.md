@@ -43,6 +43,7 @@ Size: **S** < half a day · **M** about a day · **L** several days.
 | VC-038 | Row/card polish: full-ish download path, duration badge for Instagram, Play on duplicate rows | UX | P3 | S | Rows show a shortened real path with the full path as tooltip; Instagram cards show duration; duplicate rows offer Play. (QA F9, F10) |
 | VC-039 | Settings left column half empty at default size; "engine ready" confirmation | UX | P3 | S | Balanced settings columns at 1180×790 (screenshot); a short "Motor hazır" toast after first install. (QA F11, F12) |
 | VC-018 | X DOM selector fragility | tech-debt | P3 | S | X Save-button selector moved to one constant with a fallback; a fixture HTML test in the extension e2e. |
+| VC-051 | E2E runs leak GBs into %TEMP% (found in the C: cleanup, 2026-12-17) | tech-debt | P1 | S | In 2 days, about 400 `vaultclip-e2e-*` profile dirs (~4.5 GB, `app/e2e/lib/harness.mjs:33`, `tests/e2e/real-run.cjs:20`) and 291 `_MEI*` dirs (8.2 GB) piled up in %TEMP%. The `_MEI*` dirs are yt-dlp.exe's PyInstaller unpack folders, left behind when `taskkill /F` kills yt-dlp. Every e2e run removes its temp root in `finally` (also on failure). yt-dlp is stopped gracefully before any force kill, or the harness deletes `_MEI*` dirs that the run created. After a full e2e run, %TEMP% contains no new `vaultclip-e2e-*` or `_MEI*` dirs (checked by the harness). |
 
 ## Roadmap (creator tracking and selling, see `docs/ROADMAP.md`)
 

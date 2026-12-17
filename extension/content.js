@@ -151,6 +151,11 @@
           btn.textContent = 'Queued ✓';
           btn.classList.add('saved');
         }
+      } else if (res?.rejected) {
+        // The app answered but refused the link; its reason is already in the app's language.
+        btn.textContent = "Can't save";
+        btn.classList.add('error');
+        btn.title = res.error || '';
       } else {
         btn.textContent = 'Open App';
         btn.classList.add('error');

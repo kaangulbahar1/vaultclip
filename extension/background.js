@@ -103,7 +103,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             tags: message.tags || []
           })
         });
-        sendResponse({ ok: Boolean(data.ok), data });
+        // The app is reachable but refused the link (not a video, rate limit): pass its reason on.
+        sendResponse({ ok: Boolean(data.ok), data, rejected: !data.ok, error: data.ok ? undefined : data.error });
       } catch {
         sendResponse({ ok: false, error: 'VaultClip Desktop is offline. Open VaultClip app first.' });
       }

@@ -430,5 +430,30 @@ describe(
         label: 'X'
       });
     });
+
+    test('5. Video olmayan sekme: uygulamanın nedeni açılır pencerede görünür, iş açılmaz', async () => {
+      // The popup page itself is the active tab here, so "Save Current Tab" sends a chrome-extension:// URL.
+      const before = ((await appCdp.evaluate('window.vaultclip.getJobs()')) || []).length;
+      const page = await openTab(EDGE_PORT, `chrome-extension://${extensionId}/popup.html`);
+      try {
+        await waitFor(
+          () => page.evaluate(`((document.querySelector('#status-pill') || {}).textContent || '').trim() === 'Connected'`),
+          { timeoutMs: 20000, intervalMs: 300, label: 'popup bağlı' }
+        );
+        await page.evaluate(`document.querySelector('#download-tab-btn').click()`);
+        const msg = await waitFor(
+          async () => {
+            const text = await page.evaluate(`(document.querySelector('#tab-msg') || {}).textContent || ''`);
+            return text.includes('video linki değil') ? text : null;
+          },
+          { timeoutMs: 10000, intervalMs: 200, label: 'açılır pencerede uygulamanın nedeni' }
+        );
+        assert.ok(msg, 'neden metni görünmeli');
+        const after = ((await appCdp.evaluate('window.vaultclip.getJobs()')) || []).length;
+        assert.equal(after, before, 'reddedilen sekme iş satırı açmamalı');
+      } finally {
+        page.close();
+      }
+    });
   }
 );
