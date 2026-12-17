@@ -69,38 +69,64 @@
     });
   }
 
-  function pollJobUntilDone(btn, jobId) {
-    let attempts = 0;
-    const timer = setInterval(async () => {
-      attempts += 1;
-      if (attempts > 40) {
-        clearInterval(timer);
-        return;
-      }
-      const res = await sendMessage({ type: 'GET_STATUS' });
-      if (!res || !res.ok || !res.data?.jobs) return;
-      const job = res.data.jobs.find((j) => j.id === jobId);
-      if (!job) return;
+  function markSaved(btn) {
+    btn.textContent = 'Saved ✓';
+    btn.classList.remove('error');
+    btn.classList.add('saved');
+  }
 
-      if (job.status === 'completed' || job.status === 'duplicate') {
-        clearActiveJob(jobId);
-        btn.textContent = 'Saved ✓';
-        btn.classList.remove('error');
-        btn.classList.add('saved');
-        clearInterval(timer);
-      } else if (job.status === 'failed') {
-        clearActiveJob(jobId);
+  // Follows the job until it ends (rules in poll.js). url lets it ask the library when the job
+  // has left the app's recent list (removed, or the app restarted).
+  function pollJobUntilDone(btn, jobId, url) {
+    const { POLL_MS, nextStep } = globalThis.VaultClipPoll;
+    const startedAt = Date.now();
+    let busy = false;
+
+    const finish = () => {
+      clearInterval(timer);
+      clearActiveJob(jobId);
+    };
+
+    async function pollOnce() {
+      const res = await sendMessage({ type: 'GET_STATUS' });
+      const job = res && res.ok && res.data?.jobs ? res.data.jobs.find((j) => j.id === jobId) : undefined;
+      const step = nextStep(job, Date.now() - startedAt);
+      if (step.state === 'timeout') {
+        finish();
+        btn.textContent = 'Open App';
+        btn.title = 'Still working? Check the VaultClip app.';
+      } else if (step.state === 'missing') {
+        if (!url || !res || !res.ok) return;
+        const check = await sendMessage({ type: 'CHECK_URL', url });
+        if (check && check.ok && check.data?.exists) {
+          finish();
+          markSaved(btn);
+        }
+      } else if (step.state === 'saved') {
+        finish();
+        markSaved(btn);
+      } else if (step.state === 'failed') {
+        finish();
         btn.textContent = 'Failed';
         btn.classList.remove('saved');
         btn.classList.add('error');
         btn.title = job.error || 'Download failed';
-        clearInterval(timer);
-      } else if (job.status === 'downloading') {
+      } else if (step.state === 'progress') {
         btn.textContent = `${job.progress}%`;
-      } else if (job.status === 'organizing') {
+      } else if (step.state === 'organizing') {
         btn.textContent = 'Saving...';
       }
-    }, 1500);
+    }
+
+    const timer = setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        await pollOnce();
+      } finally {
+        busy = false;
+      }
+    }, POLL_MS);
   }
 
   function createButton(getUrl, extraClass = '') {
@@ -113,7 +139,7 @@
     const activeJobId = initialUrl ? activeJobs.get(initialUrl) : null;
     if (activeJobId) {
       btn.textContent = 'Queued...';
-      pollJobUntilDone(btn, activeJobId);
+      pollJobUntilDone(btn, activeJobId, initialUrl);
     } else if (initialUrl) {
       void sendMessage({ type: 'CHECK_URL', url: initialUrl }).then((res) => {
         if (res && res.ok && res.data?.exists) {
@@ -146,7 +172,7 @@
         } else if (job?.id) {
           activeJobs.set(targetUrl, job.id);
           btn.textContent = 'Queued...';
-          pollJobUntilDone(btn, job.id);
+          pollJobUntilDone(btn, job.id, targetUrl);
         } else {
           btn.textContent = 'Queued ✓';
           btn.classList.add('saved');

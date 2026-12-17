@@ -6,7 +6,7 @@ import { DownloadFormat } from '../shared/types';
 import { readAppVersion } from './appVersion';
 import { DownloadManager, findExistingDownload } from './downloader';
 import { DownloadEngine } from './engine';
-import { linkProblem } from '../shared/links';
+import { linkProblem, normalizeLinkToken } from '../shared/links';
 import { cleanFormat, isLoopbackHost, RateLimiter } from './guards';
 import { detectPlatform, extractVideoKey } from './organizer';
 import { AppStore } from './store';
@@ -278,7 +278,8 @@ export class LocalBridgeServer {
               return;
             }
             const job = this.downloader.enqueue({
-              url: parsed.url,
+              // Same normalization the check used, so `x.com/u/status/1` (no scheme) is queued, not failed.
+              url: normalizeLinkToken(parsed.url) ?? parsed.url,
               collection: parsed.collection,
               format: parsed.format,
               tags: parsed.tags,

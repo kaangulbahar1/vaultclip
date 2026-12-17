@@ -30,7 +30,7 @@
         "*://*.instagram.com/*",
         "*://*.tiktok.com/*"
       ],
-      "js": ["content.js"],
+      "js": ["poll.js", "content.js"],
       "css": ["content.css"],
       "run_at": "document_idle"
     }

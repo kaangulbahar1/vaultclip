@@ -246,9 +246,12 @@ describe(
           throw new Error(`${label} Save butonu bulunamadı`);
         }
         if (hit.kind === 'notVisible') {
-          throw new Error(
+          const err = new Error(
             `${label} Save butonu görünür değil: rect=${JSON.stringify(hit.rect)}, viewport=${hit.viewport.width}x${hit.viewport.height}`
           );
+          // The site laid the post out without a sized video (seen on X, 2026-12-18); retried before any click.
+          err.notVisible = true;
+          throw err;
         }
         if (hit.kind === 'covered') {
           throw new Error(
@@ -353,8 +356,12 @@ describe(
         );
         const genericTikTok = /make your day/i.test(String(info.title || ''));
         const xNotRendered = platform === 'twitter' && info.articles === 0;
-        wrapped.retryable = !clicked && (genericTikTok || xNotRendered);
-        wrapped.retryReason = genericTikTok ? 'genel "Make Your Day" sayfası geldi' : 'X gönderiyi çizmedi (article yok)';
+        wrapped.retryable = !clicked && (genericTikTok || xNotRendered || Boolean(err.notVisible));
+        wrapped.retryReason = genericTikTok
+          ? 'genel "Make Your Day" sayfası geldi'
+          : xNotRendered
+            ? 'X gönderiyi çizmedi (article yok)'
+            : 'Save butonu hiç görünür olmadı (video alanı çizilmedi)';
         throw wrapped;
       } finally {
         if (page) {
@@ -436,6 +443,8 @@ describe(
       const before = ((await appCdp.evaluate('window.vaultclip.getJobs()')) || []).length;
       const page = await openTab(EDGE_PORT, `chrome-extension://${extensionId}/popup.html`);
       try {
+        // popup.js sends the active tab's URL: make sure that is this popup tab.
+        await page.send('Page.bringToFront');
         await waitFor(
           () => page.evaluate(`((document.querySelector('#status-pill') || {}).textContent || '').trim() === 'Connected'`),
           { timeoutMs: 20000, intervalMs: 300, label: 'popup bağlı' }
