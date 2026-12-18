@@ -2,7 +2,7 @@
 
 **Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.2.0 (güvenlik sürümü: Electron 45, sertleştirme, eklenti düzeltmeleri).
 
-## Sprint 1 (2026-12-18) — v1.2.1
+## Sprint 1 tamam: v1.2.1 (2026-12-18)
 **Hedef:** STATE'teki 3 adım (VC-051, VC-004, VC-002), sonra RELEASE.md ile v1.2.1. Bunların dışında yeni iş açılmadı; yeni bulgular `docs/BACKLOG.md`'de (VC-053..058).
 Dal: `sprint-1/vc-051-004-002`, PR #4 (tek PR, karar D-016).
 
@@ -10,7 +10,7 @@ Dal: `sprint-1/vc-051-004-002`, PR #4 (tek PR, karar D-016).
 - [x] VC-004: paketli sürümlerde eklenti `<userData>/extension`'da; Portable kapanınca klasör kalıyor (paketli Portable smoke testi 8, D-017).
 - [x] VC-002: eklenti metinleri TR/EN, tarayıcı diline göre, İngilizce yedek (D-018). QA P1'i (ret nedeni uygulama dilindeydi) sürümden önce düzeltildi (D-022).
 - [x] Testler: birim, geliştirme smoke, eklenti e2e art arda 3, Portable smoke + eklenti + uygulama e2e; bağımsız QA (`docs/qa/2026-12-18-v1.2.1.md`); Codex incelemesi (ilk tur 3Y/7O/4D, gerçek olanlar düzeltildi; QA düzeltmesine ikinci tur: 1 düşük, düzeltildi).
-- [ ] PR → yeşil CI → birleştir → `v1.2.1` etiketi → yayınlanan Portable üzerinde üretim smoke.
+- [x] PR #4 → yeşil CI → birleştirildi (0e4f02b, ağaç test edilen baş e98c1ee ile aynı) → `v1.2.1` etiketi → CI yayınladı: https://github.com/kaangulbahar1/vaultclip/releases/tag/v1.2.1 (Setup, Portable, eklenti zip; en son sürüm). Üretim smoke: indirilen Portable'da 8/8 (VC-004 testi dahil); indirilen eklenti zip'i 1.2.1, iki dil dosyası var, Edge yüklüyor.
 - [ ] Kod imzalama (VC-001) — **Kaan gerekir** (ödeme); bu sprintte yok.
 
 **Kararlar:** D-016 (tek PR), D-017 (eklenti userData'da), D-018 (tarayıcı dili), D-019 (v1.2.1), D-020 (uygulama gerçek TEMP ile koşar; harness iz siler), D-021 (Portable'da test 10 atlanır, VC-054), D-022 (ret nedeni tarayıcı dilinde; QA P2/P3 backlog'a).
