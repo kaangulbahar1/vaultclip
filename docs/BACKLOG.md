@@ -65,14 +65,15 @@ Size: **S** < half a day · **M** about a day · **L** several days.
 
 | ID | Title | Type | Shipped |
 |---|---|---|---|
-| VC-040 | Process: PROCESS, BACKLOG, RELEASE, CHANGELOG, DECISIONS | tech-debt | target v1.2.0 |
-| VC-041 | CI on every PR: lint, typecheck, unit tests, build, smoke e2e | tech-debt | target v1.2.0 |
-| VC-042 | Releases only from version tags (no release build on every push to main) | tech-debt | target v1.2.0 |
-| VC-043 | ESLint for app and extension | tech-debt | target v1.2.0 |
-| VC-044 | Electron 33 → 45 (EOL runtime with high advisories), electron-builder 26, vitest 5 | security | target v1.2.0 |
-| VC-045 | Window/IPC hardening: sandbox, CSP, navigation lock, path guards; bridge Host check, rate limit, input cleaning | security | target v1.2.0 |
-| VC-046 | Prune unusable cookie browsers on Windows; remove extension YouTube/Reddit buttons | cleanup | target v1.2.0 |
-| VC-047 | Smaller package: renderer libs out of app.asar, 2 Chromium locales | perf | target v1.2.0 |
-| VC-048 | Remove debug `console.log`; secrets scan of tree + history (clean) | cleanup | target v1.2.0 |
-| VC-049 | Tests: guards unit tests, clipboard-watch e2e, smoke hardening checks | test | target v1.2.0 |
-| VC-050 | Bridge rejects non-video links with a clear TR/EN reason; Windows cookies hint (QA F2, F3, F5) | bug | target v1.2.0 |
+| VC-040 | Process: PROCESS, BACKLOG, RELEASE, CHANGELOG, DECISIONS | tech-debt | v1.2.0 |
+| VC-041 | CI on every PR: lint, typecheck, unit tests, build, smoke e2e | tech-debt | v1.2.0 |
+| VC-042 | Releases only from version tags (no release build on every push to main) | tech-debt | v1.2.0 |
+| VC-043 | ESLint for app and extension | tech-debt | v1.2.0 |
+| VC-044 | Electron 33 → 45 (EOL runtime with high advisories), electron-builder 26, vitest 5 | security | v1.2.0 |
+| VC-045 | Window/IPC hardening: sandbox, CSP, navigation lock, path guards; bridge Host check, rate limit, input cleaning | security | v1.2.0 |
+| VC-046 | Prune unusable cookie browsers on Windows; remove extension YouTube/Reddit buttons | cleanup | v1.2.0 |
+| VC-047 | Smaller package: renderer libs out of app.asar, 2 Chromium locales | perf | v1.2.0 |
+| VC-048 | Remove debug `console.log`; secrets scan of tree + history (clean) | cleanup | v1.2.0 |
+| VC-049 | Tests: guards unit tests, clipboard-watch e2e, smoke hardening checks | test | v1.2.0 |
+| VC-050 | Bridge rejects non-video links with a clear TR/EN reason; Windows cookies hint (QA F2, F3, F5) | bug | v1.2.0 |
+| VC-052 | Extension Save button froze at "10%" on downloads over 60 s (poll cap); found in the release e2e | bug | v1.2.0 |

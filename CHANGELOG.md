@@ -5,8 +5,11 @@ The section for a version is used as its GitHub release notes (`app/scripts/rele
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-18
+
 ### Fixed
-- When the extension sends a link that is not a video (a profile, an unsupported site, the extension's own page), the app answers with a clear reason in your language instead of adding a failed row with an English error.
+- The extension's Save button kept showing a percentage (for example "10%") when a download took longer than a minute, even after the video was saved. It now follows the download to the end.
+- When the extension sends a link that is not a video (a profile, an unsupported site, the extension's own page), the app answers with a clear reason in your language instead of adding a failed row with an English error. The popup and the Save button show that reason.
 
 ### Changed
 - Settings › Browser cookies explains on Windows how to use Chrome/Edge/Brave logins (export a cookies.txt).
