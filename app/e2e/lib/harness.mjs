@@ -118,11 +118,14 @@ export function sweepStaleRoots() {
   return removed;
 }
 
-// The Portable exe unpacks the app into %TEMP%\<27 letters/digits>\ (VaultClip.exe inside).
+// The Portable exe unpacks the app into its own NSIS plugin dir per launch,
+// %TEMP%\ns<random>.tmp\app\ (VC-054); up to 1.2.1 into %TEMP%\<27 letters/digits>\. VaultClip.exe inside.
 const PORTABLE_UNPACK_NAME = /^[A-Za-z0-9]{27}$/;
+const PORTABLE_PLUGIN_DIR = /^ns[A-Za-z0-9]{1,12}\.tmp$/;
 
 function isRunLeftover(name) {
   if (name.startsWith('_MEI')) return true;
+  if (PORTABLE_PLUGIN_DIR.test(name)) return fs.existsSync(path.join(os.tmpdir(), name, 'app', 'VaultClip.exe'));
   return PORTABLE_UNPACK_NAME.test(name) && fs.existsSync(path.join(os.tmpdir(), name, 'VaultClip.exe'));
 }
 

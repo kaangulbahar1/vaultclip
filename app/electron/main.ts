@@ -26,6 +26,7 @@ import { TRAY_ICON_16, TRAY_ICON_32, WINDOW_ICON_256 } from './iconData';
 import { buildOrganizedPath, isSupportedSocialUrl } from './organizer';
 import { AppStore, RecoveryEvent } from './store';
 import { backfillThumbnails } from './thumbs';
+import { sweepPortableLeftovers } from './portableCleanup';
 import { normalizeLinkToken } from '../shared/links';
 
 const execFileAsync = promisify(execFile);
@@ -513,6 +514,16 @@ if (gotLock) {
         body: message
       }).show();
     });
+
+    // Portable exe: remove the ~250 MB unpack dirs earlier launches left in %TEMP% (VC-054). Late,
+    // so the start itself is not slowed down by deleting files.
+    if (app.isPackaged && process.env.PORTABLE_EXECUTABLE_FILE) {
+      setTimeout(() => {
+        void sweepPortableLeftovers(app.getPath('temp'), path.basename(process.execPath), process.execPath).catch(
+          () => {}
+        );
+      }, 15000);
+    }
 
     setTimeout(() => {
       void backfillThumbnails(store, engine, thumbsDir, 2)

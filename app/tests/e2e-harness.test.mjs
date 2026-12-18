@@ -61,11 +61,20 @@ test('_MEI and Portable unpack dirs created during the run are removed; what can
   fs.writeFileSync(path.join(portable, 'VaultClip.exe'), 'x');
   const otherApp = path.join(scratch, 'ZyXwVuTsRqPoNmLkJiHgFeDcBa9');
   fs.mkdirSync(otherApp);
+  // VC-054: a Portable launch unpacks into its own NSIS plugin dir.
+  const pluginDir = path.join(scratch, 'nsa1B2.tmp');
+  fs.mkdirSync(path.join(pluginDir, 'app'), { recursive: true });
+  fs.writeFileSync(path.join(pluginDir, 'app', 'VaultClip.exe'), 'x');
+  const otherInstaller = path.join(scratch, 'nsc3D4.tmp');
+  fs.mkdirSync(otherInstaller);
   h.assertNoTempGrowth(before);
   assert.equal(fs.existsSync(mei), false);
   assert.equal(fs.existsSync(portable), false);
+  assert.equal(fs.existsSync(pluginDir), false);
   assert.equal(fs.existsSync(otherApp), true, 'a 27-letter dir without VaultClip.exe is not ours');
+  assert.equal(fs.existsSync(otherInstaller), true, 'another installer\'s plugin dir is not ours');
   fs.rmSync(otherApp, { recursive: true });
+  fs.rmSync(otherInstaller, { recursive: true });
 
   // Not removable (here: a file, not a dir) and new: the check fails and names it.
   const before2 = h.tempSnapshot();
