@@ -149,7 +149,10 @@ export function assertNoTempGrowth(before) {
     try {
       const st = fs.lstatSync(dir);
       if (!st.isDirectory() || st.isSymbolicLink() || st.birthtimeMs < since) continue;
-      removeDir(dir, 15000);
+      // A killed Portable stub's VaultClip.exe (250 MB) stays locked for a while after the process is gone
+      // (seen: > 15 s, deletable a minute later), and its unpack dir is not fully removed even after a
+      // normal close (QA 1.2.1 F4, VC-054). _MEI dirs free up within seconds.
+      removeDir(dir, name.startsWith('_MEI') ? 15000 : 60000);
     } catch {
       // still locked: reported below
     }
