@@ -351,8 +351,20 @@ describe(
         const info = page
           ? await readPageState(page)
           : { title: '(sekme yok)', buttonText: '(yok)', buttonTitle: '' };
+        // The app's own view of the job, so a stall can be placed: no job (click/bridge), queued or
+        // fetching_info (metadata), downloading (yt-dlp), failed (site error).
+        let appJob = '(okunamadı)';
+        try {
+          const jobs = (await appCdp.evaluate('window.vaultclip.getJobs()')) || [];
+          const job = jobs.find((j) => j && j.platform === platform && j.source === 'extension');
+          appJob = job
+            ? `status=${job.status} progress=${job.progress} created=${job.createdAt} error=${job.error || '-'}`
+            : `iş yok (uygulamada ${jobs.length} iş)`;
+        } catch {
+          // yoksay
+        }
         const wrapped = new Error(
-          `${label} Save butonu testi başarısız: ${err.message} | sayfa başlığı: "${info.title}", buton metni: "${info.buttonText}", buton title: "${info.buttonTitle}"`
+          `${label} Save butonu testi başarısız: ${err.message} | uygulamadaki iş: ${appJob} | buton metni: "${info.buttonText}", buton title: "${info.buttonTitle}", sayfa başlığı: "${info.title}"`
         );
         const genericTikTok = /make your day/i.test(String(info.title || ''));
         const xNotRendered = platform === 'twitter' && info.articles === 0;
