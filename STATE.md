@@ -2,6 +2,19 @@
 
 **Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.2.0 (güvenlik sürümü: Electron 45, sertleştirme, eklenti düzeltmeleri).
 
+## Sprint 1 (2026-12-18, devam ediyor) — hedef v1.2.1
+**Hedef:** STATE'teki 3 adım (VC-051, VC-004, VC-002), sonra RELEASE.md ile v1.2.1. Bunların dışında yeni iş açılmaz; yeni fikirler `docs/BACKLOG.md`'ye.
+Dal: `sprint-1/vc-051-004-002` (tek PR, karar D-016).
+
+- [ ] VC-051: e2e çalıştırmaları %TEMP%'e iz bırakmaz (başarısızlıkta da); kontrol: yeni `vaultclip-e2e-*` / `_MEI*` yok.
+- [ ] VC-004: Portable'da eklenti klasörü `<userData>/extension`'a kopyalanır, uygulama kapanınca kalır; paketli Portable ile test.
+- [ ] VC-002: eklenti metinleri TR/EN (`chrome.i18n`, tarayıcı dili, İngilizce yedek); e2e iki dilde.
+- [ ] Testler: birim, geliştirme smoke, eklenti e2e art arda 3 çalıştırma, Portable smoke + uygulama e2e; bağımsız QA (TR/EN); Codex incelemesi.
+- [ ] PR → yeşil CI → birleştir → `v1.2.1` etiketi → yayınlanan Portable üzerinde üretim smoke.
+- [ ] Kod imzalama (VC-001) — **Kaan gerekir** (ödeme); bu sprintte yok.
+
+**Sıradaki 3 adım (sprint içi):** 1) VC-051 harness temizliği, 2) VC-004 kopya + Portable testi, 3) VC-002 i18n + iki dilli e2e.
+
 ## Süreç (2026-12-17, Sprint 0)
 Proje artık Tier A sürecinde: `docs/PROCESS.md` (iş akışı), `docs/BACKLOG.md` (tek iş listesi; `v1.1.md` buraya taşındı), `docs/RELEASE.md` (sürüm listesi), `docs/DECISIONS.md` (kararlar ve gerekçeleri), `CHANGELOG.md`. Her PR'da CI: lint, typecheck, birim testleri, derleme, ağsız smoke e2e. Sürüm yalnız `vX.Y.Z` etiketinden yayınlanır (main'e push artık yayın yapmaz).
 - Karar (D-003): ağlı e2e (gerçek X/TikTok/Instagram + Edge) CI'da değil, her sürümden önce yerelde koşar; barındırılan CI IP'leri bu sitelerce engelleniyor.
