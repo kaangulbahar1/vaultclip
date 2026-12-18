@@ -109,7 +109,10 @@ describe('sweepPortableLeftovers', () => {
       fs.promises.rm = origRm;
     }
     expect(fs.existsSync(path.join(tmp, 'nsd7E8.tmp-vaultclip-old', 'app', 'VaultClip.exe'))).toBe(true);
-    expect(JSON.parse(fs.readFileSync(listFile, 'utf-8'))).toEqual(['nsd7E8.tmp-vaultclip-old']);
+    const listed = JSON.parse(fs.readFileSync(listFile, 'utf-8'));
+    expect(listed).toEqual([
+      { name: 'nsd7E8.tmp-vaultclip-old', ino: String(fs.lstatSync(path.join(tmp, 'nsd7E8.tmp-vaultclip-old'), { bigint: true }).ino) }
+    ]);
 
     expect(await sweepPortableLeftovers(tmp, 'VaultClip.exe', elsewhere, listFile, { now: later() })).toEqual([
       'nsd7E8.tmp-vaultclip-old'
@@ -117,6 +120,22 @@ describe('sweepPortableLeftovers', () => {
     expect(fs.existsSync(path.join(tmp, 'nsd7E8.tmp-vaultclip-old'))).toBe(false);
     expect(fs.existsSync(path.join(tmp, 'nsq1.tmp-vaultclip-old', 'app', 'ffmpeg.dll'))).toBe(true);
     expect(fs.existsSync(listFile)).toBe(false);
+  });
+
+  it('a listed name that now belongs to another folder (different file id) is not deleted', async () => {
+    fs.mkdirSync(path.join(tmp, 'nsr2.tmp-vaultclip-old', 'data'), { recursive: true });
+    fs.writeFileSync(listFile, JSON.stringify([{ name: 'nsr2.tmp-vaultclip-old', ino: '1' }]));
+    expect(await sweepPortableLeftovers(tmp, 'VaultClip.exe', elsewhere, listFile, { now: later() })).toEqual([]);
+    expect(fs.existsSync(path.join(tmp, 'nsr2.tmp-vaultclip-old', 'data'))).toBe(true);
+  });
+
+  it('a 7z-out left by a killed stub stops counting as unpacking after 30 minutes', async () => {
+    unpackDir('nsk1L2.tmp', 'plugin');
+    fs.mkdirSync(path.join(tmp, 'nsk1L2.tmp', '7z-out'));
+    const in40min = Date.now() + 40 * 60 * 1000;
+    expect(await sweepPortableLeftovers(tmp, 'VaultClip.exe', elsewhere, listFile, { now: in40min })).toEqual([
+      'nsk1L2.tmp'
+    ]);
   });
 
   it('a missing temp dir is not an error', async () => {

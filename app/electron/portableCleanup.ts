@@ -12,10 +12,13 @@ import path from 'node:path';
 
 const PLUGIN_DIR = /^ns[A-Za-z0-9]{1,12}\.tmp$/;
 const LEGACY_DIR = /^[A-Za-z0-9]{27}$/;
-// A leftover is first renamed to <name>-vaultclip-old; when deleting it fails part way, the name is
-// recorded in a small list in userData, and only listed names are deleted again later. That list,
-// not the name, shows the folder is ours.
+// A leftover is first renamed to <name>-vaultclip-old. Before the rename it is recorded, with its
+// file id, in a small list in userData; it leaves the list once it is deleted. A moved folder is
+// only deleted again when the list has its name and the same file id: the list, not the name,
+// shows the folder is ours, and a crash between rename and delete cannot orphan it.
 const MOVED_SUFFIX = '-vaultclip-old';
+// `7z-out` exists while a stub unpacks; one this old belongs to a stub that was killed.
+const ABANDONED_UNPACK_MS = 30 * 60 * 1000;
 // A launch that is still unpacking can have no file open for a moment, so the rename test alone
 // could pass. Leftovers are only touched once nothing in them changed for this long (the stub's
 // own delete at close counts as a change).
@@ -27,6 +30,16 @@ async function exists(p: string): Promise<boolean> {
     return true;
   } catch {
     return false;
+  }
+}
+
+// lstat that tells "not there" (null) apart from "could not check" (throws).
+async function statOrNull(p: string): Promise<fs.Stats | null> {
+  try {
+    return await fs.promises.lstat(p);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw err;
   }
 }
 
@@ -45,9 +58,17 @@ function isInside(child: string, parent: string): boolean {
 
 // Newest change time of the folders an unpacking launch writes into, or null when one of them
 // cannot be read (then the folder is left alone). `7z-out` exists only while the stub unpacks.
-async function lastChangeMs(dir: string, layout: 'plugin' | 'legacy'): Promise<number | null> {
+async function lastChangeMs(dir: string, layout: 'plugin' | 'legacy', now: number): Promise<number | null> {
   const appDir = layout === 'plugin' ? path.join(dir, 'app') : dir;
-  if (layout === 'plugin' && (await exists(path.join(dir, '7z-out')))) return Number.POSITIVE_INFINITY;
+  if (layout === 'plugin') {
+    let unpacking: fs.Stats | null;
+    try {
+      unpacking = await statOrNull(path.join(dir, '7z-out'));
+    } catch {
+      return null;
+    }
+    if (unpacking && now - unpacking.mtimeMs < ABANDONED_UNPACK_MS) return Number.POSITIVE_INFINITY;
+  }
   let newest = 0;
   for (const p of [dir, appDir, path.join(appDir, 'resources'), path.join(appDir, 'locales')]) {
     try {
@@ -60,22 +81,39 @@ async function lastChangeMs(dir: string, layout: 'plugin' | 'legacy'): Promise<n
   return newest;
 }
 
-async function readList(file: string): Promise<string[]> {
+// Moved-folder name -> file id (as a string; ids can exceed 2^53).
+type PendingList = Map<string, string>;
+
+async function readList(file: string): Promise<PendingList> {
+  const list: PendingList = new Map();
   try {
     const data: unknown = JSON.parse(await fs.promises.readFile(file, 'utf-8'));
-    return Array.isArray(data) ? data.filter((x): x is string => typeof x === 'string' && x.endsWith(MOVED_SUFFIX)) : [];
+    if (Array.isArray(data)) {
+      for (const entry of data) {
+        const e = entry as { name?: unknown; ino?: unknown };
+        if (typeof e.name === 'string' && e.name.endsWith(MOVED_SUFFIX) && typeof e.ino === 'string') {
+          list.set(e.name, e.ino);
+        }
+      }
+    }
   } catch {
-    return [];
+    // no list yet, or unreadable: nothing is pending
+  }
+  return list;
+}
+
+async function writeList(file: string, list: PendingList): Promise<boolean> {
+  try {
+    if (list.size === 0) await fs.promises.rm(file, { force: true });
+    else await fs.promises.writeFile(file, JSON.stringify([...list].map(([name, ino]) => ({ name, ino }))), 'utf-8');
+    return true;
+  } catch {
+    return false;
   }
 }
 
-async function writeList(file: string, names: string[]): Promise<void> {
-  try {
-    if (names.length === 0) await fs.promises.rm(file, { force: true });
-    else await fs.promises.writeFile(file, JSON.stringify(names), 'utf-8');
-  } catch {
-    // the next start finds the leftover again by its exe, or not at all: nothing breaks
-  }
+async function inodeOf(p: string): Promise<string> {
+  return String((await fs.promises.lstat(p, { bigint: true })).ino);
 }
 
 export interface PortableSweepOptions {
@@ -102,17 +140,14 @@ export async function sweepPortableLeftovers(
   } catch {
     return removed;
   }
-  const pending = new Set(await readList(listFile));
+  const pending = await readList(listFile);
   const remove = async (target: string, movedName: string): Promise<boolean> => {
     try {
       await fs.promises.rm(target, { recursive: true, force: true });
     } catch {
       // checked below
     }
-    if (await exists(target)) {
-      pending.add(movedName);
-      return false;
-    }
+    if (await exists(target)) return false;
     pending.delete(movedName);
     return true;
   };
@@ -123,24 +158,36 @@ export async function sweepPortableLeftovers(
       const st = await fs.promises.lstat(dir);
       if (!st.isDirectory() || st.isSymbolicLink()) continue;
       if (name.endsWith(MOVED_SUFFIX)) {
-        if (pending.has(name) && (await remove(dir, name))) removed.push(name);
+        const listed = pending.get(name);
+        if (listed !== undefined && listed === (await inodeOf(dir)) && (await remove(dir, name))) removed.push(name);
         continue;
       }
       const layout = await portableLayout(tempDir, name, exeName);
       if (!layout || isInside(ownExePath, dir)) continue;
-      const changed = await lastChangeMs(dir, layout);
+      const changed = await lastChangeMs(dir, layout, now);
       if (changed === null || now - changed < minAgeMs) continue;
       const movedName = `${name}${MOVED_SUFFIX}`;
-      await fs.promises.rename(dir, path.join(tempDir, movedName));
+      // Record first (a rename keeps the file id), so a crash right after the rename leaves it listed.
+      pending.set(movedName, await inodeOf(dir));
+      if (!(await writeList(listFile, pending))) {
+        pending.delete(movedName);
+        continue;
+      }
+      try {
+        await fs.promises.rename(dir, path.join(tempDir, movedName));
+      } catch (err) {
+        pending.delete(movedName);
+        throw err;
+      }
       if (await remove(path.join(tempDir, movedName), movedName)) removed.push(name);
     } catch {
       // in use (rename refused) or unreadable: the next sweep tries again
     }
   }
   // Forget listed folders that are gone (deleted by hand, TEMP cleaned).
-  for (const movedName of [...pending]) {
+  for (const movedName of [...pending.keys()]) {
     if (!(await exists(path.join(tempDir, movedName)))) pending.delete(movedName);
   }
-  await writeList(listFile, [...pending]);
+  await writeList(listFile, pending);
   return removed;
 }
