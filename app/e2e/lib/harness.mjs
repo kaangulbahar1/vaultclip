@@ -29,10 +29,11 @@ function spawnLogged(exe, args, extraEnv) {
   return { proc, logs };
 }
 
-// Every run keeps all its files under one root in %TEMP%: the app profile, downloads, the Edge
-// profile and a private temp dir. The app, Edge and yt-dlp get TEMP/TMP pointed at that temp dir,
-// so yt-dlp.exe's PyInstaller unpack folders (_MEI*) land inside the root too, and removing the root
-// removes everything a run left behind (VC-051: runs used to leave GBs of profiles and _MEI dirs).
+// Every run keeps its files under one root in %TEMP%: the app profile, downloads, the Edge profile
+// and a private temp dir for Edge. The app itself runs with the real TEMP, like on a user's machine
+// (a private TEMP for the app made timing-sensitive UI tests fail on the packaged build, D-020), so
+// what it leaves there (yt-dlp.exe's PyInstaller unpack dirs _MEI*, the Portable exe's unpack dir)
+// is removed by assertNoTempGrowth when it was created during the run (VC-051).
 const ROOT_PREFIX = 'vaultclip-e2e-';
 const OWNER_FILE = 'owner.pid';
 // vaultclip-e2e-<name>-<pid>-<ms> (this harness) and the two older forms: <name>-<ms> and
@@ -61,9 +62,9 @@ function pidAlive(pid) {
 }
 
 // Processes that were just stopped (Edge, Electron helpers, the Portable stub deleting its own
-// unpack dir) can keep files open for a few seconds, and Node 26's native rmSync gives up on EPERM
-// without retrying, so retry here for up to ~30 s.
-function removeDir(dir, timeoutMs = 30000) {
+// unpack dir) can keep files open for a while (over 30 s seen with a force-killed Portable app),
+// and Node 26's native rmSync gives up on EPERM without retrying, so retry here for up to 120 s.
+function removeDir(dir, timeoutMs = 120000) {
   const deadline = Date.now() + timeoutMs;
   const pause = new Int32Array(new SharedArrayBuffer(4));
   for (;;) {
@@ -117,18 +118,42 @@ export function sweepStaleRoots() {
   return removed;
 }
 
-// Names (top level only, never recursive: TEMP can hold hundreds of thousands of files) of the
-// things an e2e run can leak into the real temp dir.
-export function tempSnapshot() {
-  return new Set(
-    fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith(ROOT_PREFIX) || name.startsWith('_MEI'))
-  );
+// The Portable exe unpacks the app into %TEMP%\<27 letters/digits>\ (VaultClip.exe inside).
+const PORTABLE_UNPACK_NAME = /^[A-Za-z0-9]{27}$/;
+
+function isRunLeftover(name) {
+  if (name.startsWith('_MEI')) return true;
+  return PORTABLE_UNPACK_NAME.test(name) && fs.existsSync(path.join(os.tmpdir(), name, 'VaultClip.exe'));
 }
 
-// Fails when the real temp dir gained a run root or a _MEI dir since `before` (a snapshot).
-// Roots that belong to another live process (a parallel run) are not ours and are ignored.
+// Names (top level only, never recursive: TEMP can hold hundreds of thousands of files) of the
+// things an e2e run can leave in the real temp dir, and when the snapshot was taken.
+export function tempSnapshot() {
+  const names = new Set(
+    fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith(ROOT_PREFIX) || isRunLeftover(name))
+  );
+  names.takenAt = Date.now();
+  return names;
+}
+
+// Call after every process of the run has stopped. Removes _MEI* and Portable unpack dirs created
+// since `before` (yt-dlp or the Portable stub killed before their own cleanup), then fails when the
+// real temp dir still gained a run root or such a dir. Roots of another live process (a parallel
+// run) are not ours and are ignored.
 export function assertNoTempGrowth(before) {
   const tmp = os.tmpdir();
+  const since = (before.takenAt || 0) - 2000;
+  for (const name of tempSnapshot()) {
+    if (before.has(name) || !isRunLeftover(name)) continue;
+    const dir = path.join(tmp, name);
+    try {
+      const st = fs.lstatSync(dir);
+      if (!st.isDirectory() || st.isSymbolicLink() || st.birthtimeMs < since) continue;
+      removeDir(dir, 15000);
+    } catch {
+      // still locked: reported below
+    }
+  }
   const grown = [...tempSnapshot()].filter((name) => {
     if (before.has(name)) return false;
     if (!name.startsWith(ROOT_PREFIX)) return true;
@@ -193,7 +218,7 @@ process.on('exit', () => {
   }
 });
 
-// The run root's private temp dir for a path inside a root (user data or an Edge profile).
+// The run root's private temp dir for a path inside a root (used for Edge's profile).
 function tempEnvFor(dir) {
   if (!dir) return null;
   for (const root of liveRoots) {
@@ -223,8 +248,7 @@ export function launchApp({ userData, cdpPort, env } = {}) {
   const args = packagedExe ? [] : [appDir];
   if (userData) args.push(`--user-data-dir=${userData}`);
   if (cdpPort !== undefined && cdpPort !== null) args.push(`--remote-debugging-port=${cdpPort}`);
-  const tempEnv = tempEnvFor(userData);
-  return spawnLogged(exe, args, tempEnv || env ? { ...tempEnv, ...env } : undefined);
+  return spawnLogged(exe, args, env);
 }
 
 // Stops a process and everything it started. On Windows the whole tree is killed while the parent

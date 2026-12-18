@@ -81,3 +81,9 @@ The Portable exe unpacks the app into `%TEMP%\<id>` and deletes it when the app 
 
 ## D-019 · 2026-12-18 · Sprint 1 ships as v1.2.1
 Changes users see: the Portable extension fix (bug) and the extension speaking Turkish (existing texts translated, no new capability). Under semver both are patch-level; v1.3.0 is kept for the next feature. **Why:** the version number should say "safe update, nothing new to learn".
+
+## D-020 · 2026-12-18 · E2E: the app runs with the real TEMP; the harness removes what the run left there
+The first VC-051 design gave the app a private TEMP inside the run root, so yt-dlp's `_MEI*` unpack dirs disappeared with the root. On the packaged build (win-unpacked) the timing-sensitive UI tests then failed in 3 of 3 full runs (test 14 hold-to-delete, test 16 Download button states, 2-3 s windows), while the same build passed 19/19 with main's harness and with this harness minus the redirect. A 50 s probe (timer drift, IPC round trip, 3 runs each way) found no multi-second stall either way, so the mechanism is not known. The redirect also made the app run differently from a user's machine. Now: the app gets the real TEMP; Edge keeps a private TEMP in the root; `assertNoTempGrowth` removes `_MEI*` and Portable unpack dirs (27 characters, `VaultClip.exe` inside) created since the suite's snapshot, then fails if anything new is left (the second option of VC-051's acceptance criterion). **Why:** test the app as users run it; leaks are still impossible to miss.
+
+## D-021 · 2026-12-18 · App e2e test 10 (single instance) is skipped on the Portable exe
+A second Portable launch never exits (the stub hangs, no handoff to the running app). v1.2.0 does the same, so it is not caused by this sprint; it is backlog item VC-054. The test stays on for the dev build and win-unpacked (RELEASE.md's packaged target) and is skipped in code with that reason when `VAULTCLIP_EXE` is a Portable exe, so the skip is visible in every report.

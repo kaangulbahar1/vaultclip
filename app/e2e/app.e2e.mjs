@@ -104,6 +104,7 @@ describe('VaultClip uygulama uçtan uca', () => {
   let secondProc = null;
 
   let tempBefore;
+  let appLogs = null;
 
   before(async () => {
     sweepStaleRoots();
@@ -111,6 +112,7 @@ describe('VaultClip uygulama uçtan uca', () => {
     profile = makeTempProfile('app');
     const launched = launchApp({ userData: profile.userData, cdpPort: 39301 });
     appProc = launched.proc;
+    appLogs = launched.logs;
     cdp = await Cdp.connectPage(
       39301,
       (target) =>
@@ -136,6 +138,10 @@ describe('VaultClip uygulama uçtan uca', () => {
     } catch {
       // yoksay
     }
+    // Timing-sensitive UI tests can suffer from GPU process restarts on machines without a desktop
+    // session; print them so a failure can be placed.
+    const gpu = (appLogs || []).join('').split('\n').filter((l) => /GPU process exited|WaitForGetOffsetInRange/.test(l));
+    if (gpu.length) console.log(`Uygulama GPU günlüğü (${gpu.length} satır):\n${gpu.join('\n')}`);
     // VC-051: nothing of this run may stay in %TEMP%, also when a test failed.
     cleanupProfile(profile);
     assertNoTempGrowth(tempBefore);
@@ -345,7 +351,10 @@ describe('VaultClip uygulama uçtan uca', () => {
     }
   });
 
-  test('10. Tek kopya', async () => {
+  // VC-054: a second Portable launch never exits (pre-existing, same on v1.2.0), so the single-instance
+  // handoff cannot be checked with the Portable exe; it runs on the dev build and win-unpacked (D-021).
+  const isPortable = /Portable-[^\\/]*\.exe$/i.test(process.env.VAULTCLIP_EXE || '');
+  test('10. Tek kopya', { skip: isPortable ? 'Portable exe: VC-054' : undefined }, async () => {
     const launched = launchApp({ userData: profile.userData });
     secondProc = launched.proc;
     const exited = await new Promise((resolve) => {

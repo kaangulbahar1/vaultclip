@@ -51,13 +51,28 @@ test('a profile keeps its temp dir inside its root and cleanup removes the whole
   h.assertNoTempGrowth(before);
 });
 
-test('a new _MEI dir in the real temp dir fails the growth check', () => {
+test('_MEI and Portable unpack dirs created during the run are removed; what cannot be removed fails', () => {
   const before = h.tempSnapshot();
   const mei = path.join(scratch, '_MEI4242');
-  fs.mkdirSync(mei);
-  assert.throws(() => h.assertNoTempGrowth(before), /_MEI4242/);
-  fs.rmSync(mei, { recursive: true });
+  fs.mkdirSync(path.join(mei, 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(mei, 'python3.dll'), 'x');
+  const portable = path.join(scratch, 'AbCdEfGhIjKlMnOpQrStUvWxYz1');
+  fs.mkdirSync(path.join(portable, 'resources'), { recursive: true });
+  fs.writeFileSync(path.join(portable, 'VaultClip.exe'), 'x');
+  const otherApp = path.join(scratch, 'ZyXwVuTsRqPoNmLkJiHgFeDcBa9');
+  fs.mkdirSync(otherApp);
   h.assertNoTempGrowth(before);
+  assert.equal(fs.existsSync(mei), false);
+  assert.equal(fs.existsSync(portable), false);
+  assert.equal(fs.existsSync(otherApp), true, 'a 27-letter dir without VaultClip.exe is not ours');
+  fs.rmSync(otherApp, { recursive: true });
+
+  // Not removable (here: a file, not a dir) and new: the check fails and names it.
+  const before2 = h.tempSnapshot();
+  const stuck = path.join(scratch, '_MEI5151');
+  fs.writeFileSync(stuck, 'x');
+  assert.throws(() => h.assertNoTempGrowth(before2), /_MEI5151/);
+  fs.rmSync(stuck);
 });
 
 test('stale roots of dead runs are swept; live, unknown and unrelated entries are kept', () => {
