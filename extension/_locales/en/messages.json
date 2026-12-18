@@ -1,0 +1,142 @@
+{
+  "extName": {
+    "message": "VaultClip — Organized Social Video Saver",
+    "description": "Extension name in the browser's extension list"
+  },
+  "extDescription": {
+    "message": "Saves X, TikTok and Instagram videos to VaultClip on your computer with one click.",
+    "description": "Extension description"
+  },
+  "statusChecking": {
+    "message": "Checking...",
+    "description": "Popup status pill while it asks the app"
+  },
+  "statusConnected": {
+    "message": "Connected",
+    "description": "Popup status pill: the app answered"
+  },
+  "statusNoEngine": {
+    "message": "Connected (engine not ready)",
+    "description": "Popup status pill: the app answered but its download engine is still being set up"
+  },
+  "statusOffline": {
+    "message": "App Offline",
+    "description": "Popup status pill: the desktop app is not running"
+  },
+  "labelCollection": {
+    "message": "Collection",
+    "description": "Popup label above the collection list"
+  },
+  "labelFormat": {
+    "message": "Format",
+    "description": "Popup label above the format list"
+  },
+  "saveTab": {
+    "message": "Save Current Tab",
+    "description": "Popup button"
+  },
+  "saveTabSending": {
+    "message": "Sending...",
+    "description": "Popup button while sending"
+  },
+  "saveTabQueued": {
+    "message": "Queued ✓",
+    "description": "Popup button after the app queued the tab"
+  },
+  "cantSave": {
+    "message": "Can't save",
+    "description": "Button when the app refused the link (not a video page)"
+  },
+  "failed": {
+    "message": "Failed",
+    "description": "Button when sending or downloading failed"
+  },
+  "save": {
+    "message": "Save",
+    "description": "In-page button on a video"
+  },
+  "saved": {
+    "message": "Saved ✓",
+    "description": "In-page button: the video is in the library"
+  },
+  "queueing": {
+    "message": "Adding...",
+    "description": "In-page button right after a click"
+  },
+  "queuedWaiting": {
+    "message": "Queued...",
+    "description": "In-page button: waiting for the download to start"
+  },
+  "progress": {
+    "message": "$PERCENT$%",
+    "description": "In-page button during a download",
+    "placeholders": {
+      "percent": {
+        "content": "$1",
+        "example": "42"
+      }
+    }
+  },
+  "organizing": {
+    "message": "Saving...",
+    "description": "In-page button: the file is being moved into the library"
+  },
+  "noUrl": {
+    "message": "No link",
+    "description": "In-page button: no video link found on this post"
+  },
+  "openApp": {
+    "message": "Open App",
+    "description": "In-page button: the desktop app is not reachable or still working"
+  },
+  "openAppTitle": {
+    "message": "Open the VaultClip desktop app first.",
+    "description": "Tooltip when the app is not reachable"
+  },
+  "stillWorkingTitle": {
+    "message": "Still working? Check the VaultClip app.",
+    "description": "Tooltip after following a download for 10 minutes"
+  },
+  "downloadFailedTitle": {
+    "message": "Download failed",
+    "description": "Tooltip when the app gave no reason"
+  },
+  "errOffline": {
+    "message": "VaultClip is not running. Open the VaultClip app first.",
+    "description": "Error when the desktop app cannot be reached"
+  },
+  "jobQueued": {
+    "message": "Queued",
+    "description": "Popup job list status"
+  },
+  "jobFetching": {
+    "message": "Getting info",
+    "description": "Popup job list status"
+  },
+  "jobDownloading": {
+    "message": "Downloading $PERCENT$%",
+    "description": "Popup job list status",
+    "placeholders": {
+      "percent": {
+        "content": "$1",
+        "example": "42"
+      }
+    }
+  },
+  "jobOrganizing": {
+    "message": "Saving",
+    "description": "Popup job list status"
+  },
+  "jobCompleted": {
+    "message": "Saved",
+    "description": "Popup job list status"
+  },
+  "jobDuplicate": {
+    "message": "Already saved",
+    "description": "Popup job list status"
+  },
+  "jobFailed": {
+    "message": "Failed",
+    "description": "Popup job list status"
+  }
+}

@@ -1,7 +1,7 @@
 // Measures cold start (process spawn → UI with tabs rendered) and memory of a VaultClip build.
 // Usage: VAULTCLIP_EXE=<exe> node e2e/tools/measure.mjs [runs]   (unset = dev build)
 import { spawnSync } from 'node:child_process';
-import { makeTempProfile, launchApp, stopApp, Cdp, waitFor } from '../lib/harness.mjs';
+import { makeTempProfile, cleanupProfile, launchApp, stopApp, Cdp, waitFor } from '../lib/harness.mjs';
 
 const runs = Number(process.argv[2] || 3);
 const starts = [];
@@ -29,6 +29,7 @@ for (let i = 0; i < runs; i++) {
     cdp.close();
   } finally {
     await stopApp(proc);
+    cleanupProfile(profile);
   }
 }
 starts.sort((a, b) => a - b);

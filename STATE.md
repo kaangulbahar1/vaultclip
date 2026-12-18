@@ -2,6 +2,22 @@
 
 **Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.2.0 (güvenlik sürümü: Electron 45, sertleştirme, eklenti düzeltmeleri).
 
+## Sprint 1 (2026-12-18) — v1.2.1
+**Hedef:** STATE'teki 3 adım (VC-051, VC-004, VC-002), sonra RELEASE.md ile v1.2.1. Bunların dışında yeni iş açılmadı; yeni bulgular `docs/BACKLOG.md`'de (VC-053..058).
+Dal: `sprint-1/vc-051-004-002`, PR #4 (tek PR, karar D-016).
+
+- [x] VC-051: e2e çalıştırmaları %TEMP%'e iz bırakmıyor (başarısızlıkta da): her çalıştırmanın kendi kökü, ağaç halinde süreç sonlandırma, her pakette temizlik + büyüme denetimi (D-020).
+- [x] VC-004: paketli sürümlerde eklenti `<userData>/extension`'da; Portable kapanınca klasör kalıyor (paketli Portable smoke testi 8, D-017).
+- [x] VC-002: eklenti metinleri TR/EN, tarayıcı diline göre, İngilizce yedek (D-018). QA P1'i (ret nedeni uygulama dilindeydi) sürümden önce düzeltildi (D-022).
+- [x] Testler: birim, geliştirme smoke, eklenti e2e art arda 3, Portable smoke + eklenti + uygulama e2e; bağımsız QA (`docs/qa/2026-12-18-v1.2.1.md`); Codex incelemesi (ilk tur 3Y/7O/4D, gerçek olanlar düzeltildi; QA düzeltmesine ikinci tur: 1 düşük, düzeltildi).
+- [ ] PR → yeşil CI → birleştir → `v1.2.1` etiketi → yayınlanan Portable üzerinde üretim smoke.
+- [ ] Kod imzalama (VC-001) — **Kaan gerekir** (ödeme); bu sprintte yok.
+
+**Kararlar:** D-016 (tek PR), D-017 (eklenti userData'da), D-018 (tarayıcı dili), D-019 (v1.2.1), D-020 (uygulama gerçek TEMP ile koşar; harness iz siler), D-021 (Portable'da test 10 atlanır, VC-054), D-022 (ret nedeni tarayıcı dilinde; QA P2/P3 backlog'a).
+**Mikro etkileşim:** "düğmeden ilerlemeye" (açılır pencerede düğme dönen simge → yeşil/kırmızı; sayfadaki Kaydet düğmesinde ince ilerleme çubuğu ve "kaydedildi" sıçraması), yalnız transform/opacity, azaltılmış harekete uyuyor. Diğerleri bu işlerde yer almadı.
+
+**Test kanıtı (2026-12-18):** lint ve typecheck temiz; `npm test` = vitest 61/61 + node 38/38. Geliştirme: smoke 7/7 (+1 yalnız-paket testi atlandı), eklenti e2e art arda 3 çalıştırma 7/7 (21/21; İngilizce ve Almanca tarayıcıda ret nedeni İngilizce). Paket (QA düzeltmeli yapı): Portable smoke 8/8 (VC-004 testi dahil), Portable eklenti e2e 7/7, Portable uygulama e2e 18/18 + 1 atlandı (test 10, VC-054; ilk denemede testler geçti ama temizlik denetimi kilitli Portable klasörü yüzünden düştü, bekleme 60 sn yapıldı, tekrar temiz), win-unpacked uygulama e2e 19/19. Her çalıştırmadan sonra %TEMP%'te yeni `vaultclip-e2e-*`/`_MEI*` yok. Bağımsız QA: P0 yok, 1 P1 (düzeltildi), 2 P2 (F2 düzeltildi, F3 → VC-053), 6 P3 (backlog).
+
 ## Süreç (2026-12-17, Sprint 0)
 Proje artık Tier A sürecinde: `docs/PROCESS.md` (iş akışı), `docs/BACKLOG.md` (tek iş listesi; `v1.1.md` buraya taşındı), `docs/RELEASE.md` (sürüm listesi), `docs/DECISIONS.md` (kararlar ve gerekçeleri), `CHANGELOG.md`. Her PR'da CI: lint, typecheck, birim testleri, derleme, ağsız smoke e2e. Sürüm yalnız `vX.Y.Z` etiketinden yayınlanır (main'e push artık yayın yapmaz).
 - Karar (D-003): ağlı e2e (gerçek X/TikTok/Instagram + Edge) CI'da değil, her sürümden önce yerelde koşar; barındırılan CI IP'leri bu sitelerce engelleniyor.
@@ -64,7 +80,7 @@ Proje artık Tier A sürecinde: `docs/PROCESS.md` (iş akışı), `docs/BACKLOG.
 **Bilinen:** eklentinin metinleri (Save, Connected, App Offline, açılır pencere) İngilizce; uygulama Türkçe. Sonraki iş: `chrome.i18n` ile tr/en.
 
 ## Sıradaki 3 adım
-1. VC-051 (P1): e2e çalıştırmaları %TEMP%'e GB'larca profil ve `_MEI*` klasörü bırakıyor (bu oturumda 33 profil + 37 `_MEI`); her çalıştırma kendi temizliğini yapsın, yt-dlp önce nazikçe durdurulsun.
-2. VC-004 (P1): Portable sürümde eklenti klasörü uygulama kapanınca kayboluyor; `<userData>/extension` kopyası.
-3. VC-002 (P1): eklenti metinleri TR/EN (`chrome.i18n`), QA F1.
+1. VC-054 (P2): Portable ikinci açılışta asılı kalıyor, kapatıp hemen açınca pencere gelmiyor; kapanınca ~250 MB açılım klasörü kalıyor (QA F4).
+2. VC-053 (P2): yt-dlp her açılışta kullanıcının %TEMP%'ine `_MEI*` bırakıyor (~30 MB); sürüm sorgusu 4 sn'de öldürülüyor, Ayarlar sürümü göstermiyor (QA F3).
+3. VC-008 (P2): altyazı hatası tüm indirmeyi düşürüyor.
 Kaan (para): kod imzalama (VC-001) değişmedi.

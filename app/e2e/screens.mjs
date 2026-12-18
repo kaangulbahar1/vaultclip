@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   appDir,
   makeTempProfile,
+  cleanupProfile,
   launchApp,
   stopApp,
   Cdp,
@@ -427,6 +428,14 @@ async function main() {
         `İlk uygulama kapatılamadı: ${err && err.message ? err.message : String(err)}`
       );
       process.exitCode = 1;
+    }
+    for (const profile of [profile2, profile1]) {
+      try {
+        cleanupProfile(profile);
+      } catch (err) {
+        console.error(err && err.message ? err.message : String(err));
+        process.exitCode = 1;
+      }
     }
     if (cleanDemoRoot) {
       try {

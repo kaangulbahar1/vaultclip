@@ -8,12 +8,16 @@ Priority: **P0** broken for users now · **P1** next sprint · **P2** soon · **
 Size: **S** < half a day · **M** about a day · **L** several days.
 `Kaan` = needs money, Kaan's identity or an account; agents do everything else around it.
 
-## Next up (sprint 1 candidates, in order)
+## Next up (sprint 2 candidates, in order)
 
 | ID | Title | Type | P | Size | Acceptance criterion |
 |---|---|---|---|---|---|
-| VC-004 | Portable build: extension folder disappears when the app closes | bug | P1 | S | On first run the app copies `resources/extension` to `<userData>/extension` (and refreshes it when the app version changes); "Eklenti klasörünü aç" opens that copy. Unit test for the copy/refresh rule; e2e loads the extension from the copied folder. |
-| VC-002 | Extension texts in Turkish and English (QA 2026-12-17 F1) | UX | P1 | S | Popup and in-page texts (Save, Saved ✓, Connected, App Offline, Save Current Tab, collection/format labels, job statuses instead of raw `[failed]` keys) come from `chrome.i18n` with `_locales/tr` and `_locales/en`; browser language decides. Extension e2e checks `data-state` attributes, not English text, and passes in both locales. |
+| VC-053 | The app leaves yt-dlp's `_MEI*` unpack folders in the user's %TEMP% (~30 MB each): on cancel or quit mid-download (found while fixing VC-051), and per QA 1.2.1 F3 also on every launch, even idle with a normal close (4-5 on first run). Likely cause: the `yt-dlp --version` probe (`engine.ts`, `execFile` with a 4 s timeout) is killed before PyInstaller cleans up; it then caches `null`, so Settings shows no yt-dlp version. Same code in v1.2.0 | bug | P2 | S | yt-dlp runs with TEMP/TMP set to `<userData>/tmp`; on start the app removes stale `_MEI*` folders there (not locked); the version probe is not killed early (or the version is stored at install). Unit test on the cleanup rule; e2e counts `_MEI*` in %TEMP% after an idle launch and after a cancelled download, *without* the harness removing them first, and finds none; Settings shows the version. |
+| VC-054 | Portable: launching the exe a second time while it runs never exits (stub hangs; the app's single-instance handoff does not happen). Same on v1.2.0, found when the app e2e ran on the Portable (test 10). Also seen once: a launch a few seconds after closing the Portable never showed a window (the old stub was still deleting the shared `%TEMP%\\<id>` unpack dir). QA 1.2.1 F4: after a normal close the unpack dir keeps `VaultClip.exe` + `ffmpeg.dll` (~250 MB) for good | bug | P2 | S | Second Portable launch exits within 5 s and the running window comes to the front; relaunching right after a close opens the window; app e2e test 10 passes on the Portable exe. |
+| VC-055 | Extension: the tooltip of a job that failed during download shows the app's error text in the app's language, not the browser's (QA 1.2.1, rest of F1) | bug | P3 | S | The bridge `/status` returns a failure code next to the text, and the extension shows its own `_locales` text for known codes; e2e with an English browser and a Turkish app sees English. |
+| VC-056 | Extension popup polish (QA 1.2.1 F5, F6): no next step when the app is closed (`errOffline` exists, not shown); light scrollbar in the dark popup | UX | P3 | S | Offline popup shows the `errOffline` line under the button; job list has a dark scrollbar; e2e checks the offline line in tr and en. |
+| VC-057 | App window keeps `<html lang="tr">` in English mode, so screen readers read English with Turkish pronunciation (QA 1.2.1 F7) | a11y | P3 | S | `document.documentElement.lang` follows the `language` setting; smoke test reads it in both languages. |
+| VC-058 | Download progress goes backwards (video and audio streams each restart at 0%) and the creator shows without @ while downloading (QA 1.2.1 F8) | UX | P3 | S | Progress never decreases within a job (combined or a labelled second phase); one handle format; unit test on the progress parser. |
 | VC-008 | A subtitle error kills the whole download (QA F4, seen on YouTube) | bug | P2 | S | `--sub-langs` narrowed to `en,tr,en-orig`; if yt-dlp fails and stderr mentions subtitles, retry once with no subtitles. Unit test on the args and the retry decision. |
 | VC-013 | Show download speed and time left | UX | P2 | S | Download rows show speed and ETA parsed from yt-dlp progress lines (TR/EN), hidden when unknown. Unit test on the parser; e2e sees the fields during a real download. |
 | VC-020 | Split `App.tsx` (1,700 lines) into components | tech-debt | P2 | M | Roadmap chunk 04. Behaviour unchanged: unit, smoke and full e2e green, screenshots identical. |
@@ -43,7 +47,6 @@ Size: **S** < half a day · **M** about a day · **L** several days.
 | VC-038 | Row/card polish: full-ish download path, duration badge for Instagram, Play on duplicate rows | UX | P3 | S | Rows show a shortened real path with the full path as tooltip; Instagram cards show duration; duplicate rows offer Play. (QA F9, F10) |
 | VC-039 | Settings left column half empty at default size; "engine ready" confirmation | UX | P3 | S | Balanced settings columns at 1180×790 (screenshot); a short "Motor hazır" toast after first install. (QA F11, F12) |
 | VC-018 | X DOM selector fragility | tech-debt | P3 | S | X Save-button selector moved to one constant with a fallback; a fixture HTML test in the extension e2e. |
-| VC-051 | E2E runs leak GBs into %TEMP% (found in the C: cleanup, 2026-12-17) | tech-debt | P1 | S | In 2 days, about 400 `vaultclip-e2e-*` profile dirs (~4.5 GB, `app/e2e/lib/harness.mjs:33`, `tests/e2e/real-run.cjs:20`) and 291 `_MEI*` dirs (8.2 GB) piled up in %TEMP%. The `_MEI*` dirs are yt-dlp.exe's PyInstaller unpack folders, left behind when `taskkill /F` kills yt-dlp. Every e2e run removes its temp root in `finally` (also on failure). yt-dlp is stopped gracefully before any force kill, or the harness deletes `_MEI*` dirs that the run created. After a full e2e run, %TEMP% contains no new `vaultclip-e2e-*` or `_MEI*` dirs (checked by the harness). |
 
 ## Roadmap (creator tracking and selling, see `docs/ROADMAP.md`)
 
@@ -77,3 +80,6 @@ Size: **S** < half a day · **M** about a day · **L** several days.
 | VC-049 | Tests: guards unit tests, clipboard-watch e2e, smoke hardening checks | test | v1.2.0 |
 | VC-050 | Bridge rejects non-video links with a clear TR/EN reason; Windows cookies hint (QA F2, F3, F5) | bug | v1.2.0 |
 | VC-052 | Extension Save button froze at "10%" on downloads over 60 s (poll cap); found in the release e2e | bug | v1.2.0 |
+| VC-051 | E2E runs leave nothing in %TEMP%: one root per run with its own TEMP/TMP, tree kill, cleanup + growth check in every suite | tech-debt | v1.2.1 |
+| VC-004 | Extension folder kept in `<userData>/extension` (Portable deleted it on close); refreshed on version change | bug | v1.2.1 |
+| VC-002 | Extension texts in Turkish and English (`chrome.i18n`, browser language, English fallback); data-state for tests | UX | v1.2.1 |

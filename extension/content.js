@@ -2,6 +2,23 @@
   const PROCESSED_ATTR = 'data-vaultclip-attached';
   const activeJobs = new Map();
   const floating = [];
+  // Texts follow the browser's language (_locales); data-state carries the state for styles and tests.
+  const msg = (key, subs) => chrome.i18n.getMessage(key, subs) || key;
+
+  function setState(btn, state, key, subs) {
+    btn.dataset.state = state;
+    btn.textContent = msg(key, subs);
+    btn.classList.toggle('saved', state === 'saved' || state === 'queued-done');
+    btn.classList.toggle('error', ['failed', 'offline', 'rejected', 'nourl', 'timeout'].includes(state));
+    if (state === 'progress') {
+      const pct = Math.max(0, Math.min(100, Number(subs && subs[0]) || 0));
+      btn.style.setProperty('--vc-progress', String(pct / 100));
+    } else if (state === 'organizing') {
+      btn.style.setProperty('--vc-progress', '1');
+    } else {
+      btn.style.removeProperty('--vc-progress');
+    }
+  }
 
   function getFloatingLayer() {
     let layer = document.getElementById('vaultclip-layer');
@@ -70,9 +87,7 @@
   }
 
   function markSaved(btn) {
-    btn.textContent = 'Saved ✓';
-    btn.classList.remove('error');
-    btn.classList.add('saved');
+    setState(btn, 'saved', 'saved');
   }
 
   // Follows the job until it ends (rules in poll.js). url lets it ask the library when the job
@@ -93,8 +108,8 @@
       const step = nextStep(job, Date.now() - startedAt);
       if (step.state === 'timeout') {
         finish();
-        btn.textContent = 'Open App';
-        btn.title = 'Still working? Check the VaultClip app.';
+        setState(btn, 'timeout', 'openApp');
+        btn.title = msg('stillWorkingTitle');
       } else if (step.state === 'missing') {
         if (!url || !res || !res.ok) return;
         const check = await sendMessage({ type: 'CHECK_URL', url });
@@ -107,14 +122,12 @@
         markSaved(btn);
       } else if (step.state === 'failed') {
         finish();
-        btn.textContent = 'Failed';
-        btn.classList.remove('saved');
-        btn.classList.add('error');
-        btn.title = job.error || 'Download failed';
+        setState(btn, 'failed', 'failed');
+        btn.title = job.error || msg('downloadFailedTitle');
       } else if (step.state === 'progress') {
-        btn.textContent = `${job.progress}%`;
+        setState(btn, 'progress', 'progress', [String(job.progress ?? 0)]);
       } else if (step.state === 'organizing') {
-        btn.textContent = 'Saving...';
+        setState(btn, 'organizing', 'organizing');
       }
     }
 
@@ -133,19 +146,16 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `vaultclip-btn ${extraClass}`.trim();
-    btn.textContent = 'Save';
+    setState(btn, 'idle', 'save');
 
     const initialUrl = getUrl();
     const activeJobId = initialUrl ? activeJobs.get(initialUrl) : null;
     if (activeJobId) {
-      btn.textContent = 'Queued...';
+      setState(btn, 'queued', 'queuedWaiting');
       pollJobUntilDone(btn, activeJobId, initialUrl);
     } else if (initialUrl) {
       void sendMessage({ type: 'CHECK_URL', url: initialUrl }).then((res) => {
-        if (res && res.ok && res.data?.exists) {
-          btn.textContent = 'Saved ✓';
-          btn.classList.add('saved');
-        }
+        if (res && res.ok && res.data?.exists && btn.dataset.state === 'idle') markSaved(btn);
       });
     }
 
@@ -155,37 +165,32 @@
 
       const targetUrl = getUrl();
       if (!targetUrl) {
-        btn.textContent = 'No URL';
-        btn.classList.add('error');
+        setState(btn, 'nourl', 'noUrl');
         return;
       }
 
-      btn.textContent = 'Queue...';
-      btn.classList.remove('error', 'saved');
+      setState(btn, 'queueing', 'queueing');
+      btn.title = '';
 
       const res = await sendMessage({ type: 'ENQUEUE_DOWNLOAD', url: targetUrl });
       if (res && res.ok) {
         const job = res.data?.job;
         if (job?.status === 'duplicate' || job?.status === 'completed') {
-          btn.textContent = 'Saved ✓';
-          btn.classList.add('saved');
+          markSaved(btn);
         } else if (job?.id) {
           activeJobs.set(targetUrl, job.id);
-          btn.textContent = 'Queued...';
+          setState(btn, 'queued', 'queuedWaiting');
           pollJobUntilDone(btn, job.id, targetUrl);
         } else {
-          btn.textContent = 'Queued ✓';
-          btn.classList.add('saved');
+          setState(btn, 'queued-done', 'saveTabQueued');
         }
       } else if (res?.rejected) {
         // The app answered but refused the link; its reason is already in the app's language.
-        btn.textContent = "Can't save";
-        btn.classList.add('error');
+        setState(btn, 'rejected', 'cantSave');
         btn.title = res.error || '';
       } else {
-        btn.textContent = 'Open App';
-        btn.classList.add('error');
-        btn.title = res?.error || 'Open VaultClip Desktop app first';
+        setState(btn, 'offline', 'openApp');
+        btn.title = res?.error || msg('openAppTitle');
       }
     });
 

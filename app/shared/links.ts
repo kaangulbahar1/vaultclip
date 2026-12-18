@@ -124,6 +124,16 @@ export function checkLinks(text: string): { checks: LinkCheck[]; hasNonLinkText:
 }
 
 /**
+ * Language for a bridge answer the extension shows (D-022). The extension sends the browser's UI language
+ * (`chrome.i18n.getUILanguage()`) and shows its own texts in Turkish for `tr*` and English otherwise, so the
+ * reason must follow the same rule. An extension from 1.2.0 sends nothing: keep the app's language then.
+ */
+export function bridgeLanguage(browserLanguage: unknown, appLanguage: 'tr' | 'en'): 'tr' | 'en' {
+  if (typeof browserLanguage !== 'string' || !browserLanguage.trim()) return appLanguage;
+  return /^tr(?:[-_]|$)/i.test(browserLanguage.trim()) ? 'tr' : 'en';
+}
+
+/**
  * Why a link sent by the extension cannot be downloaded, in the user's language, or null when it can.
  * The bridge answers with this instead of opening a failed job row (QA 2026-12-17 F2/F3), using the
  * same rules and wording as the app's inline warning under the link box.
