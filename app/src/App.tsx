@@ -626,6 +626,25 @@ export default function App() {
     return () => clearInterval(interval);
   }, [engineMissing]);
 
+  // The first `yt-dlp --version` can take several seconds (VC-010); ask again until it is known.
+  const versionPending = engine !== null && engine.ytDlpInstalled && !engine.ytDlpVersion?.trim();
+  useEffect(() => {
+    if (!versionPending) return;
+    let tries = 0;
+    const interval = setInterval(() => {
+      tries += 1;
+      if (tries > 20) {
+        clearInterval(interval);
+        return;
+      }
+      void window.vaultclip
+        .getEngineStatus()
+        .then((status) => setEngine(status))
+        .catch(() => {});
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [versionPending]);
+
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);

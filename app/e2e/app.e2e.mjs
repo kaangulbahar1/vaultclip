@@ -3,6 +3,7 @@
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -893,5 +894,141 @@ describe('Eski motorla ilk açılış', () => {
       '@khaby.lame',
       `creatorHandle beklenen değil: ${item.creatorHandle}`
     );
+  });
+});
+
+// VC-053: yt-dlp.exe (PyInstaller) unpacks into a _MEI* folder of ~30 MB per run. The app runs it
+// with <userData>/tmp as its temp dir, so nothing lands in the user's %TEMP%: not on an idle start
+// (version check, self-update), not when the app is killed mid-download; and the next start removes
+// what the killed run left. This suite counts %TEMP% *before* the harness's own cleanup runs.
+function newUnpackDirsInTemp(sinceMs) {
+  const tmp = os.tmpdir();
+  return fs.readdirSync(tmp).filter((name) => {
+    if (!name.startsWith('_MEI')) return false;
+    try {
+      const st = fs.lstatSync(path.join(tmp, name));
+      return st.isDirectory() && st.birthtimeMs >= sinceMs - 2000;
+    } catch {
+      return false;
+    }
+  });
+}
+
+function unpackDirsIn(dir) {
+  try {
+    return fs.readdirSync(dir).filter((name) => /^_MEI\d+$/.test(name));
+  } catch {
+    return [];
+  }
+}
+
+describe('VC-053: yt-dlp %TEMP% içine iz bırakmaz', () => {
+  let profile;
+  let appProc = null;
+  let cdp = null;
+  let tempBefore;
+  let startedAt;
+  let killedDirs = [];
+  const ytTemp = () => path.join(profile.userData, 'tmp');
+
+  async function launch(port) {
+    const launched = launchApp({ userData: profile.userData, cdpPort: port });
+    appProc = launched.proc;
+    cdp = await Cdp.connectPage(
+      port,
+      (target) => target.type === 'page' && typeof target.url === 'string' && target.url.includes('index.html')
+    );
+    await waitFor(
+      () => cdp.evaluate(`Boolean(document.querySelector('textarea.textarea-url'))`),
+      { timeoutMs: 15000, intervalMs: 100, label: 'indirme arayüzünün hazır olması' }
+    );
+  }
+
+  before(async () => {
+    tempBefore = tempSnapshot();
+    startedAt = Date.now();
+    profile = makeTempProfile('meitemp');
+    const exePath = path.join(profile.userData, 'bin', 'yt-dlp.exe');
+    fs.mkdirSync(path.dirname(exePath), { recursive: true });
+    const res = await fetch('https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe', {
+      redirect: 'follow'
+    });
+    if (!res.ok) throw new Error(`yt-dlp indirilemedi: ${res.status} ${res.statusText}`);
+    fs.writeFileSync(exePath, Buffer.from(await res.arrayBuffer()));
+    // A leftover of an earlier session that was killed: the first start must remove it.
+    fs.mkdirSync(path.join(profile.userData, 'tmp', '_MEI99999'), { recursive: true });
+    fs.writeFileSync(path.join(profile.userData, 'tmp', '_MEI99999', 'python313.dll'), 'x');
+  });
+
+  after(async () => {
+    try {
+      if (cdp) cdp.close();
+    } catch {
+      // yoksay
+    }
+    try {
+      if (appProc) await stopApp(appProc);
+    } catch {
+      // yoksay
+    }
+    cleanupProfile(profile);
+    assertNoTempGrowth(tempBefore);
+  });
+
+  test('Boşta açılış: sürüm görünür, eski _MEI silinir, %TEMP% temiz', async () => {
+    await launch(39304);
+    assert.ok(!fs.existsSync(path.join(ytTemp(), '_MEI99999')), 'önceki oturumdan kalan _MEI99999 silinmedi');
+
+    const status = await waitFor(
+      async () => {
+        const s = await cdp.evaluate('window.vaultclip.getEngineStatus()');
+        return s && s.ytDlpVersion ? s : null;
+      },
+      { timeoutMs: 30000, intervalMs: 1000, label: 'yt-dlp sürümünün okunması' }
+    );
+    assert.match(status.ytDlpVersion, /^\d{4}\.\d{2}\.\d{2}/, `beklenmeyen sürüm: ${status.ytDlpVersion}`);
+
+    // Settings shows it (the renderer asks again until the first --version run is done).
+    await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[2].click()`);
+    await waitFor(
+      () => cdp.evaluate(`document.body.innerText.includes(${JSON.stringify(`v${status.ytDlpVersion}`)})`),
+      { timeoutMs: 15000, intervalMs: 500, label: 'Ayarlar ekranında yt-dlp sürümü' }
+    );
+
+    // Let the start-up runs (--version, -U) finish, then count without any cleanup by the harness.
+    await new Promise((r) => setTimeout(r, 8000));
+    assert.deepEqual(newUnpackDirsInTemp(startedAt), [], 'boşta açılış %TEMP% içine _MEI bıraktı');
+  });
+
+  test('İndirme sırasında öldürülen uygulama %TEMP% içine _MEI bırakmaz; sonraki açılış temizler', async () => {
+    await ensureDownloadTab(cdp);
+    await typeAndSubmit(cdp, X_URL);
+    // Wait until a yt-dlp run is under way (its unpack folder is in the app's temp dir).
+    await waitFor(
+      async () => {
+        const jobs = await cdp.evaluate('window.vaultclip.getJobs()');
+        const job = Array.isArray(jobs) ? jobs.find((j) => j && j.url === X_URL) : null;
+        return job && ACTIVE_STATUSES.includes(job.status) && unpackDirsIn(ytTemp()).length > 0;
+      },
+      { timeoutMs: 60000, intervalMs: 200, label: 'çalışan yt-dlp ve uygulama temp klasöründe _MEI' }
+    );
+    killedDirs = unpackDirsIn(ytTemp());
+    try {
+      cdp.close();
+    } catch {
+      // yoksay
+    }
+    cdp = null;
+    await stopApp(appProc); // tree kill, like a crash or ending the task: yt-dlp cannot clean up
+    appProc = null;
+    await new Promise((r) => setTimeout(r, 3000));
+
+    assert.deepEqual(newUnpackDirsInTemp(startedAt), [], 'öldürülen indirme %TEMP% içine _MEI bıraktı');
+    console.log(`Öldürülen çalıştırmanın klasörleri (uygulama temp): ${killedDirs.join(', ')}`);
+
+    await launch(39305);
+    const left = unpackDirsIn(ytTemp()).filter((name) => killedDirs.includes(name));
+    assert.deepEqual(left, [], 'sonraki açılış öldürülen çalıştırmanın _MEI klasörlerini silmedi');
+    assert.deepEqual(newUnpackDirsInTemp(startedAt), [], '%TEMP% içinde _MEI var');
   });
 });

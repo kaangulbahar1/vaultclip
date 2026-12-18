@@ -469,6 +469,8 @@ if (gotLock) {
       }
     }
     engine = new DownloadEngine();
+    // Before any yt-dlp process starts: clear unpack folders that killed runs left (VC-053).
+    engine.prepareTempDir();
     // Keep the extension folder in place from the first start, before the user ever opens it.
     extensionFolder();
     const thumbsDir = path.join(app.getPath('userData'), 'thumbs');
