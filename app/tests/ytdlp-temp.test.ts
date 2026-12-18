@@ -43,8 +43,9 @@ describe('ytDlpEnv', () => {
 describe('isUnpackDirName', () => {
   it('matches only PyInstaller unpack folders', () => {
     expect(isUnpackDirName('_MEI123456')).toBe(true);
+    expect(isUnpackDirName('_MEI0000525c2')).toBe(true); // hex, as PyInstaller names them
     expect(isUnpackDirName('_MEI')).toBe(false);
-    expect(isUnpackDirName('_MEIabc')).toBe(false);
+    expect(isUnpackDirName('_MEIxyz')).toBe(false);
     expect(isUnpackDirName('x_MEI12')).toBe(false);
     expect(isUnpackDirName('_MEI12.del')).toBe(false);
   });
@@ -55,13 +56,13 @@ describe('sweepUnpackDirs', () => {
 
   it('removes leftover unpack folders and touches nothing else', async () => {
     makeUnpackDir('_MEI1001');
-    makeUnpackDir('_MEI1002');
+    makeUnpackDir('_MEI00004a2f0');
     fs.mkdirSync(path.join(dir, 'other'));
     fs.writeFileSync(path.join(dir, '_MEI1003'), 'a file, not a folder');
 
     const result = await sweepUnpackDirs(dir, { minAgeMs: STARTUP_MIN_AGE_MS, now: old(), platform: 'win32' });
 
-    expect(result.removed.sort()).toEqual(['_MEI1001', '_MEI1002']);
+    expect(result.removed.sort()).toEqual(['_MEI00004a2f0', '_MEI1001']);
     expect(fs.readdirSync(dir).sort()).toEqual(['_MEI1003', 'other']);
   });
 
@@ -86,7 +87,7 @@ describe('sweepUnpackDirs', () => {
     }
   });
 
-  it('keeps young folders: at start (10 s) and in a session (2 min), a run may still be unpacking', async () => {
+  it('keeps recently changed folders: at start (1 min) and in a session (2 min), a run may still be unpacking', async () => {
     makeUnpackDir('_MEI4001');
     expect(await sweepUnpackDirs(dir, { minAgeMs: STARTUP_MIN_AGE_MS, platform: 'win32' })).toEqual({
       removed: [],
@@ -104,8 +105,8 @@ describe('sweepUnpackDirs', () => {
 
   it('off Windows only removes folders older than any run (a rename does not prove it is unused)', async () => {
     makeUnpackDir('_MEI5001');
-    const in3h = Date.now() + 3 * 60 * 60 * 1000;
-    expect((await sweepUnpackDirs(dir, { minAgeMs: 0, now: in3h, platform: 'darwin' })).kept).toEqual(['_MEI5001']);
+    const in20h = Date.now() + 20 * 60 * 60 * 1000;
+    expect((await sweepUnpackDirs(dir, { minAgeMs: 0, now: in20h, platform: 'darwin' })).kept).toEqual(['_MEI5001']);
     const in7h = Date.now() + POSIX_MIN_AGE_MS + 60 * 60 * 1000;
     expect((await sweepUnpackDirs(dir, { minAgeMs: 0, now: in7h, platform: 'darwin' })).removed).toEqual(['_MEI5001']);
   });

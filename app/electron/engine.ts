@@ -85,8 +85,8 @@ export class DownloadEngine {
   }
 
   // At start: removes the unpack folders that runs killed in an earlier session (a quit or crash
-  // mid-download, a timeout) left behind. Again 30 s later for those that were still too young or
-  // still locked by a process that was just ending.
+  // mid-download, a timeout) left behind. Again 90 s later for those that were still too young
+  // (killed less than a minute before this start) or still locked by a process that was ending.
   prepareTempDir(): void {
     try {
       fs.mkdirSync(this.getTempDir(), { recursive: true });
@@ -94,11 +94,13 @@ export class DownloadEngine {
       return;
     }
     void this.sweep(STARTUP_MIN_AGE_MS);
-    setTimeout(() => void this.sweep(STARTUP_MIN_AGE_MS), 30000).unref();
+    setTimeout(() => void this.sweep(STARTUP_MIN_AGE_MS), 90000).unref();
   }
 
-  // After a yt-dlp process ends: removes older leftovers that no running process uses.
+  // After a yt-dlp process ends: removes older leftovers that no running process uses. Windows only:
+  // elsewhere an open file does not stop a rename, so a running download could lose its folder.
   private sweepAfterRun(): void {
+    if (process.platform !== 'win32') return;
     void this.sweep(IN_SESSION_MIN_AGE_MS);
   }
 

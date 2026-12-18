@@ -916,7 +916,7 @@ function newUnpackDirsInTemp(sinceMs) {
 
 function unpackDirsIn(dir) {
   try {
-    return fs.readdirSync(dir).filter((name) => /^_MEI\d+$/.test(name));
+    return fs.readdirSync(dir).filter((name) => /^_MEI[0-9a-fA-F]+$/.test(name));
   } catch {
     return [];
   }
@@ -979,7 +979,7 @@ describe('VC-053: yt-dlp %TEMP% içine iz bırakmaz', () => {
 
   test('Boşta açılış: sürüm görünür, eski _MEI silinir, %TEMP% temiz', async () => {
     await launch(39304);
-    await waitFor(() => !fs.existsSync(path.join(ytTemp(), '_MEI99999')), {
+    await waitFor(() => !fs.existsSync(path.join(ytTemp(), '_MEI99999')) && !fs.existsSync(path.join(ytTemp(), '_MEI99999.del')), {
       timeoutMs: 10000,
       intervalMs: 250,
       label: 'önceki oturumdan kalan _MEI99999 klasörünün silinmesi'
@@ -1010,16 +1010,25 @@ describe('VC-053: yt-dlp %TEMP% içine iz bırakmaz', () => {
     const existing = new Set(unpackDirsIn(ytTemp()));
     await ensureDownloadTab(cdp);
     await typeAndSubmit(cdp, X_URL);
-    // Wait until the download run of yt-dlp is under way (its own unpack folder in the app's temp dir).
-    await waitFor(
-      async () => {
-        const jobs = await cdp.evaluate('window.vaultclip.getJobs()');
-        const job = Array.isArray(jobs) ? jobs.find((j) => j && j.url === X_URL) : null;
-        killedDirs = unpackDirsIn(ytTemp()).filter((name) => !existing.has(name));
-        return job && job.status === 'downloading' && killedDirs.length > 0;
-      },
-      { timeoutMs: 90000, intervalMs: 100, label: 'indirme sırasında çalışan yt-dlp ve uygulama temp klasöründe yeni _MEI' }
-    );
+    // Wait until a yt-dlp run of this job is under way (metadata or download; its own unpack folder in
+    // the app's temp dir exists only while it runs). The X video downloads in a second or two, so
+    // waiting for the download phase alone would usually miss it.
+    let last = null;
+    try {
+      await waitFor(
+        async () => {
+          const jobs = await cdp.evaluate('window.vaultclip.getJobs()');
+          const job = Array.isArray(jobs) ? jobs.find((j) => j && j.url === X_URL) : null;
+          killedDirs = unpackDirsIn(ytTemp()).filter((name) => !existing.has(name));
+          last = { status: job && job.status, error: job && job.error, dirs: unpackDirsIn(ytTemp()) };
+          return job && ACTIVE_STATUSES.includes(job.status) && killedDirs.length > 0;
+        },
+        { timeoutMs: 90000, intervalMs: 100, label: 'indirme sırasında çalışan yt-dlp ve uygulama temp klasöründe yeni _MEI' }
+      );
+    } catch (err) {
+      err.message += ` | son durum: ${JSON.stringify(last)}`;
+      throw err;
+    }
     try {
       cdp.close();
     } catch {
@@ -1037,9 +1046,12 @@ describe('VC-053: yt-dlp %TEMP% içine iz bırakmaz', () => {
     console.log(`Öldürülen çalıştırmadan kalan klasörler (uygulama temp): ${survived.join(', ')}`);
 
     await launch(39305);
-    // Start-up sweep: at once for folders older than 10 s, again 30 s after start.
-    await waitFor(() => unpackDirsIn(ytTemp()).filter((name) => survived.includes(name)).length === 0, {
-      timeoutMs: 50000,
+    // Start-up sweep: at once for folders untouched for a minute, again 90 s after start. Gone means
+    // deleted too, not only renamed to <name>.del.
+    const gone = () =>
+      survived.every((name) => !fs.existsSync(path.join(ytTemp(), name)) && !fs.existsSync(path.join(ytTemp(), `${name}.del`)));
+    await waitFor(gone, {
+      timeoutMs: 120000,
       intervalMs: 500,
       label: 'sonraki açılışın öldürülen çalıştırmanın _MEI klasörlerini silmesi'
     });

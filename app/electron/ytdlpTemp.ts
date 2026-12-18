@@ -7,17 +7,20 @@ import path from 'node:path';
 // yt-dlp with its own temp dir, `<userData>/tmp`, and removes what is left there (VC-053), so
 // nothing piles up in the user's %TEMP%.
 
-const UNPACK_DIR = /^_MEI\d+$/;
+// PyInstaller names the folder _MEI followed by hex digits (seen: _MEI000048082, _MEI0000525c2).
+const UNPACK_DIR = /^_MEI[0-9a-fA-F]+$/;
 // Whether a folder is still in use is decided by renaming it: Windows refuses to rename a folder
 // with an open file (python3x.dll stays loaded for the whole run). A folder is also skipped while
 // it changed recently, because between two extracted files of a run that just started nothing in
-// it is open. Start-up sweep: a yt-dlp child that outlived a crashed app could just be unpacking.
-export const STARTUP_MIN_AGE_MS = 10 * 1000;
+// it is open. Start-up sweep: a yt-dlp child that outlived a crashed app could just be unpacking
+// (unpacking takes about a second; a minute leaves a wide margin for a slow disk or antivirus).
+export const STARTUP_MIN_AGE_MS = 60 * 1000;
 // After each run, during a session with other downloads possibly running.
 export const IN_SESSION_MIN_AGE_MS = 2 * 60 * 1000;
-// POSIX lets a folder with open files be renamed, so there the rename proves nothing: only folders
-// older than any plausible run are removed.
-export const POSIX_MIN_AGE_MS = 6 * 60 * 60 * 1000;
+// POSIX lets a folder with open files be renamed, so there the rename proves nothing: only the
+// start-up sweep runs there (engine.ts), and only for folders untouched for a day. macOS is not
+// shipped yet (D-006).
+export const POSIX_MIN_AGE_MS = 24 * 60 * 60 * 1000;
 
 export function ytDlpTempDir(userDataDir: string): string {
   return path.join(userDataDir, 'tmp');
