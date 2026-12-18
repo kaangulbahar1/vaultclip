@@ -15,6 +15,7 @@ import {
   repoRoot,
   edgePath,
   startEdge,
+  stopEdge,
   findExtensionId,
   makeTempProfile,
   cleanupProfile,
@@ -271,7 +272,7 @@ describe('VaultClip smoke (ağsız)', () => {
         const id = await findExtensionId(39223);
         assert.match(id, /^[a-p]{32}$/);
       } finally {
-        await stopApp(edge.proc);
+        await stopEdge(edge, 39223);
       }
     }
   );

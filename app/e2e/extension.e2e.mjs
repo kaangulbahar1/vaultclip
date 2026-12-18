@@ -14,6 +14,7 @@ import {
   assertNoTempGrowth,
   launchApp,
   stopApp,
+  stopEdge,
   findBridge,
   waitFor,
   Cdp,
@@ -128,7 +129,7 @@ describe(
 
     after(async () => {
       try {
-        if (edge) await stopApp(edge.proc);
+        if (edge) await stopEdge(edge, EDGE_PORT);
       } catch {
         // yoksay
       }
@@ -530,7 +531,7 @@ describe(
           const id = await findExtensionId(port);
           await checkPopupConnected(port, id, 'en', uiLang);
         } finally {
-          await stopApp(otherEdge.proc);
+          await stopEdge(otherEdge, port);
         }
       });
     }

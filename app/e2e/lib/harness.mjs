@@ -234,7 +234,7 @@ export function launchApp({ userData, cdpPort, env } = {}) {
 // the app quits normally and the Portable stub runs its own exit code (it deletes its unpack dir);
 // force-kill the tree if that has not happened after 10 s.
 // Returns { graceful } (true when the window close ended it); throws if the process survives.
-export async function stopApp(proc, { closeWindow = null } = {}) {
+export async function stopApp(proc, { closeWindow = null, finalWaitMs = 30000 } = {}) {
   if (!proc || proc.exitCode !== null || proc.signalCode !== null) return { graceful: false };
   const exited = new Promise((resolve) => proc.once('exit', resolve));
   const waitExit = (ms) =>
@@ -278,8 +278,31 @@ export async function stopApp(proc, { closeWindow = null } = {}) {
       // yoksay
     }
   }
-  if (await waitExit(10000)) return { graceful: false };
+  // A killed browser main process can stay in "terminating" for a long time (seen with Edge on the
+  // dev machine: 10-90 s while taskkill already reports "no running instance"), so wait longer.
+  if (await waitExit(finalWaitMs)) return { graceful: false };
   throw new Error(`Süreç durdurulamadı (pid ${proc.pid}). ${detail}`);
+}
+
+// Stops a headless Edge started by startEdge: asks it to close over CDP (Browser.close, a normal
+// shutdown that ends all its processes), then falls back to stopApp's tree kill.
+export async function stopEdge(edge, port) {
+  if (!edge || !edge.proc || edge.proc.exitCode !== null) return;
+  const exited = new Promise((resolve) => edge.proc.once('exit', () => resolve(true)));
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(2000) });
+    const { webSocketDebuggerUrl } = await res.json();
+    const browser = await Cdp.connectUrl(webSocketDebuggerUrl);
+    await browser.send('Browser.close').catch(() => {});
+    browser.close();
+    let timer;
+    const closed = await Promise.race([exited, new Promise((r) => (timer = setTimeout(() => r(false), 30000)))]);
+    clearTimeout(timer);
+    if (closed) return;
+  } catch {
+    // CDP not reachable: kill below
+  }
+  await stopApp(edge.proc, { finalWaitMs: 120000 });
 }
 
 export async function findBridge(timeoutMs = 60000) {
@@ -601,6 +624,12 @@ export function startEdge({ extensionDir, profileDir, port, lang = 'tr' }) {
     `--remote-debugging-port=${port}`,
     `--user-data-dir=${profileDir}`,
     '--no-first-run',
+    // Background services (component updates, sync, telemetry) made a headless Edge take 40-50 s to
+    // exit; the tests need none of them.
+    '--disable-background-networking',
+    '--disable-component-update',
+    '--disable-sync',
+    '--no-default-browser-check',
     '--window-size=1280,900',
     '--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0',
     `--disable-extensions-except=${extensionDir}`,
