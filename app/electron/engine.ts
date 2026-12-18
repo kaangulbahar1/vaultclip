@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { effectiveCookieBrowser } from '../shared/cookies';
 import { AppSettings, DownloadFormat, EngineStatus } from '../shared/types';
 import { extractHashtags, isThumbnailFile, parseVttToText } from './parse';
+import { buildDownloadArgs, shouldRetryWithoutSubtitles } from './ytdlpArgs';
 import { IN_SESSION_MIN_AGE_MS, STARTUP_MIN_AGE_MS, sweepUnpackDirs, ytDlpEnv, ytDlpTempDir } from './ytdlpTemp';
 
 const execFileAsync = promisify(execFile);
@@ -465,71 +466,63 @@ export class DownloadEngine {
 
     fs.mkdirSync(stagingDir, { recursive: true });
     const outputTemplate = path.join(stagingDir, '%(id)s_%(autonumber)s.%(ext)s');
-    const args = [
-      ...this.buildCommonArgs(settings, ffmpegPath),
-      '--newline',
-      '--progress',
-      '--write-subs',
-      '--write-auto-subs',
-      '--sub-langs',
-      'en.*,tr.*',
-      '--sub-format',
-      'vtt',
-      '--write-thumbnail',
-      '--convert-thumbnails',
-      'jpg',
-      '-o',
-      outputTemplate
-    ];
+    const argsFor = (subtitles: boolean) =>
+      buildDownloadArgs({
+        commonArgs: this.buildCommonArgs(settings, ffmpegPath),
+        outputTemplate,
+        format,
+        quality: settings.quality,
+        url,
+        subtitles
+      });
 
-    if (format === 'mp3') {
-      args.push('-x', '--audio-format', 'mp3', '--audio-quality', '0');
-    } else {
-      args.push('--merge-output-format', 'mp4');
-      if (settings.quality === '1080p') {
-        args.push('-S', 'vcodec:h264,res:1080,ext:mp4:m4a');
-      } else if (settings.quality === '720p') {
-        args.push('-S', 'vcodec:h264,res:720,ext:mp4:m4a');
-      } else {
-        args.push('-S', 'vcodec:h264,ext:mp4:m4a');
+    const run = (args: string[]) =>
+      new Promise<void>((resolve, reject) => {
+        const child = spawn(ytDlpPath, args, { windowsHide: true, env: this.ytDlpEnv() });
+        let stderrTail = '';
+
+        const handleLine = (line: string) => {
+          const match = line.match(/\[download\]\s+(\d+(?:\.\d+)?)%/);
+          if (match) {
+            const pct = Math.min(100, Math.max(0, Math.round(Number(match[1]))));
+            onProgress(pct);
+          }
+        };
+
+        child.stdout.on('data', (chunk: Buffer) => {
+          chunk.toString('utf-8').split(/\r?\n/).forEach(handleLine);
+        });
+
+        child.stderr.on('data', (chunk: Buffer) => {
+          const text = chunk.toString('utf-8');
+          stderrTail = (stderrTail + text).slice(-2000);
+          text.split(/\r?\n/).forEach(handleLine);
+        });
+
+        child.on('error', (err) => reject(err));
+        child.on('close', (code) => {
+          this.sweepAfterRun();
+          if (code === 0) {
+            resolve();
+          } else {
+            const cleanErr = stderrTail.trim() || `yt-dlp exited with code ${code}`;
+            reject(new Error(cleanErr));
+          }
+        });
+      });
+
+    try {
+      await run(argsFor(true));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (!shouldRetryWithoutSubtitles(message, true)) throw err;
+      // A subtitle failed (VC-008): the video matters, the transcript does not. Start clean so no
+      // half-written file of the first run is taken for the result.
+      for (const name of fs.readdirSync(stagingDir)) {
+        fs.rmSync(path.join(stagingDir, name), { recursive: true, force: true });
       }
+      await run(argsFor(false));
     }
-
-    args.push('--', url);
-
-    await new Promise<void>((resolve, reject) => {
-      const child = spawn(ytDlpPath, args, { windowsHide: true, env: this.ytDlpEnv() });
-      let stderrTail = '';
-
-      const handleLine = (line: string) => {
-        const match = line.match(/\[download\]\s+(\d+(?:\.\d+)?)%/);
-        if (match) {
-          const pct = Math.min(100, Math.max(0, Math.round(Number(match[1]))));
-          onProgress(pct);
-        }
-      };
-
-      child.stdout.on('data', (chunk: Buffer) => {
-        chunk.toString('utf-8').split(/\r?\n/).forEach(handleLine);
-      });
-
-      child.stderr.on('data', (chunk: Buffer) => {
-        const text = chunk.toString('utf-8');
-        stderrTail = (stderrTail + text).slice(-2000);
-        text.split(/\r?\n/).forEach(handleLine);
-      });
-
-      child.on('error', (err) => reject(err));
-      child.on('close', (code) => {
-        this.sweepAfterRun();
-        if (code === 0) {
-          resolve();
-        } else {
-          const cleanErr = stderrTail.trim() || `yt-dlp exited with code ${code}`;
-          reject(new Error(cleanErr));
-        }
-      });
-    });
 
     const allFiles = fs.readdirSync(stagingDir);
     const vttFiles = allFiles.filter((f) => f.toLowerCase().endsWith('.vtt'));
