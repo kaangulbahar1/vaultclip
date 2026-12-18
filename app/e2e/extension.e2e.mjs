@@ -8,6 +8,10 @@ import {
   repoRoot,
   edgePath,
   makeTempProfile,
+  cleanupProfile,
+  sweepStaleRoots,
+  tempSnapshot,
+  assertNoTempGrowth,
   launchApp,
   stopApp,
   findBridge,
@@ -58,7 +62,11 @@ describe(
     let edge;
     let extensionId;
 
+    let tempBefore;
+
     before(async () => {
+      sweepStaleRoots();
+      tempBefore = tempSnapshot();
       profile = makeTempProfile('ext');
       const launched = launchApp({ userData: profile.userData, cdpPort: APP_CDP_PORT });
       appProc = launched.proc;
@@ -115,7 +123,9 @@ describe(
       } catch {
         // yoksay
       }
-      if (profile) console.log(`Eklenti testi geçici profil dizini: ${profile.root}`);
+      // VC-051: nothing of this run may stay in %TEMP%, also when a test failed.
+      cleanupProfile(profile);
+      assertNoTempGrowth(tempBefore);
     });
 
     // TikTok bazen video yerine genel "TikTok - Make Your Day" sayfası veriyor (buton 0x0 kalıyor).

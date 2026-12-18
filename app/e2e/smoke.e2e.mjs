@@ -8,7 +8,18 @@
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { makeTempProfile, launchApp, stopApp, waitFor, Cdp, typeAndSubmit } from './lib/harness.mjs';
+import {
+  makeTempProfile,
+  cleanupProfile,
+  sweepStaleRoots,
+  tempSnapshot,
+  assertNoTempGrowth,
+  launchApp,
+  stopApp,
+  waitFor,
+  Cdp,
+  typeAndSubmit
+} from './lib/harness.mjs';
 
 const CDP_PORT = 39311;
 
@@ -16,8 +27,11 @@ describe('VaultClip smoke (ağsız)', () => {
   let profile;
   let appProc;
   let cdp;
+  let tempBefore;
 
   before(async () => {
+    sweepStaleRoots();
+    tempBefore = tempSnapshot();
     profile = makeTempProfile('smoke');
     const launched = launchApp({ userData: profile.userData, cdpPort: CDP_PORT });
     appProc = launched.proc;
@@ -43,6 +57,9 @@ describe('VaultClip smoke (ağsız)', () => {
     try {
       if (appProc) await stopApp(appProc);
     } catch {}
+    // VC-051: nothing of this run may stay in %TEMP%, also when a test failed.
+    cleanupProfile(profile);
+    assertNoTempGrowth(tempBefore);
   });
 
   test('1. Pencere açılır, marka ve sekmeler görünür', async () => {

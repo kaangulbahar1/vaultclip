@@ -18,6 +18,10 @@ const WATCH_URL = process.env.VAULTCLIP_E2E_URL || 'https://www.youtube.com/watc
 const ALIAS_URL = process.env.VAULTCLIP_E2E_ALIAS_URL || 'https://www.youtube.com/embed/jNQXAC9IVRw';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vaultclip-e2e-'));
+// yt-dlp.exe unpacks itself (_MEI*) into TEMP; keep that inside tmp so the rmSync below removes it (VC-051).
+fs.mkdirSync(path.join(tmp, 'tmp'), { recursive: true });
+process.env.TEMP = path.join(tmp, 'tmp');
+process.env.TMP = path.join(tmp, 'tmp');
 app.setPath('userData', path.join(tmp, 'userData'));
 // Test-only yt-dlp config: YouTube often answers subtitle requests with HTTP 429, which
 // makes yt-dlp fail the whole job (pre-existing, tracked in v1.1.md). Keep going instead.
@@ -139,6 +143,6 @@ app.whenReady().then(async () => {
   }
   const failed = results.filter((x) => !x.ok).length;
   console.log(`\n${results.length - failed}/${results.length} real-run checks passed`);
-  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   app.exit(failed ? 1 : 0);
 });

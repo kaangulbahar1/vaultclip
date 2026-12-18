@@ -9,6 +9,10 @@ import { createRequire } from 'node:module';
 import {
   appDir,
   makeTempProfile,
+  cleanupProfile,
+  sweepStaleRoots,
+  tempSnapshot,
+  assertNoTempGrowth,
   launchApp,
   stopApp,
   findBridge,
@@ -99,7 +103,11 @@ describe('VaultClip uygulama uçtan uca', () => {
   let health;
   let secondProc = null;
 
+  let tempBefore;
+
   before(async () => {
+    sweepStaleRoots();
+    tempBefore = tempSnapshot();
     profile = makeTempProfile('app');
     const launched = launchApp({ userData: profile.userData, cdpPort: 39301 });
     appProc = launched.proc;
@@ -128,7 +136,9 @@ describe('VaultClip uygulama uçtan uca', () => {
     } catch {
       // yoksay
     }
-    if (profile) console.log(`Uygulama testi geçici profil dizini: ${profile.root}`);
+    // VC-051: nothing of this run may stay in %TEMP%, also when a test failed.
+    cleanupProfile(profile);
+    assertNoTempGrowth(tempBefore);
   });
 
   test('1. Motor kendiliğinden kurulur', async () => {
@@ -679,6 +689,7 @@ describe('VaultClip uygulama uçtan uca', () => {
       } catch {
         // yoksay
       }
+      cleanupProfile(offlineProfile);
     }
   });
 
@@ -804,7 +815,10 @@ describe('Eski motorla ilk açılış', () => {
   let appProc;
   let cdp;
 
+  let tempBefore;
+
   before(async () => {
+    tempBefore = tempSnapshot();
     profile = makeTempProfile('oldengine');
     const exePath = path.join(profile.userData, 'bin', 'yt-dlp.exe');
     fs.mkdirSync(path.dirname(exePath), { recursive: true });
@@ -839,7 +853,8 @@ describe('Eski motorla ilk açılış', () => {
     } catch {
       // yoksay
     }
-    if (profile) console.log(`Eski motor testi geçici profil dizini: ${profile.root}`);
+    cleanupProfile(profile);
+    assertNoTempGrowth(tempBefore);
   });
 
   test('Motor güncellenirken ilk TikTok indirmesi bilgiyi kaybetmez', async () => {

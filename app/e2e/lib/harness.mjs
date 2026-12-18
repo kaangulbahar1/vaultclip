@@ -29,12 +29,97 @@ function spawnLogged(exe, args, extraEnv) {
   return { proc, logs };
 }
 
+// Every run keeps all its files under one root in %TEMP%: the app profile, downloads, the Edge
+// profile and a private temp dir. The app, Edge and yt-dlp get TEMP/TMP pointed at that temp dir,
+// so yt-dlp.exe's PyInstaller unpack folders (_MEI*) land inside the root too, and removing the root
+// removes everything a run left behind (VC-051: runs used to leave GBs of profiles and _MEI dirs).
+const ROOT_PREFIX = 'vaultclip-e2e-';
+const OWNER_FILE = 'owner.pid';
+const liveRoots = new Set();
+
+function pidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
+  }
+}
+
+function removeDir(dir) {
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+}
+
+// Roots left by runs that died before their cleanup (test timeout, crash, Ctrl+C). A root is
+// stale when the process that made it is gone; roots from older harness versions (no owner file)
+// only when they are older than 6 hours, so a run of an older checkout in parallel is not hit.
+export function sweepStaleRoots() {
+  const tmp = os.tmpdir();
+  const removed = [];
+  for (const name of fs.readdirSync(tmp)) {
+    if (!name.startsWith(ROOT_PREFIX)) continue;
+    const dir = path.join(tmp, name);
+    if (liveRoots.has(dir)) continue;
+    let stale = false;
+    try {
+      const owner = Number(fs.readFileSync(path.join(dir, OWNER_FILE), 'utf-8').trim());
+      stale = owner !== process.pid && !pidAlive(owner);
+    } catch {
+      try {
+        stale = Date.now() - fs.statSync(dir).mtimeMs > 6 * 60 * 60 * 1000;
+      } catch {
+        stale = false;
+      }
+    }
+    if (!stale) continue;
+    try {
+      removeDir(dir);
+      removed.push(name);
+    } catch {
+      // still locked by a process that has not exited yet; the next run tries again
+    }
+  }
+  return removed;
+}
+
+// Names (top level only, never recursive: TEMP can hold hundreds of thousands of files) of the
+// things an e2e run can leak into the real temp dir.
+export function tempSnapshot() {
+  return new Set(
+    fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith(ROOT_PREFIX) || name.startsWith('_MEI'))
+  );
+}
+
+// Fails when the real temp dir gained a run root or a _MEI dir since `before` (a snapshot).
+// Roots that belong to another live process (a parallel run) are not ours and are ignored.
+export function assertNoTempGrowth(before) {
+  const tmp = os.tmpdir();
+  const grown = [...tempSnapshot()].filter((name) => {
+    if (before.has(name)) return false;
+    if (!name.startsWith(ROOT_PREFIX)) return true;
+    try {
+      const owner = Number(fs.readFileSync(path.join(tmp, name, OWNER_FILE), 'utf-8').trim());
+      return owner === process.pid || !pidAlive(owner);
+    } catch {
+      return true;
+    }
+  });
+  if (grown.length > 0) {
+    throw new Error(`E2E çalıştırması %TEMP% içinde iz bıraktı (${tmp}): ${grown.join(', ')}`);
+  }
+}
+
 export function makeTempProfile(name) {
-  const root = path.join(os.tmpdir(), `vaultclip-e2e-${name}-${Date.now()}`);
+  const root = path.join(os.tmpdir(), `${ROOT_PREFIX}${name}-${process.pid}-${Date.now()}`);
   const userData = path.join(root, 'ud');
   const downloadRoot = path.join(root, 'dl');
+  const tempDir = path.join(root, 'tmp');
   fs.mkdirSync(userData, { recursive: true });
   fs.mkdirSync(downloadRoot, { recursive: true });
+  fs.mkdirSync(tempDir, { recursive: true });
+  fs.writeFileSync(path.join(root, OWNER_FILE), String(process.pid), 'utf-8');
+  liveRoots.add(root);
 
   const settings = {
     downloadRoot,
@@ -43,7 +128,49 @@ export function makeTempProfile(name) {
     launchAtStartup: false
   };
   fs.writeFileSync(path.join(userData, 'settings.json'), JSON.stringify(settings, null, 2), 'utf-8');
-  return { root, userData, downloadRoot };
+  return { root, userData, downloadRoot, tempDir };
+}
+
+// Removes a profile's root. Call it after every process that used the root has been stopped.
+// Throws (listing what is left) when the root cannot be removed, so a leak fails the run.
+export function cleanupProfile(profile) {
+  if (!profile || !profile.root) return;
+  removeDir(profile.root);
+  if (fs.existsSync(profile.root)) {
+    let left = [];
+    try {
+      left = fs.readdirSync(profile.root);
+    } catch {
+      // yoksay
+    }
+    throw new Error(`Geçici profil silinemedi: ${profile.root} (kalan: ${left.join(', ') || '?'})`);
+  }
+  liveRoots.delete(profile.root);
+}
+
+// Last resort when the test process exits without reaching its `after` hooks.
+process.on('exit', () => {
+  for (const root of liveRoots) {
+    try {
+      fs.rmSync(root, { recursive: true, force: true });
+    } catch {
+      // yoksay
+    }
+  }
+});
+
+// The run root's private temp dir for a path inside a root (user data or an Edge profile).
+function tempEnvFor(dir) {
+  if (!dir) return null;
+  for (const root of liveRoots) {
+    const rel = path.relative(root, dir);
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+      const tempDir = path.join(root, 'tmp');
+      fs.mkdirSync(tempDir, { recursive: true });
+      return { TEMP: tempDir, TMP: tempDir };
+    }
+  }
+  return null;
 }
 
 // Electron 45 downloads its binary lazily (on first require), not in postinstall, so a fresh
@@ -62,58 +189,48 @@ export function launchApp({ userData, cdpPort, env } = {}) {
   const args = packagedExe ? [] : [appDir];
   if (userData) args.push(`--user-data-dir=${userData}`);
   if (cdpPort !== undefined && cdpPort !== null) args.push(`--remote-debugging-port=${cdpPort}`);
-  return spawnLogged(exe, args, env);
+  const tempEnv = tempEnvFor(userData);
+  return spawnLogged(exe, args, tempEnv || env ? { ...tempEnv, ...env } : undefined);
 }
 
-export async function stopApp(proc) {
+// Stops a process and everything it started. On Windows the whole tree is killed while the parent
+// is still alive: killing only the parent (the old proc.kill()) left yt-dlp running as an orphan
+// that held its files open, and with the Portable exe the parent is only the self-extracting stub.
+// graceful: first ask the windows to close (taskkill without /F, like a user closing the app), so
+// the app and the Portable stub run their own exit code; force-kill the tree after 10 s.
+export async function stopApp(proc, { graceful = false } = {}) {
   if (!proc || proc.exitCode !== null) return;
-  await new Promise((resolve) => {
-    let settled = false;
-    let killTimer = null;
-    let safetyTimer = null;
+  const exited = new Promise((resolve) => proc.once('exit', resolve));
+  const waitExit = (ms) => Promise.race([exited.then(() => true), delay(ms).then(() => false)]);
+  const taskkill = (args) =>
+    new Promise((resolve) => {
+      const killer = spawn('taskkill', args, { windowsHide: true, stdio: 'ignore' });
+      killer.once('exit', resolve);
+      killer.once('error', resolve);
+    });
 
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      if (killTimer) clearTimeout(killTimer);
-      if (safetyTimer) clearTimeout(safetyTimer);
-      resolve();
-    };
-
-    proc.once('exit', finish);
+  if (process.platform !== 'win32') {
     try {
       proc.kill();
     } catch {
-      finish();
       return;
     }
+    if (await waitExit(5000)) return;
+    try {
+      proc.kill('SIGKILL');
+    } catch {
+      // yoksay
+    }
+    await waitExit(5000);
+    return;
+  }
 
-    killTimer = setTimeout(() => {
-      if (proc.exitCode !== null) {
-        finish();
-        return;
-      }
-      try {
-        if (process.platform === 'win32') {
-          const killer = spawn('taskkill', ['/PID', String(proc.pid), '/T', '/F'], {
-            windowsHide: true,
-            stdio: 'ignore'
-          });
-          killer.once('exit', finish);
-          killer.once('error', finish);
-        } else {
-          try {
-            proc.kill('SIGKILL');
-          } catch {
-            // yoksay
-          }
-        }
-      } catch {
-        finish();
-      }
-      if (!settled) safetyTimer = setTimeout(finish, 5000);
-    }, 5000);
-  });
+  if (graceful) {
+    await taskkill(['/PID', String(proc.pid), '/T']);
+    if (await waitExit(10000)) return;
+  }
+  await taskkill(['/PID', String(proc.pid), '/T', '/F']);
+  await waitExit(10000);
 }
 
 export async function findBridge(timeoutMs = 60000) {
@@ -439,7 +556,7 @@ export function startEdge({ extensionDir, profileDir, port }) {
     `--load-extension=${extensionDir}`,
     'about:blank'
   ];
-  return spawnLogged(edgePath, args);
+  return spawnLogged(edgePath, args, tempEnvFor(profileDir) || undefined);
 }
 
 export async function findExtensionId(port) {
