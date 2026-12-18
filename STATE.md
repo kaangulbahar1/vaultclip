@@ -2,6 +2,9 @@
 
 **Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.2.0 (güvenlik sürümü: Electron 45, sertleştirme, eklenti düzeltmeleri).
 
+## Sprint 0 brief tekrar geldi (2026-12-19)
+Sprint 0 görevi (yalnız etiketten yayın, her PR'da CI, v1.1 işleri backlog'da, uygulama ikonu) yeniden gönderildi; hepsi zaten main'de. Hiçbir şey yeniden yapılmadı, karar D-023. İkon v1.2.1 Setup, Portable ve win-unpacked exe'lerinde gömülü (çıkarılıp bakıldı). Değişmeyen ağaçta testler tekrar koşuldu: lint + typecheck temiz, `npm test` = vitest 61/61 + node 38/38, `npm run test:e2e` = uygulama 18/18 + eski motor 1/1 + Edge eklentisi 7/7.
+
 ## Sprint 1 tamam: v1.2.1 (2026-12-18)
 **Hedef:** STATE'teki 3 adım (VC-051, VC-004, VC-002), sonra RELEASE.md ile v1.2.1. Bunların dışında yeni iş açılmadı; yeni bulgular `docs/BACKLOG.md`'de (VC-053..058).
 Dal: `sprint-1/vc-051-004-002`, PR #4 (tek PR, karar D-016).
