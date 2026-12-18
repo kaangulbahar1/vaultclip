@@ -229,8 +229,13 @@ async function main() {
 
     // 19: küçük resim yüklenirken iskelet. Görsel istekleri CDP Fetch ile bekletilir, sonra serbest bırakılır.
     const pausedImages = [];
+    let releaseImages = false;
+    // Requests that arrive after the screenshot (lazy images) are let through at once; otherwise they
+    // would stay paused forever (seen with Electron 45).
     const stopListening = cdp1.onEvent((method, params) => {
-      if (method === 'Fetch.requestPaused') pausedImages.push(params.requestId);
+      if (method !== 'Fetch.requestPaused') return;
+      if (releaseImages) void cdp1.send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {});
+      else pausedImages.push(params.requestId);
     });
     await cdp1.send('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Image', requestStage: 'Request' }] });
     await switchTab(cdp1, 1, '.lib-card', 'Kütüphane');
@@ -240,15 +245,16 @@ async function main() {
     );
     await delay(500);
     await shot(cdp1, '19-iskelet.png');
+    releaseImages = true;
     for (const requestId of pausedImages) {
       await cdp1.send('Fetch.continueRequest', { requestId }).catch(() => {});
     }
-    stopListening();
-    await cdp1.send('Fetch.disable');
     await waitFor(
       () => cdp1.evaluate(`Boolean(document.querySelector('.lib-card .lib-thumb-img.is-loaded'))`),
       { timeoutMs: 10000, intervalMs: 100, label: 'küçük resmin iskeletten devralması' }
     );
+    stopListening();
+    await cdp1.send('Fetch.disable');
 
     // 07: kütüphane
     await delay(1500);

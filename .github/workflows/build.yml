@@ -116,7 +116,11 @@ jobs:
 
   # The macOS package is built so packaging regressions show up, but it is not published until it has
   # been verified on a real Mac (backlog VC-016, docs/DECISIONS.md D-006).
+  # Hosted macOS runners were not assigned within the timeout on this account (runs cancelled after
+  # 15 min with no steps), so the job runs only on manual dispatch and never fails the release run.
   build-macos:
+    if: github.event_name == 'workflow_dispatch'
+    continue-on-error: true
     runs-on: macos-latest
     timeout-minutes: 45
     steps:

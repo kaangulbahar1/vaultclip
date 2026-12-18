@@ -34,14 +34,16 @@ async function findBridgeBase() {
 }
 
 async function requestBridge(base, path, options = {}) {
+  const { withStatus, ...fetchOptions } = options;
   const resp = await fetch(`${base}${path}`, {
-    ...options,
+    ...fetchOptions,
     headers: {
       'Content-Type': 'application/json',
-      ...(options.headers || {})
+      ...(fetchOptions.headers || {})
     }
   });
-  return resp.json();
+  const data = await resp.json();
+  return withStatus ? { status: resp.status, data } : data;
 }
 
 async function fetchBridge(path, options = {}) {
@@ -94,7 +96,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         const defaults = await getDefaults();
         const collection = message.collection || defaults.collection;
         const format = message.format || defaults.format;
-        const data = await fetchBridge('/download', {
+        const { status, data } = await fetchBridge('/download', {
+          withStatus: true,
           method: 'POST',
           body: JSON.stringify({
             url: message.url,
@@ -103,7 +106,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             tags: message.tags || []
           })
         });
-        sendResponse({ ok: Boolean(data.ok), data });
+        // 400 = the app refused this link (not a video page); its reason is in the app's language.
+        // Other errors (403 trust check, 429 rate limit) keep the generic failure.
+        const rejected = !data.ok && status === 400;
+        sendResponse({ ok: Boolean(data.ok), data, rejected, error: data.ok ? undefined : data.error });
       } catch {
         sendResponse({ ok: false, error: 'VaultClip Desktop is offline. Open VaultClip app first.' });
       }

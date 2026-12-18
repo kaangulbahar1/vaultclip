@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { AppSettings, EnqueueRequest, LibraryItem } from '../shared/types';
+import { isAllowedUserFile, isInsideDir, isSafeExternalUrl } from './guards';
 import { LocalBridgeServer } from './bridge';
 import { DownloadManager, getUniqueFilePath, moveFileSafe } from './downloader';
 import { DownloadEngine } from './engine';
@@ -136,8 +137,21 @@ function createWindow(): void {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      sandbox: true
     }
+  });
+
+  // The window only ever shows the bundled UI. Links open in the user's browser; any attempt to
+  // navigate the app window elsewhere or to open a new Electron window is refused.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (isSafeExternalUrl(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    const devUrl = process.env.VITE_DEV_SERVER_URL;
+    const internal = url.startsWith('file://') || (devUrl ? url.startsWith(devUrl) : false);
+    if (!internal) event.preventDefault();
   });
 
   const devUrl = process.env.VITE_DEV_SERVER_URL;
@@ -171,22 +185,42 @@ function broadcastLibrary(): void {
   }
 }
 
+async function readClipboardText(): Promise<string> {
+  try {
+    return (await clipboard.readText()).trim();
+  } catch {
+    return '';
+  }
+}
+
 function startClipboardWatcher(): void {
-  lastClipboardText = clipboard.readText().trim();
+  // Electron 45: clipboard reads are asynchronous. A tick is skipped while the previous read is pending.
+  let reading = true;
+  void readClipboardText().then((text) => {
+    lastClipboardText = text;
+    reading = false;
+  });
   clipboardTimer = setInterval(() => {
     const settings = store.getSettings();
-    if (!settings.autoWatchClipboard) return;
-    const current = clipboard.readText().trim();
-    if (!current || current === lastClipboardText) return;
-    lastClipboardText = current;
-    if (isSupportedSocialUrl(current)) {
-      downloader.enqueue({
-        url: current,
-        collection: settings.defaultCollection,
-        format: settings.defaultFormat,
-        source: 'clipboard'
+    if (!settings.autoWatchClipboard || reading) return;
+    reading = true;
+    void readClipboardText()
+      .then((current) => {
+        if (!current || current === lastClipboardText) return;
+        lastClipboardText = current;
+        if (isSupportedSocialUrl(current)) {
+          const latest = store.getSettings();
+          downloader.enqueue({
+            url: current,
+            collection: latest.defaultCollection,
+            format: latest.defaultFormat,
+            source: 'clipboard'
+          });
+        }
+      })
+      .finally(() => {
+        reading = false;
       });
-    }
   }, 1200);
 }
 
@@ -200,17 +234,21 @@ function applyLoginItem(openAtLogin: boolean): void {
 
 function registerGlobalShortcuts(): void {
   try {
-    globalShortcut.register('CommandOrControl+Shift+V', () => {
-      const url = normalizeLinkToken(clipboard.readText());
-      if (url) {
-        const settings = store.getSettings();
-        downloader.enqueue({
-          url,
-          collection: settings.defaultCollection,
-          format: settings.defaultFormat,
-          source: 'clipboard'
-        });
-      } else {
+    globalShortcut.register('CommandOrControl+Shift+V', async () => {
+      try {
+        const url = normalizeLinkToken(await readClipboardText());
+        if (url) {
+          const settings = store.getSettings();
+          downloader.enqueue({
+            url,
+            collection: settings.defaultCollection,
+            format: settings.defaultFormat,
+            source: 'clipboard'
+          });
+        } else {
+          showMainWindow();
+        }
+      } catch {
         showMainWindow();
       }
     });
@@ -329,13 +367,26 @@ function registerIpcHandlers(): void {
     return result.filePaths[0];
   });
 
+  // Renderer-supplied paths are limited to the download root and library files (guards.ts).
+  const allowedFile = (filePath: unknown): filePath is string =>
+    typeof filePath === 'string' &&
+    isAllowedUserFile(
+      filePath,
+      store.getSettings().downloadRoot,
+      store.getLibrary().map((item) => item.filePath)
+    );
+
   ipcMain.handle('shell:openFolder', async (_e, folderPath: string) => {
+    const root = store.getSettings().downloadRoot;
+    if (typeof folderPath !== 'string' || !isInsideDir(folderPath, root)) {
+      throw new Error('Folder is outside the download folder');
+    }
     fs.mkdirSync(folderPath, { recursive: true });
     await shell.openPath(folderPath);
   });
 
   ipcMain.handle('shell:openFile', async (_e, filePath: string) => {
-    if (!fs.existsSync(filePath)) {
+    if (!allowedFile(filePath) || !fs.existsSync(filePath)) {
       throw new Error('File not found');
     }
     await shell.openPath(filePath);
@@ -351,6 +402,7 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('shell:revealFile', (_e, filePath: string) => {
+    if (!allowedFile(filePath)) return;
     if (fs.existsSync(filePath)) {
       shell.showItemInFolder(filePath);
     } else {
@@ -360,22 +412,25 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('shell:copyFileToClipboard', async (_e, filePath: string) => {
-    if (!fs.existsSync(filePath)) {
+    if (!allowedFile(filePath) || !fs.existsSync(filePath)) {
       throw new Error('File not found');
     }
     if (process.platform === 'darwin') {
       const escaped = filePath.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
       await execFileAsync('osascript', ['-e', `set the clipboard to (POSIX file "${escaped}")`]);
     } else if (process.platform === 'win32') {
-      const escaped = filePath.replace(/'/g, "''");
-      await execFileAsync('powershell', ['-NoProfile', '-Command', `Set-Clipboard -Path '${escaped}'`]);
+      // The path goes through an environment variable, never into the command text: PowerShell also
+      // treats curly quotes (’ ‘) as quotes, so escaping only ' allowed injection via a video title.
+      await execFileAsync('powershell', ['-NoProfile', '-Command', 'Set-Clipboard -LiteralPath $env:VAULTCLIP_COPY_PATH'], {
+        env: { ...process.env, VAULTCLIP_COPY_PATH: filePath }
+      });
     } else {
-      clipboard.writeText(filePath);
+      await clipboard.writeText(filePath);
     }
   });
 
   ipcMain.handle('shell:openExternal', async (_e, url: string) => {
-    if (url.startsWith('http://') || url.startsWith('https://')) {
+    if (isSafeExternalUrl(url)) {
       await shell.openExternal(url);
     }
   });
@@ -447,7 +502,6 @@ if (gotLock) {
     setTimeout(() => {
       void backfillThumbnails(store, engine, thumbsDir, 2)
         .then((r) => {
-          console.log('[thumbs] backfill', r);
           if (r.created > 0) broadcastLibrary();
         })
         .catch(() => {});

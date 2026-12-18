@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AppSettings, DownloadFormat, DownloadJob, EnqueueRequest, LibraryItem } from '../shared/types';
+import { cleanCollection, cleanFormat, cleanTags } from './guards';
 import type { DownloadEngine, VideoMetadata } from './engine';
 import { buildOrganizedPath, detectPlatform, extractVideoKey } from './organizer';
 import { matchThumbnail } from './parse';
@@ -288,12 +289,13 @@ export class DownloadManager {
   }
 
   enqueue(req: EnqueueRequest): DownloadJob {
-    const cleanUrl = req.url.trim();
+    const cleanUrl = String(req.url || '').trim().slice(0, 2048);
     const settings = this.store.getSettings();
     const platform = detectPlatform(cleanUrl);
-    const collection = (req.collection || settings.defaultCollection || 'Inbox').trim();
-    const format = req.format || settings.defaultFormat || 'mp4';
-    const tags = Array.isArray(req.tags) ? req.tags.filter(Boolean) : [];
+    // Requests also arrive from the extension over the bridge: never trust their shape.
+    const collection = cleanCollection(req.collection, (settings.defaultCollection || 'Inbox').trim());
+    const format = cleanFormat(req.format, settings.defaultFormat || 'mp4');
+    const tags = cleanTags(req.tags);
     const source = req.source || 'app';
 
     // Geçersiz adres ya da desteklenmeyen site: iş başlatmadan anlaşılır bir başarısız kayıt oluştur.

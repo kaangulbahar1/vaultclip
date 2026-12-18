@@ -32,6 +32,7 @@ import type {
   Platform,
   VideoQuality
 } from '../shared/types';
+import { cookieBrowsersFor } from '../shared/cookies';
 import { checkLinks } from '../shared/links';
 
 type Tab = 'download' | 'library' | 'settings';
@@ -125,6 +126,8 @@ const STRINGS = {
     quality720: 'En çok 720p',
     cookies: 'Tarayıcı Çerezleri (Otomatik)',
     cookiesNone: 'Yok',
+    cookiesWindowsHint:
+      "Windows'ta Chrome, Edge ve Brave çerezleri okunamıyor. Bu tarayıcılarda girişli gönderiler için bir cookies.txt dışa aktarıp (ör. 'Get cookies.txt' eklentisiyle) aşağıdan seç.",
     cookiesFile: 'Çerez dosyası (cookies.txt) — yalnız girişle görülen gönderiler için',
     chooseFile: 'Dosya Seç',
     clear: 'Temizle',
@@ -242,6 +245,8 @@ const STRINGS = {
     quality720: 'Up to 720p',
     cookies: 'Browser Cookies (Auto)',
     cookiesNone: 'None',
+    cookiesWindowsHint:
+      "On Windows, Chrome, Edge and Brave cookies can't be read. For logged-in posts from those browsers, export a cookies.txt (e.g. with a 'Get cookies.txt' extension) and choose it below.",
     cookiesFile: 'Cookies file (cookies.txt) — only for posts that need login',
     chooseFile: 'Choose File',
     clear: 'Clear',
@@ -284,6 +289,16 @@ const ACTIVE_JOB_STATUSES = new Set<DownloadJob['status']>([
   'downloading',
   'organizing'
 ]);
+
+const COOKIE_BROWSER_LABELS: Record<CookiesBrowser, string> = {
+  none: '',
+  chrome: 'Google Chrome',
+  brave: 'Brave',
+  edge: 'Microsoft Edge',
+  safari: 'Safari',
+  firefox: 'Firefox'
+};
+const cookieBrowsers = cookieBrowsersFor(window.vaultclip?.platform ?? '');
 
 function formatBytes(bytes: number): string {
   if (!bytes) return '0 MB';
@@ -1403,16 +1418,16 @@ export default function App() {
                 <label className="field-label">{t.cookies}</label>
                 <select
                   className="select"
-                  value={settings.cookiesBrowser}
+                  value={cookieBrowsers.includes(settings.cookiesBrowser) ? settings.cookiesBrowser : 'none'}
                   onChange={(e) => void updateSettings({ cookiesBrowser: e.target.value as CookiesBrowser })}
                 >
-                  <option value="none">{t.cookiesNone}</option>
-                  <option value="chrome">Google Chrome</option>
-                  <option value="brave">Brave</option>
-                  <option value="edge">Microsoft Edge</option>
-                  <option value="safari">Safari</option>
-                  <option value="firefox">Firefox</option>
+                  {cookieBrowsers.map((b) => (
+                    <option key={b} value={b}>
+                      {b === 'none' ? t.cookiesNone : COOKIE_BROWSER_LABELS[b]}
+                    </option>
+                  ))}
                 </select>
+                {window.vaultclip.platform === 'win32' && <div className="hint">{t.cookiesWindowsHint}</div>}
               </div>
 
               <div className="field">

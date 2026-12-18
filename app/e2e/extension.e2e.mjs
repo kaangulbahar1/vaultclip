@@ -33,7 +33,7 @@ if (!hasEdge) {
 async function readPageState(page) {
   try {
     const state = await page.evaluate(`(() => {
-      const btn = document.querySelector('.vaultclip-btn');
+      const btn = (Array.from(document.querySelectorAll('.vaultclip-btn')).find((b) => b.style.display !== 'none' && b.getBoundingClientRect().width > 0) || document.querySelector('.vaultclip-btn'));
       return {
         title: document.title || '',
         buttonText: btn ? (btn.textContent || '').trim() : '(buton yok)',
@@ -145,7 +145,7 @@ describe(
         await waitFor(
           () =>
             page
-              .evaluate(`Boolean(document.querySelector('.vaultclip-btn'))`)
+              .evaluate(`Boolean((Array.from(document.querySelectorAll('.vaultclip-btn')).find((b) => b.style.display !== 'none' && b.getBoundingClientRect().width > 0) || document.querySelector('.vaultclip-btn')))`)
               .then((value) => value === true),
           {
             timeoutMs: 45000,
@@ -160,7 +160,7 @@ describe(
               page
                 .evaluate(`(() => {
                   const now = Date.now();
-                  const btn = document.querySelector('.vaultclip-btn');
+                  const btn = (Array.from(document.querySelectorAll('.vaultclip-btn')).find((b) => b.style.display !== 'none' && b.getBoundingClientRect().width > 0) || document.querySelector('.vaultclip-btn'));
                   if (!btn || !window.__vcStableBtn || window.__vcStableBtn !== btn || !window.__vcStableBtn.isConnected) {
                     if (btn) {
                       window.__vcStableBtn = btn;
@@ -185,7 +185,7 @@ describe(
         }
 
         const hit = await page.evaluate(`(async () => {
-          const btn = document.querySelector('.vaultclip-btn');
+          const btn = (Array.from(document.querySelectorAll('.vaultclip-btn')).find((b) => b.style.display !== 'none' && b.getBoundingClientRect().width > 0) || document.querySelector('.vaultclip-btn'));
           if (!btn) return { ok: false, kind: 'missing' };
           btn.scrollIntoView({ block: 'center', inline: 'center' });
           await new Promise((resolve) => setTimeout(resolve, 500));
@@ -246,9 +246,12 @@ describe(
           throw new Error(`${label} Save butonu bulunamadı`);
         }
         if (hit.kind === 'notVisible') {
-          throw new Error(
+          const err = new Error(
             `${label} Save butonu görünür değil: rect=${JSON.stringify(hit.rect)}, viewport=${hit.viewport.width}x${hit.viewport.height}`
           );
+          // The site laid the post out without a sized video (seen on X, 2026-12-18); retried before any click.
+          err.notVisible = true;
+          throw err;
         }
         if (hit.kind === 'covered') {
           throw new Error(
@@ -348,13 +351,29 @@ describe(
         const info = page
           ? await readPageState(page)
           : { title: '(sekme yok)', buttonText: '(yok)', buttonTitle: '' };
+        // The app's own view of the job, so a stall can be placed: no job (click/bridge), queued or
+        // fetching_info (metadata), downloading (yt-dlp), failed (site error).
+        let appJob = '(okunamadı)';
+        try {
+          const jobs = (await appCdp.evaluate('window.vaultclip.getJobs()')) || [];
+          const job = jobs.find((j) => j && j.platform === platform && j.source === 'extension');
+          appJob = job
+            ? `status=${job.status} progress=${job.progress} created=${job.createdAt} error=${job.error || '-'}`
+            : `iş yok (uygulamada ${jobs.length} iş)`;
+        } catch {
+          // yoksay
+        }
         const wrapped = new Error(
-          `${label} Save butonu testi başarısız: ${err.message} | sayfa başlığı: "${info.title}", buton metni: "${info.buttonText}", buton title: "${info.buttonTitle}"`
+          `${label} Save butonu testi başarısız: ${err.message} | uygulamadaki iş: ${appJob} | buton metni: "${info.buttonText}", buton title: "${info.buttonTitle}", sayfa başlığı: "${info.title}"`
         );
         const genericTikTok = /make your day/i.test(String(info.title || ''));
         const xNotRendered = platform === 'twitter' && info.articles === 0;
-        wrapped.retryable = !clicked && (genericTikTok || xNotRendered);
-        wrapped.retryReason = genericTikTok ? 'genel "Make Your Day" sayfası geldi' : 'X gönderiyi çizmedi (article yok)';
+        wrapped.retryable = !clicked && (genericTikTok || xNotRendered || Boolean(err.notVisible));
+        wrapped.retryReason = genericTikTok
+          ? 'genel "Make Your Day" sayfası geldi'
+          : xNotRendered
+            ? 'X gönderiyi çizmedi (article yok)'
+            : 'Save butonu hiç görünür olmadı (video alanı çizilmedi)';
         throw wrapped;
       } finally {
         if (page) {
@@ -429,6 +448,33 @@ describe(
         expectedFolder: path.join('X-Twitter', '@MesoMax919'),
         label: 'X'
       });
+    });
+
+    test('5. Video olmayan sekme: uygulamanın nedeni açılır pencerede görünür, iş açılmaz', async () => {
+      // The popup page itself is the active tab here, so "Save Current Tab" sends a chrome-extension:// URL.
+      const before = ((await appCdp.evaluate('window.vaultclip.getJobs()')) || []).length;
+      const page = await openTab(EDGE_PORT, `chrome-extension://${extensionId}/popup.html`);
+      try {
+        // popup.js sends the active tab's URL: make sure that is this popup tab.
+        await page.send('Page.bringToFront');
+        await waitFor(
+          () => page.evaluate(`((document.querySelector('#status-pill') || {}).textContent || '').trim() === 'Connected'`),
+          { timeoutMs: 20000, intervalMs: 300, label: 'popup bağlı' }
+        );
+        await page.evaluate(`document.querySelector('#download-tab-btn').click()`);
+        const msg = await waitFor(
+          async () => {
+            const text = await page.evaluate(`(document.querySelector('#tab-msg') || {}).textContent || ''`);
+            return text.includes('video linki değil') ? text : null;
+          },
+          { timeoutMs: 10000, intervalMs: 200, label: 'açılır pencerede uygulamanın nedeni' }
+        );
+        assert.ok(msg, 'neden metni görünmeli');
+        const after = ((await appCdp.evaluate('window.vaultclip.getJobs()')) || []).length;
+        assert.equal(after, before, 'reddedilen sekme iş satırı açmamalı');
+      } finally {
+        page.close();
+      }
     });
   }
 );

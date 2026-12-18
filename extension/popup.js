@@ -52,6 +52,8 @@ formatSelect.addEventListener('change', async () => {
 downloadTabBtn.addEventListener('click', async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab || !tab.url) return;
+  const tabMsg = document.getElementById('tab-msg');
+  if (tabMsg) tabMsg.textContent = '';
   downloadTabBtn.disabled = true;
   downloadTabBtn.textContent = 'Sending...';
   const res = await chrome.runtime.sendMessage({
@@ -60,11 +62,14 @@ downloadTabBtn.addEventListener('click', async () => {
     collection: collectionSelect.value,
     format: formatSelect.value
   });
-  downloadTabBtn.textContent = res && res.ok ? 'Queued ✓' : 'Failed';
+  downloadTabBtn.textContent = res && res.ok ? 'Queued ✓' : res && res.rejected ? "Can't save" : 'Failed';
+  // Show the app's reason (TR/EN) when it refused the link, e.g. this tab is not a video page.
+  if (tabMsg) tabMsg.textContent = res && res.rejected && res.error ? res.error : '';
   setTimeout(() => {
     downloadTabBtn.disabled = false;
     downloadTabBtn.textContent = 'Save Current Tab';
-  }, 1500);
+    if (tabMsg) tabMsg.textContent = '';
+  }, res && res.rejected ? 4000 : 1500);
 });
 
 void init();

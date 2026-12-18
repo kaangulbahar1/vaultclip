@@ -122,3 +122,37 @@ export function checkLinks(text: string): { checks: LinkCheck[]; hasNonLinkText:
 
   return { checks, hasNonLinkText };
 }
+
+/**
+ * Why a link sent by the extension cannot be downloaded, in the user's language, or null when it can.
+ * The bridge answers with this instead of opening a failed job row (QA 2026-12-17 F2/F3), using the
+ * same rules and wording as the app's inline warning under the link box.
+ */
+export function linkProblem(rawUrl: string, language: 'tr' | 'en'): string | null {
+  const tr = language === 'tr';
+  const url = normalizeLinkToken(String(rawUrl || ''));
+  if (!url || !/^https?:\/\//i.test(url)) {
+    return tr
+      ? 'Bu bir video linki değil. Videonun kendi sayfasında Kaydet\'e bas.'
+      : "That's not a video link. Use Save on the video's own page.";
+  }
+  const { checks } = checkLinks(url);
+  const status = checks[0]?.status ?? 'unsupported_site';
+  if (status === 'unsupported_site') {
+    let host = url;
+    try {
+      host = new URL(url).hostname;
+    } catch {
+      // keep the raw text
+    }
+    return tr
+      ? `Bu link desteklenmiyor: ${host}. VaultClip X, TikTok ve Instagram videolarını indirir.`
+      : `This link isn't supported: ${host}. VaultClip downloads X, TikTok and Instagram videos.`;
+  }
+  if (status === 'not_a_video') {
+    return tr
+      ? 'Bu link bir videoya gitmiyor. Profil ya da ana sayfa değil, videonun kendi linkini kopyala.'
+      : "This link doesn't point to a video. Copy the video's own link, not a profile or home page.";
+  }
+  return null;
+}

@@ -26,14 +26,18 @@
         rect.width === 0 ||
         rect.height === 0 ||
         rect.bottom <= 0 ||
-        rect.top >= window.innerHeight
+        rect.top >= window.innerHeight ||
+        // Off-screen sideways too: TikTok keeps preview videos in carousels left/right of the viewport.
+        rect.right < 80 ||
+        rect.left > window.innerWidth - 80
       ) {
         btn.style.display = 'none';
         continue;
       }
       btn.style.display = '';
       btn.style.top = `${Math.max(rect.top, 0) + 12}px`;
-      btn.style.left = `${rect.right - btn.offsetWidth - 12}px`;
+      const right = Math.min(rect.right, window.innerWidth);
+      btn.style.left = `${Math.max(right - btn.offsetWidth - 12, 4)}px`;
     }
   }
 
@@ -65,38 +69,64 @@
     });
   }
 
-  function pollJobUntilDone(btn, jobId) {
-    let attempts = 0;
-    const timer = setInterval(async () => {
-      attempts += 1;
-      if (attempts > 40) {
-        clearInterval(timer);
-        return;
-      }
-      const res = await sendMessage({ type: 'GET_STATUS' });
-      if (!res || !res.ok || !res.data?.jobs) return;
-      const job = res.data.jobs.find((j) => j.id === jobId);
-      if (!job) return;
+  function markSaved(btn) {
+    btn.textContent = 'Saved ✓';
+    btn.classList.remove('error');
+    btn.classList.add('saved');
+  }
 
-      if (job.status === 'completed' || job.status === 'duplicate') {
-        clearActiveJob(jobId);
-        btn.textContent = 'Saved ✓';
-        btn.classList.remove('error');
-        btn.classList.add('saved');
-        clearInterval(timer);
-      } else if (job.status === 'failed') {
-        clearActiveJob(jobId);
+  // Follows the job until it ends (rules in poll.js). url lets it ask the library when the job
+  // has left the app's recent list (removed, or the app restarted).
+  function pollJobUntilDone(btn, jobId, url) {
+    const { POLL_MS, nextStep } = globalThis.VaultClipPoll;
+    const startedAt = Date.now();
+    let busy = false;
+
+    const finish = () => {
+      clearInterval(timer);
+      clearActiveJob(jobId);
+    };
+
+    async function pollOnce() {
+      const res = await sendMessage({ type: 'GET_STATUS' });
+      const job = res && res.ok && res.data?.jobs ? res.data.jobs.find((j) => j.id === jobId) : undefined;
+      const step = nextStep(job, Date.now() - startedAt);
+      if (step.state === 'timeout') {
+        finish();
+        btn.textContent = 'Open App';
+        btn.title = 'Still working? Check the VaultClip app.';
+      } else if (step.state === 'missing') {
+        if (!url || !res || !res.ok) return;
+        const check = await sendMessage({ type: 'CHECK_URL', url });
+        if (check && check.ok && check.data?.exists) {
+          finish();
+          markSaved(btn);
+        }
+      } else if (step.state === 'saved') {
+        finish();
+        markSaved(btn);
+      } else if (step.state === 'failed') {
+        finish();
         btn.textContent = 'Failed';
         btn.classList.remove('saved');
         btn.classList.add('error');
         btn.title = job.error || 'Download failed';
-        clearInterval(timer);
-      } else if (job.status === 'downloading') {
+      } else if (step.state === 'progress') {
         btn.textContent = `${job.progress}%`;
-      } else if (job.status === 'organizing') {
+      } else if (step.state === 'organizing') {
         btn.textContent = 'Saving...';
       }
-    }, 1500);
+    }
+
+    const timer = setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        await pollOnce();
+      } finally {
+        busy = false;
+      }
+    }, POLL_MS);
   }
 
   function createButton(getUrl, extraClass = '') {
@@ -109,7 +139,7 @@
     const activeJobId = initialUrl ? activeJobs.get(initialUrl) : null;
     if (activeJobId) {
       btn.textContent = 'Queued...';
-      pollJobUntilDone(btn, activeJobId);
+      pollJobUntilDone(btn, activeJobId, initialUrl);
     } else if (initialUrl) {
       void sendMessage({ type: 'CHECK_URL', url: initialUrl }).then((res) => {
         if (res && res.ok && res.data?.exists) {
@@ -142,11 +172,16 @@
         } else if (job?.id) {
           activeJobs.set(targetUrl, job.id);
           btn.textContent = 'Queued...';
-          pollJobUntilDone(btn, job.id);
+          pollJobUntilDone(btn, job.id, targetUrl);
         } else {
           btn.textContent = 'Queued ✓';
           btn.classList.add('saved');
         }
+      } else if (res?.rejected) {
+        // The app answered but refused the link; its reason is already in the app's language.
+        btn.textContent = "Can't save";
+        btn.classList.add('error');
+        btn.title = res.error || '';
       } else {
         btn.textContent = 'Open App';
         btn.classList.add('error');
@@ -239,48 +274,6 @@
     }
   }
 
-  function scanYouTube() {
-    if (window.location.pathname.startsWith('/shorts/')) {
-      const players = document.querySelectorAll(`ytd-reel-video-renderer:not([${PROCESSED_ATTR}])`);
-      for (const p of players) {
-        p.setAttribute(PROCESSED_ATTR, '1');
-        const actions = p.querySelector('#actions') || p;
-        const btn = createButton(() => window.location.href);
-        btn.style.marginTop = '8px';
-        actions.appendChild(btn);
-      }
-    } else if (window.location.pathname === '/watch') {
-      const bar = document.querySelector(`#top-level-buttons-computed:not([${PROCESSED_ATTR}])`);
-      if (bar) {
-        bar.setAttribute(PROCESSED_ATTR, '1');
-        const btn = createButton(() => window.location.href);
-        btn.style.marginLeft = '8px';
-        bar.appendChild(btn);
-      }
-    }
-  }
-
-  function scanReddit() {
-    const posts = document.querySelectorAll(`shreddit-post:not([${PROCESSED_ATTR}]), [data-testid="post-container"]:not([${PROCESSED_ATTR}])`);
-    for (const post of posts) {
-      const anchor = post.querySelector('video, shreddit-player');
-      if (!anchor) continue;
-      post.setAttribute(PROCESSED_ATTR, '1');
-
-      const getRedditUrl = () => {
-        const link = post.querySelector('a[href*="/comments/"]');
-        if (link) {
-          const href = link.getAttribute('href');
-          if (href) return new URL(href, window.location.origin).toString();
-        }
-        return window.location.href;
-      };
-
-      const btn = createButton(getRedditUrl, 'vaultclip-floating');
-      addFloatingButton(btn, anchor);
-    }
-  }
-
   function scanPage() {
     const host = window.location.hostname;
     if (host.includes('x.com') || host.includes('twitter.com')) {
@@ -289,10 +282,6 @@
       scanInstagram();
     } else if (host.includes('tiktok.com')) {
       scanTikTok();
-    } else if (host.includes('youtube.com')) {
-      scanYouTube();
-    } else if (host.includes('reddit.com')) {
-      scanReddit();
     }
   }
 

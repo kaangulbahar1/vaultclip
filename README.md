@@ -17,7 +17,7 @@ X (Twitter), Instagram ve TikTok videolarını **tek tıkla** veya **link yapı�
 ## Kurulum & Çalıştırma
 
 ### Windows'ta kullanım (önerilen)
-1. `VaultClip-Setup-1.1.0.exe` dosyasına çift tıklayın. Kurulum soru sormadan biter ve VaultClip açılır (yönetici izni gerekmez). Kurmadan kullanmak isterseniz `VaultClip-Portable-1.1.0.exe` doğrudan çalışır.
+1. `VaultClip-Setup-1.2.0.exe` dosyasına çift tıklayın. Kurulum soru sormadan biter ve VaultClip açılır (yönetici izni gerekmez). Kurmadan kullanmak isterseniz `VaultClip-Portable-1.2.0.exe` doğrudan çalışır.
 2. Windows "Windows kişisel bilgisayarınızı korudu" derse **Ek bilgi > Yine de çalıştır**'a tıklayın (uygulama henüz imzalı değil).
 3. İlk açılışta indirme motoru (yt-dlp) kendiliğinden kurulur; birkaç saniye sürer.
 4. X, Instagram ya da TikTok video linkini kopyalayıp uygulamadaki kutuya yapıştırın. Videolar `Videolar\VaultClip\Platform\@kullanıcı\YYYY-AA\` altına iner.

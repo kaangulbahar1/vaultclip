@@ -1,12 +1,31 @@
 # VaultClip — Durum
 
-**Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.1.0 (ikon + ilk açılış deneyimi).
+**Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.2.0 (güvenlik sürümü: Electron 45, sertleştirme, eklenti düzeltmeleri).
 
 ## Süreç (2026-12-17, Sprint 0)
 Proje artık Tier A sürecinde: `docs/PROCESS.md` (iş akışı), `docs/BACKLOG.md` (tek iş listesi; `v1.1.md` buraya taşındı), `docs/RELEASE.md` (sürüm listesi), `docs/DECISIONS.md` (kararlar ve gerekçeleri), `CHANGELOG.md`. Her PR'da CI: lint, typecheck, birim testleri, derleme, ağsız smoke e2e. Sürüm yalnız `vX.Y.Z` etiketinden yayınlanır (main'e push artık yayın yapmaz).
 - Karar (D-003): ağlı e2e (gerçek X/TikTok/Instagram + Edge) CI'da değil, her sürümden önce yerelde koşar; barındırılan CI IP'leri bu sitelerce engelleniyor.
 - Karar (D-006): macOS dmg bir Mac'te denenene kadar yayınlanmaz, yalnız CI çıktısı.
 - Sprint 0 başında tam e2e 21/22: X Save testi X'in gönderiyi hiç çizmediği bir yüklemede düştü (sonda: 30+ sn `article` yok; tekrar açılışta geçti). Test artık bu durumda tıklamadan önce en çok 3 kez yeniden deniyor.
+
+## Sprint 0 tamam: v1.2.0 (2026-12-18)
+- **Çıktı:** PR #3 main'e birleşti, `v1.2.0` etiketi test edilen ağaçta (karar D-015: ayrı release dalı yok, tek PR). CI etiketten Setup + Portable + eklenti zip yayınlar.
+- **Eklenti e2e kararsızlığı:** önceki oturumdaki "servis çalışanı 30 sn'de görünmüyor" (3'te 2) dolu diskten (C: dolu) kaynaklanıyordu; ~75 GB boşken 15/15 çalıştırmada göründü, harness değişmedi (D-014).
+- **Bulunan gerçek hata (VC-052):** eklentinin Save düğmesi 60 sn sonra durumu sormayı bırakıyordu; 60 sn'den uzun indirmelerde dosya kaydedilse de düğme "10%"da donuyordu. Artık iş bitene kadar (en çok 10 dk) izliyor; kurallar `extension/poll.js`, birim testi `app/tests/extension-poll.test.mjs`.
+- **Bağımsız inceleme** (Sonnet, iki tur): orta/yüksek bulgu yok; küçükler düzeltildi (köprü normalleştirilmiş linki kuyruğa alır, "Can't save" yalnız 400'de, açılır penceredeki mesaj temizlenir).
+- **Harness:** tıklamadan önce hiç görünmeyen Save düğmesi (X video alanını çizmedi) 3 kereye kadar yeniden denenir; hata olursa uygulamadaki işin durumu (status/progress/error) yazılır. Bir kez X indirmesi 300 sn ilerlemedi, aynı link aynı argümanlarla 15 sn'de indi; sonraki 8 çalıştırmada tekrarlanmadı (D-014).
+- **Süreç notu:** eski VC-SDLC-0 oturumu aynı klasörde yeniden başladı; iki ajanın derleme ve e2e'si çakıştı (aynı CDP portları). Eski oturum durduruldu; çakışma dönemindeki sonuçlar atıldı, temiz tekrarlar aşağıda.
+
+**Test kanıtı (2026-12-18, baş 10e0bed + belgeler):** lint ve typecheck temiz; `npm test` = vitest 53/53 + node 28/28 (5 yeni). Geliştirme: smoke 7/7, eklenti e2e art arda 5/5 çalıştırma (25/25), düzeltme öncesi 5 çalıştırmalık seride 24/25 (tek hata = 60 sn hatası). Paket (`win-unpacked`): smoke 7/7, uygulama e2e 19/19 (18 + eski motor), eklenti e2e 5/5 (paketteki eklentiyle). Portable exe açılıyor: smoke 7/7. CI (PR #3) yeşil.
+
+## Sertleştirme sprinti #1 (2026-12-17)
+- **Güvenlik:** Electron 33 (desteği bitmiş, ~40 güvenlik uyarısı) → 45; electron-builder 26, vitest 5. Pencere sandbox'ta, üretim CSP'si, yeni pencere ve dış adrese gezinme engelli; dosya açma/gösterme/kopyalama yalnız indirme klasörü ve kütüphane dosyaları için. Köprü: yabancı `Host` reddi (DNS rebinding), `/download` dakikada 30, eklentiden gelen biçim/koleksiyon/etiket temizleniyor. Sır taraması (ağaç + tüm geçmiş) temiz. CI artık Electron'u da denetliyor (`app/scripts/audit-runtime.cjs`); kalan uyarılar yalnız derleme araçlarında.
+- **Budama** (gerekçeler `docs/DECISIONS.md` D-007..D-009): Windows'ta işe yaramayan tarayıcı çerezi seçenekleri gizlendi (yalnız Firefox); eklentinin test edilmemiş YouTube/Reddit Save düğmeleri kaldırıldı (uygulamaya yapıştırılan linkler çalışıyor).
+- **Optimizasyon** (paketlenmiş exe, taze profil, 3 açılış medyanı): soğuk açılış 4,46 sn → 0,81 sn; bellek 396 → 356 MB; `app.asar` 30,9 MB → 0,8 MB (renderer kütüphaneleri pakete girmiyor); Chromium dil dosyaları 41 MB → 2 dosya. Kurulum dosyası 102 → 136 MB (Electron 45'in kendisi büyük: exe 181 → 240 MB, `dxcompiler.dll` 25 MB); güvenlik için kabul edildi. ffmpeg (80 MB) en büyük kalem (backlog VC-034). Ölçüm aracı: `app/e2e/tools/measure.mjs`.
+- **Hata:** eklentinin TikTok Save düğmesi, görünüm dışına yana kaymış önizleme videolarında ekran kenarında çıkıyordu (tam e2e'de yakalandı); artık gizleniyor ve ekrana sıkıştırılıyor.
+- **Testler:** `tests/guards.test.mjs` (7), smoke e2e 7 (köprü Host reddi, CSP, sandbox, pencere/gezinme engeli eklendi), uygulama e2e'ye yeni test: "18. Pano takibi" (Electron 45 eşzamansız pano; uygulama paketi artık 18 test + eski motor testi). Ekran betiği Electron 45'te bekletilen görsel isteklerini serbest bırakıyor.
+- **Bağımsız inceleme** (Codex kullanım sınırına takıldı; yedek olarak Sonnet inceleyici): dosya kopyalamada kıvrık tırnakla PowerShell enjeksiyonu (v1.0'dan kalma) ve ağ hatasında sessizce geçen denetim betiği düzeltildi; `..ad` ile başlayan klasör adları artık reddedilmiyor; kısayol hatası yakalanıyor.
+- **Karar:** macOS işi yalnız elle tetiklenince ve başarısız olsa da sürümü durdurmadan koşar (barındırılan macOS koşucusu 15 dk'da atanmadı).
 
 ## v1 (2026-12-15, tamam)
 - [x] Windows paketi (Setup + Portable), motorun (yt-dlp) kendiliğinden kurulumu, X/TikTok/Instagram indirme, kopya koruması, çerez dosyası, tek kopya, tarayıcı eklentisi (Save butonu). Ayrıntı: git geçmişi.
@@ -45,6 +64,7 @@ Proje artık Tier A sürecinde: `docs/PROCESS.md` (iş akışı), `docs/BACKLOG.
 **Bilinen:** eklentinin metinleri (Save, Connected, App Offline, açılır pencere) İngilizce; uygulama Türkçe. Sonraki iş: `chrome.i18n` ile tr/en.
 
 ## Sıradaki 3 adım
-1. Kaan (para): kod imzalama sertifikası (SmartScreen uyarısı kalkar).
-2. Eklenti metinlerini Türkçeleştirme (`chrome.i18n`, tarayıcı diline göre tr/en).
-3. v1.2: Instagram çerezlerini eklentiden iletme (cookies.txt dışa aktarmadan girişli gönderiler).
+1. VC-051 (P1): e2e çalıştırmaları %TEMP%'e GB'larca profil ve `_MEI*` klasörü bırakıyor (bu oturumda 33 profil + 37 `_MEI`); her çalıştırma kendi temizliğini yapsın, yt-dlp önce nazikçe durdurulsun.
+2. VC-004 (P1): Portable sürümde eklenti klasörü uygulama kapanınca kayboluyor; `<userData>/extension` kopyası.
+3. VC-002 (P1): eklenti metinleri TR/EN (`chrome.i18n`), QA F1.
+Kaan (para): kod imzalama (VC-001) değişmedi.

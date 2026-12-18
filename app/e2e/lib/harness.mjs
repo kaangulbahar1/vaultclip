@@ -46,11 +46,19 @@ export function makeTempProfile(name) {
   return { root, userData, downloadRoot };
 }
 
+// Electron 45 downloads its binary lazily (on first require), not in postinstall, so a fresh
+// `npm ci` has no dist/electron.exe yet. Install it once before launching the dev build.
+function ensureElectronBinary() {
+  const exe = path.join(appDir, 'node_modules', 'electron', 'dist', 'electron.exe');
+  if (!fs.existsSync(exe)) {
+    spawnSync(process.execPath, [path.join(appDir, 'node_modules', 'electron', 'install.js')], { stdio: 'inherit' });
+  }
+  return exe;
+}
+
 export function launchApp({ userData, cdpPort, env } = {}) {
   const packagedExe = process.env.VAULTCLIP_EXE;
-  const exe = packagedExe
-    ? packagedExe
-    : path.join(appDir, 'node_modules', 'electron', 'dist', 'electron.exe');
+  const exe = packagedExe ? packagedExe : ensureElectronBinary();
   const args = packagedExe ? [] : [appDir];
   if (userData) args.push(`--user-data-dir=${userData}`);
   if (cdpPort !== undefined && cdpPort !== null) args.push(`--remote-debugging-port=${cdpPort}`);

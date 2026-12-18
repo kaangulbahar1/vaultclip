@@ -3,6 +3,7 @@
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import {
@@ -766,6 +767,34 @@ describe('VaultClip uygulama uçtan uca', () => {
       assert.equal(reduced.indicator, '0s', `azaltılmış harekette gösterge kaymamalı: ${reduced.indicator}`);
     } finally {
       await cdp.send('Emulation.setEmulatedMedia', { features: [] });
+    }
+  });
+
+  test('18. Pano takibi kopyalanan linki kuyruğa alır (Electron 45 eşzamansız pano)', async () => {
+    const setClipboard = (text) => {
+      const r = spawnSync('powershell', ['-NoProfile', '-Command', 'Set-Clipboard -Value $env:VC_CLIP'], {
+        env: { ...process.env, VC_CLIP: text },
+        windowsHide: true
+      });
+      assert.equal(r.status, 0, `Set-Clipboard başarısız: ${r.stderr}`);
+    };
+    const before = new Set(((await cdp.evaluate('window.vaultclip.getJobs()')) || []).map((j) => j.id));
+    setClipboard('pano testi: link değil');
+    await cdp.evaluate(`window.vaultclip.updateSettings({ autoWatchClipboard: true })`);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      setClipboard(X_URL);
+      const job = await waitFor(
+        async () => {
+          const jobs = await cdp.evaluate('window.vaultclip.getJobs()');
+          return (jobs || []).find((j) => j && !before.has(j.id) && j.source === 'clipboard' && j.url === X_URL) || null;
+        },
+        { timeoutMs: 15000, intervalMs: 250, label: 'panodan gelen iş' }
+      );
+      assert.ok(job, 'pano işi oluşmalı');
+    } finally {
+      await cdp.evaluate(`window.vaultclip.updateSettings({ autoWatchClipboard: false })`);
+      setClipboard(' ');
     }
   });
 });
