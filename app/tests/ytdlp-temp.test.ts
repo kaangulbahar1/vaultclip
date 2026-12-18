@@ -4,6 +4,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   IN_SESSION_MIN_AGE_MS,
+  POSIX_MIN_AGE_MS,
+  STARTUP_MIN_AGE_MS,
   isUnpackDirName,
   sweepUnpackDirs,
   ytDlpEnv,
@@ -49,49 +51,75 @@ describe('isUnpackDirName', () => {
 });
 
 describe('sweepUnpackDirs', () => {
-  it('removes leftover unpack folders and touches nothing else', () => {
+  const old = () => Date.now() + 60 * 60 * 1000; // "now" an hour later: every folder is old
+
+  it('removes leftover unpack folders and touches nothing else', async () => {
     makeUnpackDir('_MEI1001');
     makeUnpackDir('_MEI1002');
     fs.mkdirSync(path.join(dir, 'other'));
     fs.writeFileSync(path.join(dir, '_MEI1003'), 'a file, not a folder');
 
-    const result = sweepUnpackDirs(dir);
+    const result = await sweepUnpackDirs(dir, { minAgeMs: STARTUP_MIN_AGE_MS, now: old(), platform: 'win32' });
 
     expect(result.removed.sort()).toEqual(['_MEI1001', '_MEI1002']);
     expect(fs.readdirSync(dir).sort()).toEqual(['_MEI1003', 'other']);
   });
 
-  it('finishes a folder an earlier sweep renamed but could not delete', () => {
+  it('finishes a folder an earlier sweep renamed but could not delete', async () => {
     makeUnpackDir('_MEI2001.del');
-    expect(sweepUnpackDirs(dir).removed).toEqual(['_MEI2001.del']);
+    expect((await sweepUnpackDirs(dir, { minAgeMs: STARTUP_MIN_AGE_MS, platform: 'win32' })).removed).toEqual([
+      '_MEI2001.del'
+    ]);
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 
-  it('keeps a folder that a running process still uses', () => {
+  it.runIf(process.platform === 'win32')('keeps a folder that a running process still uses (Windows)', async () => {
     const live = makeUnpackDir('_MEI3001');
     const fd = fs.openSync(path.join(live, 'python313.dll'), 'r');
     try {
-      const result = sweepUnpackDirs(dir);
-      if (process.platform === 'win32') {
-        // Windows refuses to rename a folder with an open file: that is the "in use" test.
-        expect(result.kept).toEqual(['_MEI3001']);
-        expect(fs.existsSync(path.join(live, 'python313.dll'))).toBe(true);
-      }
+      // Windows refuses to rename a folder with an open file: that is the "in use" test.
+      const result = await sweepUnpackDirs(dir, { minAgeMs: 0, now: old() });
+      expect(result.kept).toEqual(['_MEI3001']);
+      expect(fs.existsSync(path.join(live, 'python313.dll'))).toBe(true);
     } finally {
       fs.closeSync(fd);
     }
   });
 
-  it('in a session keeps folders younger than the minimum age (a run may still be unpacking)', () => {
+  it('keeps young folders: at start (10 s) and in a session (2 min), a run may still be unpacking', async () => {
     makeUnpackDir('_MEI4001');
-    const result = sweepUnpackDirs(dir, { minAgeMs: IN_SESSION_MIN_AGE_MS });
-    expect(result).toEqual({ removed: [], kept: ['_MEI4001'] });
-
+    expect(await sweepUnpackDirs(dir, { minAgeMs: STARTUP_MIN_AGE_MS, platform: 'win32' })).toEqual({
+      removed: [],
+      kept: ['_MEI4001']
+    });
+    const in90s = Date.now() + 90 * 1000;
+    expect((await sweepUnpackDirs(dir, { minAgeMs: IN_SESSION_MIN_AGE_MS, now: in90s, platform: 'win32' })).kept).toEqual([
+      '_MEI4001'
+    ]);
     const later = Date.now() + IN_SESSION_MIN_AGE_MS + 1000;
-    expect(sweepUnpackDirs(dir, { minAgeMs: IN_SESSION_MIN_AGE_MS, now: later }).removed).toEqual(['_MEI4001']);
+    expect(
+      (await sweepUnpackDirs(dir, { minAgeMs: IN_SESSION_MIN_AGE_MS, now: later, platform: 'win32' })).removed
+    ).toEqual(['_MEI4001']);
   });
 
-  it('a missing temp dir is not an error', () => {
-    expect(sweepUnpackDirs(path.join(dir, 'missing'))).toEqual({ removed: [], kept: [] });
+  it('off Windows only removes folders older than any run (a rename does not prove it is unused)', async () => {
+    makeUnpackDir('_MEI5001');
+    const in3h = Date.now() + 3 * 60 * 60 * 1000;
+    expect((await sweepUnpackDirs(dir, { minAgeMs: 0, now: in3h, platform: 'darwin' })).kept).toEqual(['_MEI5001']);
+    const in7h = Date.now() + POSIX_MIN_AGE_MS + 60 * 60 * 1000;
+    expect((await sweepUnpackDirs(dir, { minAgeMs: 0, now: in7h, platform: 'darwin' })).removed).toEqual(['_MEI5001']);
+  });
+
+  it('does not sweep through a temp dir that is a link to somewhere else', async () => {
+    const target = path.join(dir, 'elsewhere');
+    makeUnpackDir(path.join('elsewhere', '_MEI6001'));
+    const link = path.join(dir, 'tmp-link');
+    fs.symlinkSync(target, link, 'junction');
+    expect(await sweepUnpackDirs(link, { minAgeMs: 0, now: old(), platform: 'win32' })).toEqual({ removed: [], kept: [] });
+    expect(fs.existsSync(path.join(target, '_MEI6001'))).toBe(true);
+  });
+
+  it('a missing temp dir is not an error', async () => {
+    expect(await sweepUnpackDirs(path.join(dir, 'missing'), { minAgeMs: 0 })).toEqual({ removed: [], kept: [] });
   });
 });

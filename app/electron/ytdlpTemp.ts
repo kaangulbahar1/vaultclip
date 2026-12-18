@@ -8,10 +8,16 @@ import path from 'node:path';
 // nothing piles up in the user's %TEMP%.
 
 const UNPACK_DIR = /^_MEI\d+$/;
-// A folder younger than this may still be in the middle of being unpacked by a run that started
-// a moment ago: between two extracted files nothing in it is open, so the lock test below could
-// pass. The startup sweep runs before any yt-dlp process of this app exists and uses 0.
+// Whether a folder is still in use is decided by renaming it: Windows refuses to rename a folder
+// with an open file (python3x.dll stays loaded for the whole run). A folder is also skipped while
+// it is young, because between two extracted files of a run that just started nothing in it is
+// open. Start-up sweep: a yt-dlp child that outlived a crashed app could just be unpacking.
+export const STARTUP_MIN_AGE_MS = 10 * 1000;
+// After each run, during a session with other downloads possibly running.
 export const IN_SESSION_MIN_AGE_MS = 2 * 60 * 1000;
+// POSIX lets a folder with open files be renamed, so there the rename proves nothing: only folders
+// older than any plausible run are removed.
+export const POSIX_MIN_AGE_MS = 6 * 60 * 60 * 1000;
 
 export function ytDlpTempDir(userDataDir: string): string {
   return path.join(userDataDir, 'tmp');
@@ -32,17 +38,25 @@ export interface SweepResult {
   kept: string[];
 }
 
-// Removes the leftover unpack folders in `tempDir`. A folder that a running yt-dlp still uses is
-// skipped: on Windows a folder with an open file (python3x.dll is loaded for the whole run)
-// cannot be renamed, so it is first renamed out of the way and only deleted once that worked.
-// Never throws: a sweep must not stop a download or the app's start.
-export function sweepUnpackDirs(
-  tempDir: string,
-  { minAgeMs = 0, now = Date.now() }: { minAgeMs?: number; now?: number } = {}
-): SweepResult {
+export interface SweepOptions {
+  minAgeMs: number;
+  now?: number;
+  platform?: NodeJS.Platform;
+}
+
+// Removes the leftover unpack folders in `tempDir`: renamed out of the way first (fails while in
+// use on Windows), then deleted asynchronously so the main process is not blocked. A temp dir that
+// is itself a link (junction, symlink) is not swept, so a redirected folder cannot make it delete
+// elsewhere. Never throws: a sweep must not stop a download or the app's start.
+export async function sweepUnpackDirs(tempDir: string, options: SweepOptions): Promise<SweepResult> {
   const result: SweepResult = { removed: [], kept: [] };
+  const now = options.now ?? Date.now();
+  const platform = options.platform ?? process.platform;
+  const minAgeMs = platform === 'win32' ? options.minAgeMs : Math.max(options.minAgeMs, POSIX_MIN_AGE_MS);
   let names: string[];
   try {
+    const root = fs.lstatSync(tempDir);
+    if (!root.isDirectory() || root.isSymbolicLink()) return result;
     names = fs.readdirSync(tempDir);
   } catch {
     return result;
@@ -64,7 +78,7 @@ export function sweepUnpackDirs(
         target = `${dir}.del`;
         fs.renameSync(dir, target);
       }
-      fs.rmSync(target, { recursive: true, force: true });
+      await fs.promises.rm(target, { recursive: true, force: true });
       result.removed.push(name);
     } catch {
       // in use (rename refused) or a file could not be deleted yet: the next sweep tries again

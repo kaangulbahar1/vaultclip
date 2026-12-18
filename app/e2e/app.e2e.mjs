@@ -977,14 +977,18 @@ describe('VC-053: yt-dlp %TEMP% içine iz bırakmaz', () => {
 
   test('Boşta açılış: sürüm görünür, eski _MEI silinir, %TEMP% temiz', async () => {
     await launch(39304);
-    assert.ok(!fs.existsSync(path.join(ytTemp(), '_MEI99999')), 'önceki oturumdan kalan _MEI99999 silinmedi');
+    await waitFor(() => !fs.existsSync(path.join(ytTemp(), '_MEI99999')), {
+      timeoutMs: 10000,
+      intervalMs: 250,
+      label: 'önceki oturumdan kalan _MEI99999 klasörünün silinmesi'
+    });
 
     const status = await waitFor(
       async () => {
         const s = await cdp.evaluate('window.vaultclip.getEngineStatus()');
         return s && s.ytDlpVersion ? s : null;
       },
-      { timeoutMs: 30000, intervalMs: 1000, label: 'yt-dlp sürümünün okunması' }
+      { timeoutMs: 70000, intervalMs: 1000, label: 'yt-dlp sürümünün okunması' }
     );
     assert.match(status.ytDlpVersion, /^\d{4}\.\d{2}\.\d{2}/, `beklenmeyen sürüm: ${status.ytDlpVersion}`);
 
@@ -1024,11 +1028,18 @@ describe('VC-053: yt-dlp %TEMP% içine iz bırakmaz', () => {
     await new Promise((r) => setTimeout(r, 3000));
 
     assert.deepEqual(newUnpackDirsInTemp(startedAt), [], 'öldürülen indirme %TEMP% içine _MEI bıraktı');
-    console.log(`Öldürülen çalıştırmanın klasörleri (uygulama temp): ${killedDirs.join(', ')}`);
+    // The killed run could not clean up: its folder is still there, so the next start has work to do.
+    const survived = unpackDirsIn(ytTemp()).filter((name) => killedDirs.includes(name));
+    assert.ok(survived.length > 0, `öldürülen çalıştırmanın _MEI klasörü kalmadı (${killedDirs.join(', ')})`);
+    console.log(`Öldürülen çalıştırmadan kalan klasörler (uygulama temp): ${survived.join(', ')}`);
 
     await launch(39305);
-    const left = unpackDirsIn(ytTemp()).filter((name) => killedDirs.includes(name));
-    assert.deepEqual(left, [], 'sonraki açılış öldürülen çalıştırmanın _MEI klasörlerini silmedi');
+    // Start-up sweep: at once for folders older than 10 s, again 30 s after start.
+    await waitFor(() => unpackDirsIn(ytTemp()).filter((name) => survived.includes(name)).length === 0, {
+      timeoutMs: 50000,
+      intervalMs: 500,
+      label: 'sonraki açılışın öldürülen çalıştırmanın _MEI klasörlerini silmesi'
+    });
     assert.deepEqual(newUnpackDirsInTemp(startedAt), [], '%TEMP% içinde _MEI var');
   });
 });

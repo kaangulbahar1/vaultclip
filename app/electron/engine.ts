@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { effectiveCookieBrowser } from '../shared/cookies';
 import { AppSettings, DownloadFormat, EngineStatus } from '../shared/types';
 import { extractHashtags, isThumbnailFile, parseVttToText } from './parse';
-import { IN_SESSION_MIN_AGE_MS, sweepUnpackDirs, ytDlpEnv, ytDlpTempDir } from './ytdlpTemp';
+import { IN_SESSION_MIN_AGE_MS, STARTUP_MIN_AGE_MS, sweepUnpackDirs, ytDlpEnv, ytDlpTempDir } from './ytdlpTemp';
 
 const execFileAsync = promisify(execFile);
 
@@ -56,6 +56,7 @@ export class DownloadEngine {
   private updatePromise: Promise<void> | null = null;
   private versionCache: { path: string; mtimeMs: number; size: number; version: string } | null = null;
   private versionProbe: { key: string; promise: Promise<string | null> } | null = null;
+  private sweepChain: Promise<unknown> = Promise.resolve();
 
   private getBinDir(): string {
     return path.join(app.getPath('userData'), 'bin');
@@ -76,21 +77,29 @@ export class DownloadEngine {
     return ytDlpEnv(dir);
   }
 
-  // Called once at start, before any yt-dlp process of this app runs: removes every unpack folder
-  // left by runs that were killed (a quit mid-download, a timeout) in an earlier session.
-  prepareTempDir(): void {
+  // Sweeps run one after another, never two at once over the same folder.
+  private sweep(minAgeMs: number): Promise<unknown> {
     const dir = this.getTempDir();
+    this.sweepChain = this.sweepChain.then(() => sweepUnpackDirs(dir, { minAgeMs })).catch(() => {});
+    return this.sweepChain;
+  }
+
+  // At start: removes the unpack folders that runs killed in an earlier session (a quit or crash
+  // mid-download, a timeout) left behind. Again 30 s later for those that were still too young or
+  // still locked by a process that was just ending.
+  prepareTempDir(): void {
     try {
-      fs.mkdirSync(dir, { recursive: true });
+      fs.mkdirSync(this.getTempDir(), { recursive: true });
     } catch {
       return;
     }
-    sweepUnpackDirs(dir);
+    void this.sweep(STARTUP_MIN_AGE_MS);
+    setTimeout(() => void this.sweep(STARTUP_MIN_AGE_MS), 30000).unref();
   }
 
   // After a yt-dlp process ends: removes older leftovers that no running process uses.
   private sweepAfterRun(): void {
-    sweepUnpackDirs(this.getTempDir(), { minAgeMs: IN_SESSION_MIN_AGE_MS });
+    void this.sweep(IN_SESSION_MIN_AGE_MS);
   }
 
   private getLocalYtDlpPath(): string {
