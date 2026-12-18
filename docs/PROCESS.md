@@ -43,4 +43,4 @@ P0 bugs after a release: hotfix branch from the tag, same checklist in short for
 | Sprint | Type | Dates | Result |
 |---|---|---|---|
 | 0 | Process setup + hardening #1 | 2026-12-17 | v1.2.0 |
-| 1 | VC-051, VC-004, VC-002 | 2026-12-18 | target v1.2.1 |
+| 1 | VC-051, VC-004, VC-002 | 2026-12-18 | v1.2.1 |
