@@ -632,7 +632,10 @@ describe('VaultClip uygulama uçtan uca', () => {
       env: {
         HTTPS_PROXY: 'http://127.0.0.1:9',
         HTTP_PROXY: 'http://127.0.0.1:9',
-        ALL_PROXY: 'http://127.0.0.1:9'
+        ALL_PROXY: 'http://127.0.0.1:9',
+        // Two Portable instances at once share one unpack dir in TEMP and the second hangs (VC-054);
+        // this second, concurrent instance unpacks into its own profile instead.
+        ...(isPortable ? { TEMP: offlineProfile.tempDir, TMP: offlineProfile.tempDir } : {})
       }
     });
     const offlineProc = launched.proc;
