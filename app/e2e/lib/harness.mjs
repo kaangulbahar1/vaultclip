@@ -255,8 +255,8 @@ export function launchApp({ userData, cdpPort, env } = {}) {
 // is still alive: killing only the parent (the old proc.kill()) left yt-dlp running as an orphan
 // that held its files open, and with the Portable exe the parent is only the self-extracting stub.
 // closeWindow (a Cdp connected to the app window): first close the window like a user would, so
-// the app quits normally and the Portable stub runs its own exit code (it deletes its unpack dir);
-// force-kill the tree if that has not happened after 10 s.
+// the app quits normally and the Portable stub runs its own exit code (it deletes its ~250 MB unpack
+// dir, measured 1-15 s); force-kill the tree if that has not happened after 30 s.
 // Returns { graceful } (true when the window close ended it); throws if the process survives.
 export async function stopApp(proc, { closeWindow = null, finalWaitMs = 30000 } = {}) {
   if (!proc || proc.exitCode !== null || proc.signalCode !== null) return { graceful: false };
@@ -282,7 +282,7 @@ export async function stopApp(proc, { closeWindow = null, finalWaitMs = 30000 } 
   if (closeWindow) {
     // The connection drops as the window closes, so the evaluate itself usually fails.
     await closeWindow.evaluate('window.close(), true').catch(() => {});
-    if (await waitExit(10000)) return { graceful: true };
+    if (await waitExit(30000)) return { graceful: true };
   }
 
   let detail = '';
