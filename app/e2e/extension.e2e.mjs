@@ -488,10 +488,12 @@ describe(
       });
     });
 
-    test('5. Video olmayan sekme: uygulamanın nedeni açılır pencerede görünür, iş açılmaz', async () => {
+    // A non-video tab: the app refuses it with a reason in the BROWSER's language (QA 1.2.1 F1), no job row.
+    // The app runs in Turkish here, so the English/German browsers check that the reason does not follow the app.
+    async function checkRejectedTab(port, id, lang, reasonPattern) {
       // The popup page itself is the active tab here, so "Save Current Tab" sends a chrome-extension:// URL.
       const before = ((await appCdp.evaluate('window.vaultclip.getJobs()')) || []).length;
-      const page = await openTab(EDGE_PORT, `chrome-extension://${extensionId}/popup.html`);
+      const page = await openTab(port, `chrome-extension://${id}/popup.html`);
       try {
         // popup.js sends the active tab's URL: make sure that is this popup tab.
         await page.send('Page.bringToFront');
@@ -500,26 +502,38 @@ describe(
           { timeoutMs: 20000, intervalMs: 300, label: 'popup bağlı' }
         );
         await page.evaluate(`document.querySelector('#download-tab-btn').click()`);
-        const msg = await waitFor(
-          async () => {
-            const text = await page.evaluate(`(document.querySelector('#tab-msg') || {}).textContent || ''`);
-            return text.includes('video linki değil') ? text : null;
-          },
-          { timeoutMs: 10000, intervalMs: 200, label: 'açılır pencerede uygulamanın nedeni' }
-        );
-        assert.ok(msg, 'neden metni görünmeli');
-        const btnState = await page.evaluate(`document.querySelector('#download-tab-btn').dataset.state`);
-        assert.equal(btnState, 'rejected', 'düğme reddedildi durumunu göstermeli');
+        let last = '';
+        try {
+          await waitFor(
+            async () => {
+              last = await page.evaluate(`(document.querySelector('#tab-msg') || {}).textContent || ''`);
+              return reasonPattern.test(last);
+            },
+            { timeoutMs: 10000, intervalMs: 200, label: `açılır pencerede uygulamanın nedeni (${lang})` }
+          );
+        } catch (err) {
+          throw new Error(`${err.message} | görünen neden: "${last}"`);
+        }
+        const state = await page.evaluate(`({
+          btn: document.querySelector('#download-tab-btn').dataset.state,
+          label: (document.querySelector('#download-tab-btn .btn-label') || {}).textContent || ''
+        })`);
+        assert.equal(state.btn, 'rejected', 'düğme reddedildi durumunu göstermeli');
+        assert.equal(state.label.trim(), text(lang, 'cantSave'));
         const after = ((await appCdp.evaluate('window.vaultclip.getJobs()')) || []).length;
         assert.equal(after, before, 'reddedilen sekme iş satırı açmamalı');
       } finally {
         page.close();
       }
+    }
+
+    test('5. Video olmayan sekme: uygulamanın nedeni açılır pencerede görünür, iş açılmaz', async () => {
+      await checkRejectedTab(EDGE_PORT, extensionId, 'tr', /video linki değil/);
     });
 
     // English browser, and a language the extension does not ship (German): both show English.
     for (const [index, uiLang] of [[6, 'en'], [7, 'de']]) {
-      test(`${index}. ${uiLang} tarayıcı: popup metinleri İngilizce`, async () => {
+      test(`${index}. ${uiLang} tarayıcı: popup metinleri ve uygulamanın ret nedeni İngilizce`, async () => {
         const port = EDGE_PORT + index - 4;
         const otherEdge = startEdge({
           extensionDir: edgeExtensionDir,
@@ -530,6 +544,7 @@ describe(
         try {
           const id = await findExtensionId(port);
           await checkPopupConnected(port, id, 'en', uiLang);
+          await checkRejectedTab(port, id, 'en', /not a video link/);
         } finally {
           await stopEdge(otherEdge, port);
         }

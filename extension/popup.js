@@ -36,6 +36,13 @@ const JOB_STATUS_KEYS = {
   failed: 'jobFailed'
 };
 
+// Brand names, not translated: the app also says "X", never the internal key "twitter" (QA 1.2.1 F2).
+const PLATFORM_NAMES = { twitter: 'X', tiktok: 'TikTok', instagram: 'Instagram', youtube: 'YouTube', reddit: 'Reddit' };
+
+function platformName(platform) {
+  return PLATFORM_NAMES[platform] || platform || '';
+}
+
 function jobStatusText(job) {
   if (job.status === 'downloading') return msg('jobDownloading', [String(job.progress ?? 0)]);
   return JOB_STATUS_KEYS[job.status] ? msg(JOB_STATUS_KEYS[job.status]) : String(job.status);
@@ -83,7 +90,7 @@ async function init() {
       const div = document.createElement('div');
       div.className = 'job-item';
       div.dataset.status = j.status;
-      div.textContent = `${jobStatusText(j)} · ${(j.format || 'mp4').toUpperCase()} · ${j.creatorHandle || j.platform} — ${j.title || j.url}`;
+      div.textContent = `${jobStatusText(j)} · ${(j.format || 'mp4').toUpperCase()} · ${j.creatorHandle || platformName(j.platform)} — ${j.title || j.url}`;
       jobsList.appendChild(div);
     }
   }

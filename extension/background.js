@@ -105,10 +105,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             url: message.url,
             collection,
             format,
-            tags: message.tags || []
+            tags: message.tags || [],
+            // The app writes its refusal reason in this language, so it matches the extension's own texts.
+            lang: chrome.i18n.getUILanguage()
           })
         });
-        // 400 = the app refused this link (not a video page); its reason is in the app's language.
+        // 400 = the app refused this link (not a video page); its reason follows the browser language.
         // Other errors (403 trust check, 429 rate limit) keep the generic failure.
         const rejected = !data.ok && status === 400;
         sendResponse({ ok: Boolean(data.ok), data, rejected, error: data.ok ? undefined : data.error });

@@ -11,7 +11,7 @@ The section for a version is used as its GitHub release notes (`app/scripts/rele
 - Portable version: the browser extension stopped working after you closed VaultClip, because its folder was deleted with the app's temporary files. The extension folder now lives in VaultClip's data folder (`%APPDATA%\VaultClip\extension`), stays after the app closes and is updated with the app. **If you loaded the extension from 1.2.0 or older, load it once more from Settings › Browser extension › Open extension folder.**
 
 ### Changed
-- The browser extension speaks Turkish and English: the Save button, the popup and job statuses follow your browser's language (English for other languages). The popup lists job statuses in words instead of raw codes like `[failed]`.
+- The browser extension speaks Turkish and English: the Save button, the popup and job statuses follow your browser's language (English for other languages). The popup lists job statuses in words instead of raw codes like `[failed]`, and platform names (X, TikTok) instead of internal keys. When the app refuses a page (not a video), its reason is also in your browser's language.
 - The Save button shows a thin progress bar while a video downloads; the popup's button shows a spinner while sending. Both respect your system's reduced-motion setting.
 
 ### Process

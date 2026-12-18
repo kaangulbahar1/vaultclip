@@ -6,7 +6,7 @@ import { DownloadFormat } from '../shared/types';
 import { readAppVersion } from './appVersion';
 import { DownloadManager, findExistingDownload } from './downloader';
 import { DownloadEngine } from './engine';
-import { linkProblem, normalizeLinkToken } from '../shared/links';
+import { bridgeLanguage, linkProblem, normalizeLinkToken } from '../shared/links';
 import { cleanFormat, isLoopbackHost, RateLimiter } from './guards';
 import { detectPlatform, extractVideoKey } from './organizer';
 import { AppStore } from './store';
@@ -267,12 +267,14 @@ export class LocalBridgeServer {
               format?: DownloadFormat;
               tags?: string[];
               force?: boolean;
+              lang?: string;
             };
             if (!parsed.url || typeof parsed.url !== 'string') {
               this.sendJson(res, 400, { ok: false, error: 'Missing url' });
               return;
             }
-            const problem = linkProblem(parsed.url, this.store.getSettings().language);
+            // The popup shows this reason next to its own texts, so it follows the browser language (QA 1.2.1 F1).
+            const problem = linkProblem(parsed.url, bridgeLanguage(parsed.lang, this.store.getSettings().language));
             if (problem) {
               this.sendJson(res, 400, { ok: false, error: problem });
               return;

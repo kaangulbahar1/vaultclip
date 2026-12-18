@@ -101,4 +101,20 @@ describe('köprü link denetimi (QA F2/F3)', () => {
     assert.match(linkProblem('chrome-extension://abc/popup.html', 'tr'), /video linki değil/);
     assert.match(linkProblem('', 'en'), /not a video link/);
   });
+
+  test('ret nedeni tarayıcı dilinde (QA 1.2.1 F1): tr* Türkçe, başka dil İngilizce, dil yoksa uygulamanın dili', () => {
+    const { bridgeLanguage } = require(path.join(appDir, 'dist-electron', 'shared', 'links.js'));
+    assert.equal(bridgeLanguage('tr', 'en'), 'tr');
+    assert.equal(bridgeLanguage('tr-TR', 'en'), 'tr');
+    assert.equal(bridgeLanguage('TR_tr', 'en'), 'tr');
+    assert.equal(bridgeLanguage('en-US', 'tr'), 'en');
+    assert.equal(bridgeLanguage('fr', 'tr'), 'en');
+    assert.equal(bridgeLanguage('de-DE', 'tr'), 'en');
+    assert.equal(bridgeLanguage('trk', 'tr'), 'en');
+    // An extension from 1.2.0 sends no language: keep the app's.
+    assert.equal(bridgeLanguage(undefined, 'tr'), 'tr');
+    assert.equal(bridgeLanguage('', 'en'), 'en');
+    assert.equal(bridgeLanguage(42, 'tr'), 'tr');
+    assert.equal(bridgeLanguage(['tr'], 'en'), 'en');
+  });
 });

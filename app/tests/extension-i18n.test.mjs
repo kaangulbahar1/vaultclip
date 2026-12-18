@@ -79,3 +79,14 @@ test('no hard-coded English UI text is left in the scripts', () => {
     for (const s of banned) assert.ok(!src.includes(s), `${file} içinde sabit metin: ${s}`);
   }
 });
+
+test('the app gets the browser language for its refusal reason (QA 1.2.1 F1)', () => {
+  const background = sources.find(([f]) => f === 'background.js')[1];
+  assert.match(background, /lang:\s*chrome\.i18n\.getUILanguage\(\)/);
+});
+
+test('the popup job list shows platform names, not internal keys (QA 1.2.1 F2)', () => {
+  const popup = sources.find(([f]) => f === 'popup.js')[1];
+  assert.ok(!/\|\|\s*j\.platform\b/.test(popup), 'ham platform anahtarı gösteriliyor');
+  assert.match(popup, /twitter:\s*'X'/);
+});
