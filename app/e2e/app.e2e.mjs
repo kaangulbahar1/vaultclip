@@ -958,6 +958,8 @@ describe('VC-053: yt-dlp %TEMP% içine iz bırakmaz', () => {
     // A leftover of an earlier session that was killed: the first start must remove it.
     fs.mkdirSync(path.join(profile.userData, 'tmp', '_MEI99999'), { recursive: true });
     fs.writeFileSync(path.join(profile.userData, 'tmp', '_MEI99999', 'python313.dll'), 'x');
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    fs.utimesSync(path.join(profile.userData, 'tmp', '_MEI99999'), hourAgo, hourAgo);
   });
 
   after(async () => {
@@ -1005,18 +1007,19 @@ describe('VC-053: yt-dlp %TEMP% içine iz bırakmaz', () => {
   });
 
   test('İndirme sırasında öldürülen uygulama %TEMP% içine _MEI bırakmaz; sonraki açılış temizler', async () => {
+    const existing = new Set(unpackDirsIn(ytTemp()));
     await ensureDownloadTab(cdp);
     await typeAndSubmit(cdp, X_URL);
-    // Wait until a yt-dlp run is under way (its unpack folder is in the app's temp dir).
+    // Wait until the download run of yt-dlp is under way (its own unpack folder in the app's temp dir).
     await waitFor(
       async () => {
         const jobs = await cdp.evaluate('window.vaultclip.getJobs()');
         const job = Array.isArray(jobs) ? jobs.find((j) => j && j.url === X_URL) : null;
-        return job && ACTIVE_STATUSES.includes(job.status) && unpackDirsIn(ytTemp()).length > 0;
+        killedDirs = unpackDirsIn(ytTemp()).filter((name) => !existing.has(name));
+        return job && job.status === 'downloading' && killedDirs.length > 0;
       },
-      { timeoutMs: 60000, intervalMs: 200, label: 'çalışan yt-dlp ve uygulama temp klasöründe _MEI' }
+      { timeoutMs: 90000, intervalMs: 100, label: 'indirme sırasında çalışan yt-dlp ve uygulama temp klasöründe yeni _MEI' }
     );
-    killedDirs = unpackDirsIn(ytTemp());
     try {
       cdp.close();
     } catch {

@@ -10,8 +10,8 @@ import path from 'node:path';
 const UNPACK_DIR = /^_MEI\d+$/;
 // Whether a folder is still in use is decided by renaming it: Windows refuses to rename a folder
 // with an open file (python3x.dll stays loaded for the whole run). A folder is also skipped while
-// it is young, because between two extracted files of a run that just started nothing in it is
-// open. Start-up sweep: a yt-dlp child that outlived a crashed app could just be unpacking.
+// it changed recently, because between two extracted files of a run that just started nothing in
+// it is open. Start-up sweep: a yt-dlp child that outlived a crashed app could just be unpacking.
 export const STARTUP_MIN_AGE_MS = 10 * 1000;
 // After each run, during a session with other downloads possibly running.
 export const IN_SESSION_MIN_AGE_MS = 2 * 60 * 1000;
@@ -68,8 +68,8 @@ export async function sweepUnpackDirs(tempDir: string, options: SweepOptions): P
     try {
       const st = fs.lstatSync(dir);
       if (!st.isDirectory() || st.isSymbolicLink()) continue;
-      const born = st.birthtimeMs || st.mtimeMs;
-      if (!deleting && now - born < minAgeMs) {
+      // Last change of the folder's entries: a run that is still unpacking keeps it fresh.
+      if (!deleting && now - st.mtimeMs < minAgeMs) {
         result.kept.push(name);
         continue;
       }
