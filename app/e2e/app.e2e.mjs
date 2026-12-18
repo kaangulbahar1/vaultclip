@@ -372,6 +372,8 @@ describe('VaultClip uygulama uçtan uca', () => {
       secondProc.once('error', () => finish(false));
       if (secondProc.exitCode !== null) finish(true);
     });
+    // A launch that hands over quits normally (exit code 0, also through the Portable stub).
+    if (exited) assert.equal(secondProc.exitCode, 0, `ikinci kopyanın çıkış kodu: ${secondProc.exitCode}`);
 
     if (!exited) {
       await stopApp(secondProc);

@@ -516,13 +516,15 @@ if (gotLock) {
     });
 
     // Portable exe: remove the ~250 MB unpack dirs earlier launches left in %TEMP% (VC-054). Late,
-    // so the start itself is not slowed down by deleting files.
+    // so the start itself is not slowed down by deleting files; again after 3 min for a dir that was
+    // closed less than 2 min before this start (too recent to be sure nothing is still unpacking).
     if (app.isPackaged && process.env.PORTABLE_EXECUTABLE_FILE) {
-      setTimeout(() => {
+      const sweep = () =>
         void sweepPortableLeftovers(app.getPath('temp'), path.basename(process.execPath), process.execPath).catch(
           () => {}
         );
-      }, 15000);
+      setTimeout(sweep, 15000).unref();
+      setTimeout(sweep, 3 * 60 * 1000).unref();
     }
 
     setTimeout(() => {
