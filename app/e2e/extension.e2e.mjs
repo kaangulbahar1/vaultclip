@@ -430,7 +430,8 @@ describe(
       })()`);
     }
 
-    async function checkPopupConnected(port, id, lang) {
+    // uiLang: what the browser runs in; lang: which messages.json the texts must come from.
+    async function checkPopupConnected(port, id, lang, uiLang = lang) {
       const page = await openTab(port, `chrome-extension://${id}/popup.html`);
       try {
         let last = null;
@@ -443,9 +444,10 @@ describe(
             { timeoutMs: 20000, intervalMs: 300, label: 'popup #status-pill data-state=connected' }
           );
         } catch (err) {
-          throw new Error(`Popup bağlantı testi başarısız (${lang}): ${err.message} | durum: ${JSON.stringify(last)}`);
+          throw new Error(`Popup bağlantı testi başarısız (${uiLang}): ${err.message} | durum: ${JSON.stringify(last)}`);
         }
-        assert.ok(last.uiLanguage.toLowerCase().startsWith(lang), `tarayıcı dili ${lang} olmalı: ${last.uiLanguage}`);
+        assert.ok(last.uiLanguage.toLowerCase().startsWith(uiLang), `tarayıcı dili ${uiLang} olmalı: ${last.uiLanguage}`);
+        assert.ok(last.htmlLang.toLowerCase().startsWith(uiLang), `html lang ${uiLang} olmalı: ${last.htmlLang}`);
         assert.equal(last.pillText, text(lang, 'statusConnected'));
         assert.equal(last.buttonText, text(lang, 'saveTab'));
         assert.equal(last.collectionLabel.trim(), text(lang, 'labelCollection'));
@@ -514,20 +516,23 @@ describe(
       }
     });
 
-    test('6. İngilizce tarayıcı: popup metinleri İngilizce', async () => {
-      const port = EDGE_PORT + 2;
-      const enEdge = startEdge({
-        extensionDir: edgeExtensionDir,
-        profileDir: path.join(profile.root, 'edge-en'),
-        port,
-        lang: 'en-US'
+    // English browser, and a language the extension does not ship (German): both show English.
+    for (const [index, uiLang] of [[6, 'en'], [7, 'de']]) {
+      test(`${index}. ${uiLang} tarayıcı: popup metinleri İngilizce`, async () => {
+        const port = EDGE_PORT + index - 4;
+        const otherEdge = startEdge({
+          extensionDir: edgeExtensionDir,
+          profileDir: path.join(profile.root, `edge-${uiLang}`),
+          port,
+          lang: uiLang === 'en' ? 'en-US' : uiLang
+        });
+        try {
+          const id = await findExtensionId(port);
+          await checkPopupConnected(port, id, 'en', uiLang);
+        } finally {
+          await stopApp(otherEdge.proc);
+        }
       });
-      try {
-        const id = await findExtensionId(port);
-        await checkPopupConnected(port, id, 'en');
-      } finally {
-        await stopApp(enEdge.proc);
-      }
-    });
+    }
   }
 );

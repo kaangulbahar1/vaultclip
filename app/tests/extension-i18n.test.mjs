@@ -42,9 +42,12 @@ test('tr and en have the same keys and placeholders, no empty or untranslated te
     const en = locales.en[key];
     const tr = locales.tr[key];
     assert.ok(en.message.trim() && tr.message.trim(), `${key} boş`);
-    assert.deepEqual(Object.keys(en.placeholders || {}), Object.keys(tr.placeholders || {}), `${key} placeholder`);
+    // Same placeholder names and the same $1/$2 mapping, and both texts use every placeholder.
+    assert.deepEqual(tr.placeholders || {}, en.placeholders || {}, `${key} placeholder`);
     for (const name of Object.keys(en.placeholders || {})) {
-      assert.ok(tr.message.toUpperCase().includes(`$${name.toUpperCase()}$`), `${key}: tr metninde $${name}$ yok`);
+      for (const [lang, m] of [['en', en], ['tr', tr]]) {
+        assert.ok(m.message.toUpperCase().includes(`$${name.toUpperCase()}$`), `${key}: ${lang} metninde $${name}$ yok`);
+      }
     }
   }
   const same = Object.keys(locales.en).filter((k) => locales.en[k].message === locales.tr[k].message);

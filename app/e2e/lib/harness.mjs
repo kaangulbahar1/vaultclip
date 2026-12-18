@@ -35,6 +35,19 @@ function spawnLogged(exe, args, extraEnv) {
 // removes everything a run left behind (VC-051: runs used to leave GBs of profiles and _MEI dirs).
 const ROOT_PREFIX = 'vaultclip-e2e-';
 const OWNER_FILE = 'owner.pid';
+// vaultclip-e2e-<name>-<pid>-<ms> (this harness) and the two older forms: <name>-<ms> and
+// mkdtemp's 6 random characters (tests/e2e/real-run.cjs). Nothing else is ever swept.
+const CURRENT_ROOT_NAME = /^vaultclip-e2e-[a-z][a-z-]*-\d+-\d{13}$/;
+const LEGACY_ROOT_NAME = /^vaultclip-e2e-(?:[a-z][a-z-]*-\d{13}|[A-Za-z0-9]{6})$/;
+
+function readOwner(dir) {
+  try {
+    const text = fs.readFileSync(path.join(dir, OWNER_FILE), 'utf-8').trim();
+    return /^\d+$/.test(text) ? Number(text) : null;
+  } catch {
+    return null;
+  }
+}
 const liveRoots = new Set();
 
 function pidAlive(pid) {
@@ -71,19 +84,27 @@ export function sweepStaleRoots() {
   const tmp = os.tmpdir();
   const removed = [];
   for (const name of fs.readdirSync(tmp)) {
-    if (!name.startsWith(ROOT_PREFIX)) continue;
+    const current = CURRENT_ROOT_NAME.test(name);
+    const legacy = !current && LEGACY_ROOT_NAME.test(name);
+    if (!current && !legacy) continue;
     const dir = path.join(tmp, name);
     if (liveRoots.has(dir)) continue;
-    let stale = false;
+    let st;
     try {
-      const owner = Number(fs.readFileSync(path.join(dir, OWNER_FILE), 'utf-8').trim());
-      stale = owner !== process.pid && !pidAlive(owner);
+      st = fs.lstatSync(dir);
     } catch {
-      try {
-        stale = Date.now() - fs.statSync(dir).mtimeMs > 6 * 60 * 60 * 1000;
-      } catch {
-        stale = false;
-      }
+      continue;
+    }
+    if (!st.isDirectory() || st.isSymbolicLink()) continue;
+    let stale = false;
+    if (current) {
+      // Unreadable or malformed owner file: unknown owner, keep it.
+      const owner = readOwner(dir);
+      stale = owner !== null && owner !== process.pid && !pidAlive(owner);
+    } else {
+      // Older runs: only with their known layout (ud/ from the harness, userData/ from real-run.cjs).
+      const known = ['ud', 'userData'].some((sub) => fs.existsSync(path.join(dir, sub)));
+      stale = known && Date.now() - st.mtimeMs > 6 * 60 * 60 * 1000;
     }
     if (!stale) continue;
     try {
@@ -111,12 +132,8 @@ export function assertNoTempGrowth(before) {
   const grown = [...tempSnapshot()].filter((name) => {
     if (before.has(name)) return false;
     if (!name.startsWith(ROOT_PREFIX)) return true;
-    try {
-      const owner = Number(fs.readFileSync(path.join(tmp, name, OWNER_FILE), 'utf-8').trim());
-      return owner === process.pid || !pidAlive(owner);
-    } catch {
-      return true;
-    }
+    const owner = readOwner(path.join(tmp, name));
+    return owner === null || owner === process.pid || !pidAlive(owner);
   });
   if (grown.length > 0) {
     throw new Error(`E2E çalıştırması %TEMP% içinde iz bıraktı (${tmp}): ${grown.join(', ')}`);
@@ -216,41 +233,53 @@ export function launchApp({ userData, cdpPort, env } = {}) {
 // closeWindow (a Cdp connected to the app window): first close the window like a user would, so
 // the app quits normally and the Portable stub runs its own exit code (it deletes its unpack dir);
 // force-kill the tree if that has not happened after 10 s.
+// Returns { graceful } (true when the window close ended it); throws if the process survives.
 export async function stopApp(proc, { closeWindow = null } = {}) {
-  if (!proc || proc.exitCode !== null) return;
+  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return { graceful: false };
   const exited = new Promise((resolve) => proc.once('exit', resolve));
-  const waitExit = (ms) => Promise.race([exited.then(() => true), delay(ms).then(() => false)]);
+  const waitExit = (ms) =>
+    new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), ms);
+      exited.then(() => {
+        clearTimeout(timer);
+        resolve(true);
+      });
+    });
   const taskkill = (args) =>
     new Promise((resolve) => {
-      const killer = spawn('taskkill', args, { windowsHide: true, stdio: 'ignore' });
-      killer.once('exit', resolve);
-      killer.once('error', resolve);
+      let out = '';
+      const killer = spawn('taskkill', args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      killer.stdout.on('data', (d) => (out += d));
+      killer.stderr.on('data', (d) => (out += d));
+      killer.once('exit', (code) => resolve({ code, out: out.trim() }));
+      killer.once('error', (err) => resolve({ code: -1, out: err.message }));
     });
 
   if (closeWindow) {
     // The connection drops as the window closes, so the evaluate itself usually fails.
     await closeWindow.evaluate('window.close(), true').catch(() => {});
-    if (await waitExit(10000)) return;
+    if (await waitExit(10000)) return { graceful: true };
   }
 
-  if (process.platform !== 'win32') {
+  let detail = '';
+  if (process.platform === 'win32') {
+    const res = await taskkill(['/PID', String(proc.pid), '/T', '/F']);
+    detail = `taskkill ${res.code}: ${res.out}`;
+  } else {
     try {
       proc.kill();
     } catch {
-      return;
+      // yoksay
     }
-    if (await waitExit(5000)) return;
+    if (await waitExit(5000)) return { graceful: false };
     try {
       proc.kill('SIGKILL');
     } catch {
       // yoksay
     }
-    await waitExit(5000);
-    return;
   }
-
-  await taskkill(['/PID', String(proc.pid), '/T', '/F']);
-  await waitExit(10000);
+  if (await waitExit(10000)) return { graceful: false };
+  throw new Error(`Süreç durdurulamadı (pid ${proc.pid}). ${detail}`);
 }
 
 export async function findBridge(timeoutMs = 60000) {

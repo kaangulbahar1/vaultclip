@@ -15,7 +15,7 @@ The section for a version is used as its GitHub release notes (`app/scripts/rele
 - The Save button shows a thin progress bar while a video downloads; the popup's button shows a spinner while sending. Both respect your system's reduced-motion setting.
 
 ### Process
-- Test runs no longer leave gigabytes of temporary folders behind, and every run checks that it cleaned up.
+- End-to-end test runs no longer leave gigabytes of temporary folders behind, and every e2e suite checks that it cleaned up.
 
 ## [1.2.0] - 2026-12-18
 

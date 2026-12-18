@@ -257,10 +257,13 @@ describe('VaultClip smoke (ağsız)', () => {
       }
 
       // Close the window like a user (the app quits normally, the Portable stub cleans its temp dir).
-      await stopApp(appProc, { closeWindow: cdp });
-      assert.notEqual(appProc.exitCode, null, 'uygulama kapanmalı');
+      const stopped = await stopApp(appProc, { closeWindow: cdp });
+      assert.equal(stopped.graceful, true, 'uygulama pencere kapanınca kendisi çıkmalı (zorla kapatma değil)');
+      assert.equal(appProc.exitCode, 0, 'normal çıkış kodu');
+      // The Portable stub deletes its unpack dir right after the app exits; give it time, then check.
       await new Promise((resolve) => setTimeout(resolve, 3000));
       assert.ok(fs.existsSync(path.join(extDir, 'manifest.json')), 'eklenti klasörü uygulama kapanınca kalmalı');
+      assert.ok(fs.existsSync(path.join(extDir, 'content.js')), 'eklenti dosyaları uygulama kapanınca kalmalı');
 
       if (!fs.existsSync(edgePath)) return;
       const edge = startEdge({ extensionDir: extDir, profileDir: path.join(profile.root, 'edge'), port: 39223 });

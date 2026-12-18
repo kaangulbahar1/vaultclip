@@ -140,9 +140,14 @@ app.whenReady().then(async () => {
     await main();
   } catch (err) {
     check('run finished without error', false, err && err.stack ? err.stack : String(err));
+  } finally {
+    try {
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    } catch (err) {
+      check(`temp folder removed (${tmp})`, false, err && err.message ? err.message : String(err));
+    }
+    const failed = results.filter((x) => !x.ok).length;
+    console.log(`\n${results.length - failed}/${results.length} real-run checks passed`);
+    app.exit(failed ? 1 : 0);
   }
-  const failed = results.filter((x) => !x.ok).length;
-  console.log(`\n${results.length - failed}/${results.length} real-run checks passed`);
-  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
-  app.exit(failed ? 1 : 0);
 });

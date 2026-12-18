@@ -60,20 +60,31 @@ test('a new _MEI dir in the real temp dir fails the growth check', () => {
   h.assertNoTempGrowth(before);
 });
 
-test('stale roots of dead runs are swept; live, own and recent unowned roots are kept', () => {
-  const dead = fakeRoot('vaultclip-e2e-dead-1', 2147483646);
-  const live = fakeRoot('vaultclip-e2e-live-1', process.ppid);
-  const oldUnowned = fakeRoot('vaultclip-e2e-old-1', null, 7);
-  const newUnowned = fakeRoot('vaultclip-e2e-new-1', null);
+test('stale roots of dead runs are swept; live, unknown and unrelated entries are kept', () => {
+  const dead = fakeRoot('vaultclip-e2e-dead-123-1797560000000', 2147483646);
+  const live = fakeRoot('vaultclip-e2e-live-123-1797560000001', process.ppid);
+  const malformed = fakeRoot('vaultclip-e2e-bad-123-1797560000002', null, 7);
+  fs.writeFileSync(path.join(malformed, 'owner.pid'), '');
+  const oldLegacy = fakeRoot('vaultclip-e2e-old-1797000000000', null);
+  fs.mkdirSync(path.join(oldLegacy, 'ud'));
+  fs.utimesSync(oldLegacy, new Date(Date.now() - 7 * 3600 * 1000), new Date(Date.now() - 7 * 3600 * 1000));
+  const newLegacy = fakeRoot('vaultclip-e2e-new-1797000000001', null);
+  const unrelated = fakeRoot('vaultclip-e2e-backup', null, 7);
+  const file = path.join(scratch, 'vaultclip-e2e-file-1797000000002');
+  fs.writeFileSync(file, 'x');
+  const t = new Date(Date.now() - 7 * 3600 * 1000);
+  fs.utimesSync(file, t, t);
+
   const removed = h.sweepStaleRoots();
-  assert.deepEqual(removed.sort(), ['vaultclip-e2e-dead-1', 'vaultclip-e2e-old-1']);
+  assert.deepEqual(removed.sort(), ['vaultclip-e2e-dead-123-1797560000000', 'vaultclip-e2e-old-1797000000000']);
   assert.equal(fs.existsSync(dead), false);
-  assert.equal(fs.existsSync(oldUnowned), false);
-  assert.equal(fs.existsSync(live), true);
-  assert.equal(fs.existsSync(newUnowned), true);
+  assert.equal(fs.existsSync(oldLegacy), false);
+  for (const kept of [live, malformed, newLegacy, unrelated, file]) assert.equal(fs.existsSync(kept), true, kept);
+
   // A parallel live run's root is not counted as our leak; an unowned new one is.
-  const before = new Set();
-  assert.throws(() => h.assertNoTempGrowth(before), (err) => !err.message.includes('live-1') && err.message.includes('new-1'));
-  fs.rmSync(live, { recursive: true });
-  fs.rmSync(newUnowned, { recursive: true });
+  assert.throws(
+    () => h.assertNoTempGrowth(new Set()),
+    (err) => !err.message.includes('live-123') && err.message.includes('new-1797000000001')
+  );
+  for (const p of [live, malformed, newLegacy, unrelated, file]) fs.rmSync(p, { recursive: true });
 });

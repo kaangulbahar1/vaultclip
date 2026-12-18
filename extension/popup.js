@@ -41,10 +41,19 @@ function jobStatusText(job) {
   return JOB_STATUS_KEYS[job.status] ? msg(JOB_STATUS_KEYS[job.status]) : String(job.status);
 }
 
+// A failed message (service worker restarting) counts as "app not reachable", never a stuck popup.
+async function send(message) {
+  try {
+    return await chrome.runtime.sendMessage(message);
+  } catch {
+    return { ok: false };
+  }
+}
+
 async function init() {
   applyI18n();
   const stored = await chrome.storage.local.get(['selectedCollection', 'selectedFormat']);
-  const health = await chrome.runtime.sendMessage({ type: 'CHECK_HEALTH' });
+  const health = await send({ type: 'CHECK_HEALTH' });
 
   if (health && health.ok) {
     if (health.data.engineReady) setPill('connected', 'statusConnected');
@@ -66,7 +75,7 @@ async function init() {
     downloadTabBtn.disabled = true;
   }
 
-  const statusRes = await chrome.runtime.sendMessage({ type: 'GET_STATUS' });
+  const statusRes = await send({ type: 'GET_STATUS' });
   if (statusRes && statusRes.ok) {
     const jobs = statusRes.data.jobs || [];
     jobsList.innerHTML = '';
@@ -95,7 +104,7 @@ downloadTabBtn.addEventListener('click', async () => {
   if (tabMsg) tabMsg.textContent = '';
   downloadTabBtn.disabled = true;
   setTabButton('sending', 'saveTabSending');
-  const res = await chrome.runtime.sendMessage({
+  const res = await send({
     type: 'ENQUEUE_DOWNLOAD',
     url: tab.url,
     collection: collectionSelect.value,

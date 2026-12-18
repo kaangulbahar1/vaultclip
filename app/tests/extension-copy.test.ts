@@ -40,13 +40,20 @@ describe('syncExtensionFolder (VC-004)', () => {
     expect(fs.existsSync(path.join(dest, 'icons', 'icon16.png'))).toBe(true);
   });
 
-  it('leaves a current copy alone (no writes)', () => {
+  it('leaves an identical copy alone (no writes)', () => {
     syncExtensionFolder(src, dest);
     const before = fs.statSync(path.join(dest, 'content.js')).mtimeMs;
-    write(src, 'content.js', 'changed without a version bump');
     expect(syncExtensionFolder(src, dest)).toBe('current');
-    expect(fs.readFileSync(path.join(dest, 'content.js'), 'utf-8')).toBe('content v2');
     expect(fs.statSync(path.join(dest, 'content.js')).mtimeMs).toBe(before);
+  });
+
+  it('repairs changed or truncated files even when the version did not change', () => {
+    syncExtensionFolder(src, dest);
+    write(src, 'content.js', 'changed without a version bump');
+    write(dest, path.join('_locales', 'tr', 'messages.json'), '');
+    expect(syncExtensionFolder(src, dest)).toBe('refreshed');
+    expect(fs.readFileSync(path.join(dest, 'content.js'), 'utf-8')).toBe('changed without a version bump');
+    expect(fs.readFileSync(path.join(dest, '_locales', 'tr', 'messages.json'), 'utf-8')).toContain('Kaydet');
   });
 
   it('refreshes in place when the app ships a new version and drops files it no longer has', () => {
@@ -67,6 +74,26 @@ describe('syncExtensionFolder (VC-004)', () => {
     fs.rmSync(path.join(dest, '_locales'), { recursive: true });
     expect(syncExtensionFolder(src, dest)).toBe('refreshed');
     expect(fs.existsSync(path.join(dest, '_locales', 'tr', 'messages.json'))).toBe(true);
+  });
+
+  it('never writes or deletes through a junction inside the folder', () => {
+    const outside = path.join(root, 'outside');
+    write(outside, 'keep.txt', 'sentinel');
+    syncExtensionFolder(src, dest);
+    fs.rmSync(path.join(dest, '_locales'), { recursive: true });
+    fs.symlinkSync(outside, path.join(dest, '_locales'), 'junction');
+    expect(() => syncExtensionFolder(src, dest)).toThrow(/link/);
+    expect(fs.readFileSync(path.join(outside, 'keep.txt'), 'utf-8')).toBe('sentinel');
+    expect(fs.existsSync(path.join(outside, 'tr'))).toBe(false);
+  });
+
+  it('refuses a destination that is itself a junction', () => {
+    const outside = path.join(root, 'outside');
+    write(outside, 'keep.txt', 'sentinel');
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.symlinkSync(outside, dest, 'junction');
+    expect(() => syncExtensionFolder(src, dest)).toThrow(/plain folder/);
+    expect(fs.readdirSync(outside)).toEqual(['keep.txt']);
   });
 
   it('throws when the bundled extension has no manifest, and touches nothing', () => {
