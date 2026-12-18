@@ -2,15 +2,53 @@ const statusPill = document.getElementById('status-pill');
 const collectionSelect = document.getElementById('collection-select');
 const formatSelect = document.getElementById('format-select');
 const downloadTabBtn = document.getElementById('download-tab-btn');
+const downloadTabLabel = downloadTabBtn.querySelector('.btn-label');
 const jobsList = document.getElementById('jobs-list');
 
+// Texts follow the browser's language (_locales/tr, _locales/en; English for any other language).
+const msg = (key, subs) => chrome.i18n.getMessage(key, subs) || key;
+
+function applyI18n() {
+  document.documentElement.lang = chrome.i18n.getUILanguage();
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    el.textContent = msg(el.dataset.i18n);
+  }
+}
+
+// The state lives in data-state (tests and styles read it); the text is only its translation.
+function setPill(state, key) {
+  statusPill.dataset.state = state;
+  statusPill.textContent = msg(key);
+  statusPill.classList.toggle('online', state === 'connected' || state === 'no-engine');
+}
+
+function setTabButton(state, key) {
+  downloadTabBtn.dataset.state = state;
+  downloadTabLabel.textContent = msg(key);
+}
+
+const JOB_STATUS_KEYS = {
+  queued: 'jobQueued',
+  fetching_info: 'jobFetching',
+  organizing: 'jobOrganizing',
+  completed: 'jobCompleted',
+  duplicate: 'jobDuplicate',
+  failed: 'jobFailed'
+};
+
+function jobStatusText(job) {
+  if (job.status === 'downloading') return msg('jobDownloading', [String(job.progress ?? 0)]);
+  return JOB_STATUS_KEYS[job.status] ? msg(JOB_STATUS_KEYS[job.status]) : String(job.status);
+}
+
 async function init() {
+  applyI18n();
   const stored = await chrome.storage.local.get(['selectedCollection', 'selectedFormat']);
   const health = await chrome.runtime.sendMessage({ type: 'CHECK_HEALTH' });
 
   if (health && health.ok) {
-    statusPill.textContent = health.data.engineReady ? 'Connected' : 'App Ready (No Engine)';
-    statusPill.classList.add('online');
+    if (health.data.engineReady) setPill('connected', 'statusConnected');
+    else setPill('no-engine', 'statusNoEngine');
 
     const collections = health.data.collections || ['Inbox'];
     collectionSelect.innerHTML = '';
@@ -24,7 +62,7 @@ async function init() {
     formatSelect.value = stored.selectedFormat || health.data.defaultFormat || 'mp4';
     downloadTabBtn.disabled = false;
   } else {
-    statusPill.textContent = 'App Offline';
+    setPill('offline', 'statusOffline');
     downloadTabBtn.disabled = true;
   }
 
@@ -35,7 +73,8 @@ async function init() {
     for (const j of jobs.slice(0, 6)) {
       const div = document.createElement('div');
       div.className = 'job-item';
-      div.textContent = `[${j.status}] ${(j.format || 'mp4').toUpperCase()} · ${j.creatorHandle || j.platform} — ${j.title || j.url}`;
+      div.dataset.status = j.status;
+      div.textContent = `${jobStatusText(j)} · ${(j.format || 'mp4').toUpperCase()} · ${j.creatorHandle || j.platform} — ${j.title || j.url}`;
       jobsList.appendChild(div);
     }
   }
@@ -55,19 +94,21 @@ downloadTabBtn.addEventListener('click', async () => {
   const tabMsg = document.getElementById('tab-msg');
   if (tabMsg) tabMsg.textContent = '';
   downloadTabBtn.disabled = true;
-  downloadTabBtn.textContent = 'Sending...';
+  setTabButton('sending', 'saveTabSending');
   const res = await chrome.runtime.sendMessage({
     type: 'ENQUEUE_DOWNLOAD',
     url: tab.url,
     collection: collectionSelect.value,
     format: formatSelect.value
   });
-  downloadTabBtn.textContent = res && res.ok ? 'Queued ✓' : res && res.rejected ? "Can't save" : 'Failed';
-  // Show the app's reason (TR/EN) when it refused the link, e.g. this tab is not a video page.
+  if (res && res.ok) setTabButton('queued', 'saveTabQueued');
+  else if (res && res.rejected) setTabButton('rejected', 'cantSave');
+  else setTabButton('failed', 'failed');
+  // Show the app's reason (in the app's language) when it refused the link, e.g. not a video page.
   if (tabMsg) tabMsg.textContent = res && res.rejected && res.error ? res.error : '';
   setTimeout(() => {
     downloadTabBtn.disabled = false;
-    downloadTabBtn.textContent = 'Save Current Tab';
+    setTabButton('idle', 'saveTab');
     if (tabMsg) tabMsg.textContent = '';
   }, res && res.rejected ? 4000 : 1500);
 });

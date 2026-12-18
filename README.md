@@ -17,7 +17,7 @@ X (Twitter), Instagram ve TikTok videolarını **tek tıkla** veya **link yapı�
 ## Kurulum & Çalıştırma
 
 ### Windows'ta kullanım (önerilen)
-1. `VaultClip-Setup-1.2.0.exe` dosyasına çift tıklayın. Kurulum soru sormadan biter ve VaultClip açılır (yönetici izni gerekmez). Kurmadan kullanmak isterseniz `VaultClip-Portable-1.2.0.exe` doğrudan çalışır.
+1. `VaultClip-Setup-1.2.1.exe` dosyasına çift tıklayın. Kurulum soru sormadan biter ve VaultClip açılır (yönetici izni gerekmez). Kurmadan kullanmak isterseniz `VaultClip-Portable-1.2.1.exe` doğrudan çalışır.
 2. Windows "Windows kişisel bilgisayarınızı korudu" derse **Ek bilgi > Yine de çalıştır**'a tıklayın (uygulama henüz imzalı değil).
 3. İlk açılışta indirme motoru (yt-dlp) kendiliğinden kurulur; birkaç saniye sürer.
 4. X, Instagram ya da TikTok video linkini kopyalayıp uygulamadaki kutuya yapıştırın. Videolar `Videolar\VaultClip\Platform\@kullanıcı\YYYY-AA\` altına iner.
@@ -48,11 +48,11 @@ VITE_DEV_SERVER_URL=http://localhost:5173 npm --prefix app run dev:electron
 Çıktılar `app/release/` klasörüne oluşur.
 
 ### 3. Tarayıcı Eklentisini Yükleme (Chrome / Edge / Brave / Arc)
-1. Kurulu uygulamada **Ayarlar › Tarayıcı eklentisi › Eklenti klasörünü aç** düğmesine tıklayın; eklenti klasörü açılır.
+1. Uygulamada **Ayarlar › Tarayıcı eklentisi › Eklenti klasörünü aç** düğmesine tıklayın; eklenti klasörü açılır. Bu klasör uygulama verilerinde durur (`%APPDATA%\VaultClip\extension`), uygulama kapanınca silinmez (Portable dahil) ve güncellemelerde yenilenir. 1.2.0 ve öncesinden yüklediyseniz eklentiyi bir kez bu klasörden yeniden yükleyin.
 2. Tarayıcıda Edge'de `edge://extensions`, Chrome'da `chrome://extensions` sayfasını açın.
 3. Sağ üstten **Geliştirici modu (Developer mode)** seçeneğini açın.
 4. **Paketlenmemiş öğe yükle (Load unpacked)** butonuna tıklayıp bu klasörü seçin (geliştirme için bu projedeki `extension/` klasörü).
-5. Masaüstü uygulaması açıkken X, Instagram veya TikTok'ta gezinirken videoların üzerindeki **Save** butonuna tıklamanız yeterli!
+5. Masaüstü uygulaması açıkken X, Instagram veya TikTok'ta gezinirken videoların üzerindeki **Kaydet** butonuna tıklamanız yeterli! Eklentinin metinleri tarayıcının dilini izler (Türkçe ya da İngilizce).
 
 ### 4. Testler
 `app/` klasöründe:

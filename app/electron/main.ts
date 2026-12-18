@@ -21,6 +21,7 @@ import { isAllowedUserFile, isInsideDir, isSafeExternalUrl } from './guards';
 import { LocalBridgeServer } from './bridge';
 import { DownloadManager, getUniqueFilePath, moveFileSafe } from './downloader';
 import { DownloadEngine } from './engine';
+import { syncExtensionFolder } from './extension-copy';
 import { TRAY_ICON_16, TRAY_ICON_32, WINDOW_ICON_256 } from './iconData';
 import { buildOrganizedPath, isSupportedSocialUrl } from './organizer';
 import { AppStore, RecoveryEvent } from './store';
@@ -393,10 +394,8 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('shell:openExtensionFolder', async () => {
-    const folder = app.isPackaged
-      ? path.join(process.resourcesPath, 'extension')
-      : path.join(__dirname, '..', '..', '..', 'extension');
-    if (!fs.existsSync(folder)) return null;
+    const folder = extensionFolder();
+    if (!folder || !fs.existsSync(folder)) return null;
     await shell.openPath(folder);
     return folder;
   });
@@ -438,6 +437,20 @@ function registerIpcHandlers(): void {
   ipcMain.handle('bridge:port', () => bridge.getPort());
 }
 
+// The folder the user loads the browser extension from. Packaged builds use a copy in userData
+// (VC-004: the Portable exe deletes its resources dir when it closes); dev uses the repo folder.
+function extensionFolder(): string | null {
+  if (!app.isPackaged) return path.join(__dirname, '..', '..', '..', 'extension');
+  const dest = path.join(app.getPath('userData'), 'extension');
+  try {
+    syncExtensionFolder(path.join(process.resourcesPath, 'extension'), dest);
+  } catch (err) {
+    console.warn('[extension] copy failed:', err);
+    if (!fs.existsSync(path.join(dest, 'manifest.json'))) return null;
+  }
+  return dest;
+}
+
 app.on('second-instance', () => {
   if (!store) return;
   showMainWindow();
@@ -456,6 +469,8 @@ if (gotLock) {
       }
     }
     engine = new DownloadEngine();
+    // Keep the extension folder in place from the first start, before the user ever opens it.
+    extensionFolder();
     const thumbsDir = path.join(app.getPath('userData'), 'thumbs');
     downloader = new DownloadManager(store, engine, thumbsDir);
     bridge = new LocalBridgeServer(store, engine, downloader);

@@ -69,6 +69,42 @@
         opacity: 0.5;
         cursor: not-allowed;
       }
+      /* Button to progress: Save → sending (spinner) → queued (green) / refused or failed (red) → back.
+         Only transform and opacity animate; colours switch instantly. */
+      #download-tab-btn {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+      }
+      #download-tab-btn .btn-label {
+        display: inline-block;
+        transition: transform 0.2s ease, opacity 0.2s ease;
+      }
+      #download-tab-btn[data-state='sending']:disabled { opacity: 0.85; }
+      #download-tab-btn[data-state='sending']::before {
+        content: '';
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        border: 2px solid rgba(255, 255, 255, 0.35);
+        border-top-color: #fff;
+        animation: vc-spin 0.7s linear infinite;
+      }
+      #download-tab-btn[data-state='queued'] { background: #16a34a; border-color: #16a34a; }
+      #download-tab-btn[data-state='queued']:disabled,
+      #download-tab-btn[data-state='rejected']:disabled,
+      #download-tab-btn[data-state='failed']:disabled { opacity: 1; }
+      #download-tab-btn[data-state='queued'] .btn-label { animation: vc-pop 0.3s ease; }
+      #download-tab-btn[data-state='rejected'],
+      #download-tab-btn[data-state='failed'] { background: #7f1d1d; border-color: #b91c1c; }
+      @keyframes vc-spin { to { transform: rotate(360deg); } }
+      @keyframes vc-pop { 0% { transform: scale(0.85); opacity: 0.4; } 100% { transform: scale(1); opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) {
+        #download-tab-btn .btn-label { transition: none; animation: none !important; }
+        #download-tab-btn[data-state='sending']::before { animation: none; border-top-color: rgba(255, 255, 255, 0.35); }
+      }
       .jobs {
         margin-top: 6px;
         font-size: 12px;
@@ -93,18 +129,18 @@
   <body>
     <div class="row">
       <div class="title"><img src="icons/icon32.png" width="20" height="20" alt="">VaultClip</div>
-      <span id="status-pill" class="pill">Checking...</span>
+      <span id="status-pill" class="pill" data-state="checking" data-i18n="statusChecking" role="status">Checking...</span>
     </div>
 
     <div class="grid-2">
       <div>
-        <label for="collection-select">Collection</label>
+        <label for="collection-select" data-i18n="labelCollection">Collection</label>
         <select id="collection-select">
           <option value="Inbox">Inbox</option>
         </select>
       </div>
       <div>
-        <label for="format-select">Format</label>
+        <label for="format-select" data-i18n="labelFormat">Format</label>
         <select id="format-select">
           <option value="mp4">MP4</option>
           <option value="mp3">MP3</option>
@@ -113,7 +149,7 @@
       </div>
     </div>
 
-    <button id="download-tab-btn">Save Current Tab</button>
+    <button id="download-tab-btn" data-state="idle" aria-live="polite"><span class="btn-label" data-i18n="saveTab">Save Current Tab</span></button>
     <div id="tab-msg" class="tab-msg" role="status"></div>
 
     <div class="jobs" id="jobs-list"></div>

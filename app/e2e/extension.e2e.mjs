@@ -30,6 +30,16 @@ const INSTAGRAM_URL = 'https://www.instagram.com/reel/Chunk8-jurw/';
 const X_URL = 'https://x.com/MesoMax919/status/1575560063510810624';
 
 const hasEdge = fs.existsSync(edgePath);
+// The extension's texts follow the browser language (VC-002). The main Edge runs in Turkish, a second
+// one in English; tests compare against the shipped messages.json, and states come from data-state.
+const MESSAGES = Object.fromEntries(
+  ['tr', 'en'].map((lang) => [
+    lang,
+    JSON.parse(fs.readFileSync(path.join(repoRoot, 'extension', '_locales', lang, 'messages.json'), 'utf-8'))
+  ])
+);
+const text = (lang, key) => MESSAGES[lang][key].message;
+const FAILED_STATES = ['failed', 'offline', 'timeout', 'rejected', 'nourl'];
 if (!hasEdge) {
   console.log(`Microsoft Edge bulunamadı (${edgePath}); eklenti uçtan uca testleri atlanacak.`);
 }
@@ -40,7 +50,7 @@ async function readPageState(page) {
       const btn = (Array.from(document.querySelectorAll('.vaultclip-btn')).find((b) => b.style.display !== 'none' && b.getBoundingClientRect().width > 0) || document.querySelector('.vaultclip-btn'));
       return {
         title: document.title || '',
-        buttonText: btn ? (btn.textContent || '').trim() : '(buton yok)',
+        buttonText: btn ? (btn.textContent || '').trim() + ' [' + (btn.dataset.state || '?') + ']' : '(buton yok)',
         buttonTitle: btn ? (btn.title || '') : '',
         articles: document.querySelectorAll('article').length
       };
@@ -61,6 +71,7 @@ describe(
     let bridge;
     let edge;
     let extensionId;
+    let edgeExtensionDir;
 
     let tempBefore;
 
@@ -96,11 +107,19 @@ describe(
         { timeoutMs: 120000, intervalMs: 1000, label: 'eklenti testi engineReady=true' }
       );
 
+      // With a packaged app, load the copy the app keeps in userData (VC-004: what "Eklenti klasörünü aç"
+      // opens; the Portable exe has no lasting resources folder), not the source checkout.
+      let extensionDir = path.join(repoRoot, 'extension');
+      if (process.env.VAULTCLIP_EXE) {
+        extensionDir = path.join(profile.userData, 'extension');
+        await waitFor(() => fs.existsSync(path.join(extensionDir, 'manifest.json')), {
+          timeoutMs: 15000,
+          label: 'uygulamanın userData/extension kopyası'
+        });
+      }
+      edgeExtensionDir = extensionDir;
       edge = startEdge({
-        // With a packaged app, load the extension that ships inside it, not the source checkout.
-        extensionDir: process.env.VAULTCLIP_EXE
-          ? path.join(path.dirname(process.env.VAULTCLIP_EXE), 'resources', 'extension')
-          : path.join(repoRoot, 'extension'),
+        extensionDir,
         profileDir: path.join(profile.root, 'edge'),
         port: EDGE_PORT
       });
@@ -298,14 +317,13 @@ describe(
                 present: btns.length > 0,
                 buttons: btns.map((btn) => ({
                   text: (btn.textContent || '').trim(),
+                  state: btn.dataset.state || '',
                   title: btn.title || ''
                 }))
               };
             })()`);
             if (!state || !state.present) return null;
-            const failed = state.buttons.find(
-              (b) => b.text.includes('Failed') || b.text.includes('Open App')
-            );
+            const failed = state.buttons.find((b) => FAILED_STATES.includes(b.state));
             if (failed) {
               const err = new Error(
                 `${label} eklenti butonu hata verdi: "${failed.text}" (title: ${failed.title || '(boş)'})`
@@ -313,13 +331,13 @@ describe(
               err.fatal = true;
               throw err;
             }
-            const saved = state.buttons.find((b) => b.text.includes('Saved ✓'));
+            const saved = state.buttons.find((b) => b.state === 'saved');
             if (saved) return saved;
             return null;
           },
-          { timeoutMs: 300000, intervalMs: 750, label: `${label} butonunun Saved ✓ olması` }
+          { timeoutMs: 300000, intervalMs: 750, label: `${label} butonunun data-state=saved olması` }
         );
-        assert.ok(savedState.text.includes('Saved ✓'));
+        assert.equal(savedState.text, text('tr', 'saved'), 'Save butonu Türkçe tarayıcıda Türkçe yazmalı');
 
         const libraryPath = path.join(profile.userData, 'library.json');
         const item = await waitFor(
@@ -396,41 +414,48 @@ describe(
       }
     }
 
-    test('1. Popup bağlı', async () => {
-      const page = await openTab(EDGE_PORT, `chrome-extension://${extensionId}/popup.html`);
+    // Reads the popup's state and texts (VC-002: states in data-state, texts from _locales).
+    async function readPopup(page) {
+      return page.evaluate(`(() => {
+        const pill = document.querySelector('#status-pill');
+        const label = document.querySelector('#download-tab-btn .btn-label');
+        return {
+          uiLanguage: chrome.i18n.getUILanguage(),
+          htmlLang: document.documentElement.lang,
+          pillState: pill ? pill.dataset.state : '(yok)',
+          pillText: pill ? (pill.textContent || '').trim() : '(yok)',
+          buttonText: label ? (label.textContent || '').trim() : '(yok)',
+          collectionLabel: (document.querySelector('label[for=collection-select]') || {}).textContent || ''
+        };
+      })()`);
+    }
+
+    async function checkPopupConnected(port, id, lang) {
+      const page = await openTab(port, `chrome-extension://${id}/popup.html`);
       try {
-        await waitFor(
-          async () => {
-            const text = await page.evaluate(`(() => {
-              const el = document.querySelector('#status-pill');
-              return el ? (el.textContent || '').trim() : '';
-            })()`);
-            return text === 'Connected';
-          },
-          { timeoutMs: 20000, intervalMs: 300, label: 'popup #status-pill Connected' }
-        );
-      } catch (err) {
-        let title = '(okunamadı)';
-        let pill = '(okunamadı)';
+        let last = null;
         try {
-          title = await page.evaluate('document.title');
-        } catch {
-          // yoksay
+          await waitFor(
+            async () => {
+              last = await readPopup(page);
+              return last.pillState === 'connected';
+            },
+            { timeoutMs: 20000, intervalMs: 300, label: 'popup #status-pill data-state=connected' }
+          );
+        } catch (err) {
+          throw new Error(`Popup bağlantı testi başarısız (${lang}): ${err.message} | durum: ${JSON.stringify(last)}`);
         }
-        try {
-          pill = await page.evaluate(`(() => {
-            const el = document.querySelector('#status-pill');
-            return el ? (el.textContent || '').trim() : '(yok)';
-          })()`);
-        } catch {
-          // yoksay
-        }
-        throw new Error(
-          `Popup bağlantı testi başarısız: ${err.message} | sayfa başlığı: "${title}", durum: "${pill}"`
-        );
+        assert.ok(last.uiLanguage.toLowerCase().startsWith(lang), `tarayıcı dili ${lang} olmalı: ${last.uiLanguage}`);
+        assert.equal(last.pillText, text(lang, 'statusConnected'));
+        assert.equal(last.buttonText, text(lang, 'saveTab'));
+        assert.equal(last.collectionLabel.trim(), text(lang, 'labelCollection'));
       } finally {
         page.close();
       }
+    }
+
+    test('1. Popup bağlı (Türkçe tarayıcı: metinler Türkçe)', async () => {
+      await checkPopupConnected(EDGE_PORT, extensionId, 'tr');
     });
 
     test('2. Save butonu — TikTok', async () => {
@@ -468,7 +493,7 @@ describe(
         // popup.js sends the active tab's URL: make sure that is this popup tab.
         await page.send('Page.bringToFront');
         await waitFor(
-          () => page.evaluate(`((document.querySelector('#status-pill') || {}).textContent || '').trim() === 'Connected'`),
+          () => page.evaluate(`(document.querySelector('#status-pill') || { dataset: {} }).dataset.state === 'connected'`),
           { timeoutMs: 20000, intervalMs: 300, label: 'popup bağlı' }
         );
         await page.evaluate(`document.querySelector('#download-tab-btn').click()`);
@@ -480,10 +505,28 @@ describe(
           { timeoutMs: 10000, intervalMs: 200, label: 'açılır pencerede uygulamanın nedeni' }
         );
         assert.ok(msg, 'neden metni görünmeli');
+        const btnState = await page.evaluate(`document.querySelector('#download-tab-btn').dataset.state`);
+        assert.equal(btnState, 'rejected', 'düğme reddedildi durumunu göstermeli');
         const after = ((await appCdp.evaluate('window.vaultclip.getJobs()')) || []).length;
         assert.equal(after, before, 'reddedilen sekme iş satırı açmamalı');
       } finally {
         page.close();
+      }
+    });
+
+    test('6. İngilizce tarayıcı: popup metinleri İngilizce', async () => {
+      const port = EDGE_PORT + 2;
+      const enEdge = startEdge({
+        extensionDir: edgeExtensionDir,
+        profileDir: path.join(profile.root, 'edge-en'),
+        port,
+        lang: 'en-US'
+      });
+      try {
+        const id = await findExtensionId(port);
+        await checkPopupConnected(port, id, 'en');
+      } finally {
+        await stopApp(enEdge.proc);
       }
     });
   }

@@ -1,13 +1,13 @@
 {
   "name": "vaultclip-app",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "VaultClip — Organized Video Downloader for X, Instagram & TikTok",
   "main": "dist-electron/electron/main.js",
   "scripts": {
     "dev": "vite",
     "dev:electron": "tsc -p tsconfig.electron.json && electron .",
     "build": "tsc -p tsconfig.json && tsc -p tsconfig.electron.json && vite build",
-    "test": "npm run build && vitest run && node --test tests/unit.test.mjs tests/guards.test.mjs tests/extension-poll.test.mjs tests/e2e-harness.test.mjs",
+    "test": "npm run build && vitest run && node --test tests/unit.test.mjs tests/guards.test.mjs tests/extension-poll.test.mjs tests/e2e-harness.test.mjs tests/extension-i18n.test.mjs",
     "test:smoke": "npm run build && node --test --test-concurrency=1 --test-timeout=300000 e2e/smoke.e2e.mjs",
     "lint": "cd .. && node app/node_modules/eslint/bin/eslint.js .",
     "test:e2e": "npm run build && node --test --test-concurrency=1 --test-timeout=900000 e2e/app.e2e.mjs e2e/extension.e2e.mjs",

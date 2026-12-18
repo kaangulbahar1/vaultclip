@@ -1,5 +1,7 @@
 const BRIDGE_PORTS = [47821, 38421, 29421];
 let cachedBase = null;
+// Shown to the user (button tooltip), so it follows the browser language like the other texts.
+const offlineError = () => chrome.i18n.getMessage('errOffline') || 'VaultClip is not running.';
 
 async function getDefaults() {
   const res = await chrome.storage.local.get(['selectedCollection', 'selectedFormat']);
@@ -30,7 +32,7 @@ async function findBridgeBase() {
       // try next port
     }
   }
-  throw new Error('VaultClip Desktop app is not running');
+  throw new Error('bridge not found'); // internal; callers show errOffline
 }
 
 async function requestBridge(base, path, options = {}) {
@@ -65,14 +67,14 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === 'CHECK_HEALTH') {
     fetchBridge('/health')
       .then((data) => sendResponse({ ok: true, data }))
-      .catch(() => sendResponse({ ok: false, error: 'VaultClip Desktop app is not running' }));
+      .catch(() => sendResponse({ ok: false, error: offlineError() }));
     return true;
   }
 
   if (message.type === 'GET_STATUS') {
     fetchBridge('/status')
       .then((data) => sendResponse({ ok: true, data }))
-      .catch(() => sendResponse({ ok: false, error: 'VaultClip Desktop app is not running' }));
+      .catch(() => sendResponse({ ok: false, error: offlineError() }));
     return true;
   }
 
@@ -111,7 +113,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         const rejected = !data.ok && status === 400;
         sendResponse({ ok: Boolean(data.ok), data, rejected, error: data.ok ? undefined : data.error });
       } catch {
-        sendResponse({ ok: false, error: 'VaultClip Desktop is offline. Open VaultClip app first.' });
+        sendResponse({ ok: false, error: offlineError() });
       }
     })();
     return true;

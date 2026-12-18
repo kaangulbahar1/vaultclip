@@ -150,7 +150,7 @@ const STRINGS = {
     ffmpegNotFound: 'bulunamadı',
     extensionGuideTitle: 'Tarayıcı eklentisi ve kısayol',
     extensionGuideBody:
-      'X, TikTok ve Instagram sayfalarına tek tıklık "Save" butonu ekler. Kurmak için: 1) Aşağıdan eklenti klasörünü aç. 2) Edge\'de edge://extensions, Chrome\'da chrome://extensions sayfasında Geliştirici modunu aç. 3) "Paketlenmemiş öğe yükle" ile bu klasörü seç. {mod}+Shift+V her yerden panodaki linki indirir.',
+      'X, TikTok ve Instagram sayfalarına tek tıklık "Kaydet" butonu ekler. Kurmak için: 1) Aşağıdan eklenti klasörünü aç. 2) Edge\'de edge://extensions, Chrome\'da chrome://extensions sayfasında Geliştirici modunu aç. 3) "Paketlenmemiş öğe yükle" ile bu klasörü seç. Klasör uygulama kapanınca da yerinde kalır; 1.2.0 veya öncesinden yüklediysen bir kez buradan yeniden yükle. {mod}+Shift+V her yerden panodaki linki indirir.',
     openExtensionFolder: 'Eklenti klasörünü aç',
     extensionFolderMissing: 'Eklenti klasörü bu kurulumda bulunamadı.',
     bridgeLine: 'Eklenti bağlantısı: 127.0.0.1:{port}',
@@ -269,7 +269,7 @@ const STRINGS = {
     ffmpegNotFound: 'not found',
     extensionGuideTitle: 'Browser extension & shortcut',
     extensionGuideBody:
-      'Adds a one-click "Save" button on X, TikTok and Instagram. To install: 1) Open the extension folder below. 2) Turn on Developer mode at edge://extensions (Edge) or chrome://extensions (Chrome). 3) Click "Load unpacked" and pick that folder. {mod}+Shift+V downloads the link in your clipboard from anywhere.',
+      'Adds a one-click "Save" button on X, TikTok and Instagram. To install: 1) Open the extension folder below. 2) Turn on Developer mode at edge://extensions (Edge) or chrome://extensions (Chrome). 3) Click "Load unpacked" and pick that folder. The folder stays in place when the app closes; if you loaded the extension from 1.2.0 or older, load it once more from here. {mod}+Shift+V downloads the link in your clipboard from anywhere.',
     openExtensionFolder: 'Open extension folder',
     extensionFolderMissing: "The extension folder isn't included in this install.",
     bridgeLine: 'Extension link: 127.0.0.1:{port}',

@@ -12,9 +12,59 @@
   font-weight: 600;
   line-height: 1.2;
   cursor: pointer;
-  transition: all 0.15s ease;
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.15s ease;
   backdrop-filter: blur(6px);
   z-index: 9999;
+}
+
+.vaultclip-btn:active {
+  transform: scale(0.96);
+}
+
+/* Button to progress: a thin bar along the bottom fills with the download (transform only). */
+.vaultclip-btn::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: #a5b4fc;
+  transform-origin: left center;
+  transform: scaleX(var(--vc-progress, 0));
+  opacity: 0;
+  transition: transform 0.3s ease, opacity 0.2s ease;
+  pointer-events: none;
+}
+
+.vaultclip-btn[data-state='progress']::after,
+.vaultclip-btn[data-state='organizing']::after {
+  opacity: 1;
+}
+
+.vaultclip-btn[data-state='saved'] {
+  animation: vaultclip-pop 0.3s ease;
+}
+
+@keyframes vaultclip-pop {
+  0% { transform: scale(0.9); }
+  60% { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vaultclip-btn,
+  .vaultclip-btn::after {
+    transition: none;
+  }
+  .vaultclip-btn[data-state='saved'] {
+    animation: none;
+  }
+  .vaultclip-btn:active {
+    transform: none;
+  }
 }
 
 .vaultclip-btn:hover {

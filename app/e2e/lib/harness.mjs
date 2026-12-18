@@ -47,8 +47,21 @@ function pidAlive(pid) {
   }
 }
 
-function removeDir(dir) {
-  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+// Processes that were just stopped (Edge, Electron helpers, the Portable stub deleting its own
+// unpack dir) can keep files open for a few seconds, and Node 26's native rmSync gives up on EPERM
+// without retrying, so retry here for up to ~30 s.
+function removeDir(dir, timeoutMs = 30000) {
+  const deadline = Date.now() + timeoutMs;
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (;;) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      if (Date.now() >= deadline) throw err;
+      Atomics.wait(pause, 0, 0, 500);
+    }
+  }
 }
 
 // Roots left by runs that died before their cleanup (test timeout, crash, Ctrl+C). A root is
@@ -74,7 +87,7 @@ export function sweepStaleRoots() {
     }
     if (!stale) continue;
     try {
-      removeDir(dir);
+      removeDir(dir, 2000);
       removed.push(name);
     } catch {
       // still locked by a process that has not exited yet; the next run tries again
@@ -135,7 +148,11 @@ export function makeTempProfile(name) {
 // Throws (listing what is left) when the root cannot be removed, so a leak fails the run.
 export function cleanupProfile(profile) {
   if (!profile || !profile.root) return;
-  removeDir(profile.root);
+  try {
+    removeDir(profile.root);
+  } catch {
+    // reported below with what is left
+  }
   if (fs.existsSync(profile.root)) {
     let left = [];
     try {
@@ -196,9 +213,10 @@ export function launchApp({ userData, cdpPort, env } = {}) {
 // Stops a process and everything it started. On Windows the whole tree is killed while the parent
 // is still alive: killing only the parent (the old proc.kill()) left yt-dlp running as an orphan
 // that held its files open, and with the Portable exe the parent is only the self-extracting stub.
-// graceful: first ask the windows to close (taskkill without /F, like a user closing the app), so
-// the app and the Portable stub run their own exit code; force-kill the tree after 10 s.
-export async function stopApp(proc, { graceful = false } = {}) {
+// closeWindow (a Cdp connected to the app window): first close the window like a user would, so
+// the app quits normally and the Portable stub runs its own exit code (it deletes its unpack dir);
+// force-kill the tree if that has not happened after 10 s.
+export async function stopApp(proc, { closeWindow = null } = {}) {
   if (!proc || proc.exitCode !== null) return;
   const exited = new Promise((resolve) => proc.once('exit', resolve));
   const waitExit = (ms) => Promise.race([exited.then(() => true), delay(ms).then(() => false)]);
@@ -208,6 +226,12 @@ export async function stopApp(proc, { graceful = false } = {}) {
       killer.once('exit', resolve);
       killer.once('error', resolve);
     });
+
+  if (closeWindow) {
+    // The connection drops as the window closes, so the evaluate itself usually fails.
+    await closeWindow.evaluate('window.close(), true').catch(() => {});
+    if (await waitExit(10000)) return;
+  }
 
   if (process.platform !== 'win32') {
     try {
@@ -225,10 +249,6 @@ export async function stopApp(proc, { graceful = false } = {}) {
     return;
   }
 
-  if (graceful) {
-    await taskkill(['/PID', String(proc.pid), '/T']);
-    if (await waitExit(10000)) return;
-  }
   await taskkill(['/PID', String(proc.pid), '/T', '/F']);
   await waitExit(10000);
 }
@@ -543,10 +563,12 @@ export async function waitJob(cdp, url, { timeoutMs = 300000 } = {}) {
   );
 }
 
-export function startEdge({ extensionDir, profileDir, port }) {
+// lang: the browser UI language, which the extension's texts follow (chrome.i18n, VC-002).
+export function startEdge({ extensionDir, profileDir, port, lang = 'tr' }) {
   fs.mkdirSync(profileDir, { recursive: true });
   const args = [
     '--headless=new',
+    `--lang=${lang}`,
     `--remote-debugging-port=${port}`,
     `--user-data-dir=${profileDir}`,
     '--no-first-run',
@@ -586,7 +608,10 @@ export async function findExtensionId(port) {
         let cdp = null;
         try {
           cdp = await Cdp.connectUrl(worker.webSocketDebuggerUrl);
-          const name = await cdp.evaluate('chrome.runtime.getManifest().name');
+          const name = await cdp.evaluate(
+            // The manifest name is a __MSG_extName__ key since the extension is localized (VC-002).
+            `chrome.i18n.getMessage('extName') || chrome.runtime.getManifest().name`
+          );
           if (typeof name === 'string' && name.startsWith('VaultClip')) {
             return match[1];
           }

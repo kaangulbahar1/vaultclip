@@ -3,12 +3,19 @@
 // (windows-latest) and against a packaged exe with VAULTCLIP_EXE (release + production smoke).
 // Covers: window loads, bridge answers the extension and refuses web pages, empty states,
 // inline link warnings (no job opened), tab pill + clipboard switch + reduced motion, window hardening
-// (CSP, sandbox, window.open and outside navigation blocked), TR/EN switch.
+// (CSP, sandbox, window.open and outside navigation blocked), TR/EN switch; packaged builds only:
+// the extension folder in userData survives a normal close and Edge loads it with the app closed (VC-004).
 // The full networked suite (app.e2e.mjs, extension.e2e.mjs) stays a local release gate.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import {
+  repoRoot,
+  edgePath,
+  startEdge,
+  findExtensionId,
   makeTempProfile,
   cleanupProfile,
   sweepStaleRoots,
@@ -225,4 +232,44 @@ describe('VaultClip smoke (ağsız)', () => {
     await cdp.evaluate(`setTimeout(() => location.reload(), 0)`);
     await waitFor(async () => /Kütüphane/.test(await tabsText()), { timeoutMs: 15000, label: 'Türkçe sekmeler' });
   });
+
+  // VC-004: the Portable exe unpacks resources into a temp dir and deletes it when the app closes, so the
+  // extension the user loaded from resources/extension vanished. Packaged builds keep a copy in userData.
+  test(
+    '8. Paket: eklenti klasörü userData içinde, uygulama kapanınca da kalır ve Edge yükler',
+    { skip: process.env.VAULTCLIP_EXE ? undefined : 'yalnız paketlenmiş uygulamada (VAULTCLIP_EXE)' },
+    async () => {
+      const extDir = path.join(profile.userData, 'extension');
+      const bundled = JSON.parse(fs.readFileSync(path.join(repoRoot, 'extension', 'manifest.json'), 'utf-8'));
+      const copied = await waitFor(
+        () => {
+          try {
+            return JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf-8'));
+          } catch {
+            return null;
+          }
+        },
+        { timeoutMs: 15000, label: 'userData/extension/manifest.json' }
+      );
+      assert.equal(copied.version, bundled.version, 'kopya, paketteki eklentiyle aynı sürüm olmalı');
+      for (const rel of ['background.js', 'content.js', 'popup.html', path.join('_locales', 'en', 'messages.json')]) {
+        assert.ok(fs.existsSync(path.join(extDir, rel)), `kopyada eksik: ${rel}`);
+      }
+
+      // Close the window like a user (the app quits normally, the Portable stub cleans its temp dir).
+      await stopApp(appProc, { closeWindow: cdp });
+      assert.notEqual(appProc.exitCode, null, 'uygulama kapanmalı');
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      assert.ok(fs.existsSync(path.join(extDir, 'manifest.json')), 'eklenti klasörü uygulama kapanınca kalmalı');
+
+      if (!fs.existsSync(edgePath)) return;
+      const edge = startEdge({ extensionDir: extDir, profileDir: path.join(profile.root, 'edge'), port: 39223 });
+      try {
+        const id = await findExtensionId(39223);
+        assert.match(id, /^[a-p]{32}$/);
+      } finally {
+        await stopApp(edge.proc);
+      }
+    }
+  );
 });
