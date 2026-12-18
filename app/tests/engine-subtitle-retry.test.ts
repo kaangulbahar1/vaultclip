@@ -12,7 +12,7 @@ const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'vaultclip-engine-ud-'));
 vi.mock('electron', () => ({ app: { getPath: () => userData } }));
 
 interface FakeRun {
-  stderr?: string;
+  stderr?: string | string[]; // several strings: separate chunks
   code: number;
   files?: string[];
 }
@@ -33,7 +33,7 @@ vi.mock('node:child_process', async (importOriginal) => {
         const template = args[args.indexOf('-o') + 1];
         for (const file of run.files ?? []) fs.writeFileSync(path.join(path.dirname(template), file), 'x');
         child.stdout.emit('data', Buffer.from('[download]  50.0% of 1MiB\n'));
-        if (run.stderr) child.stderr.emit('data', Buffer.from(run.stderr));
+        for (const part of [run.stderr ?? []].flat()) child.stderr.emit('data', Buffer.from(part));
         child.emit('close', run.code);
       }, 5);
       return child;
@@ -110,6 +110,15 @@ describe('downloadToDir subtitle fallback (VC-008)', () => {
     ).rejects.toThrow(/subtitles for 'en'/);
     expect(calls).toHaveLength(2);
     expect(calls[1]).not.toContain('--sub-langs');
+  });
+
+  it('a subtitle error split across two output chunks is still recognised', async () => {
+    runs.push(
+      { code: 1, stderr: ['ERROR: Unable to download video ', "subtitles for 'en': HTTP Error 429\n"] },
+      { code: 0, files: ['abc_00001.mp4'] }
+    );
+    await new DownloadEngine().downloadToDir('https://www.youtube.com/watch?v=abc', staging, 'mp4', settings, () => {});
+    expect(calls).toHaveLength(2);
   });
 
   it('a subtitle error followed by long output is still retried (not only the 2,000-char tail)', async () => {

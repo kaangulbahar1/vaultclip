@@ -6,7 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { effectiveCookieBrowser } from '../shared/cookies';
 import { AppSettings, DownloadFormat, EngineStatus } from '../shared/types';
-import { extractHashtags, isThumbnailFile, parseVttToText } from './parse';
+import { createLineBuffer, extractHashtags, isThumbnailFile, parseVttToText } from './parse';
 import { buildDownloadArgs, isSubtitleFailureLine } from './ytdlpArgs';
 import { IN_SESSION_MIN_AGE_MS, STARTUP_MIN_AGE_MS, sweepUnpackDirs, ytDlpEnv, ytDlpTempDir } from './ytdlpTemp';
 
@@ -476,7 +476,7 @@ export class DownloadEngine {
         subtitles
       });
 
-    // Resolves with whether the run failed because of a subtitle; rejects for any other failure.
+    // Set by a run whose error output reported a failed subtitle (checked when it rejects).
     let subtitleFailure = false;
     const run = (args: string[]) =>
       new Promise<void>((resolve, reject) => {
@@ -492,21 +492,23 @@ export class DownloadEngine {
           }
         };
 
-        child.stdout.on('data', (chunk: Buffer) => {
-          chunk.toString('utf-8').split(/\r?\n/).forEach(handleLine);
+        const out = createLineBuffer(handleLine);
+        const err = createLineBuffer((line) => {
+          handleLine(line);
+          if (isSubtitleFailureLine(line)) subtitleFailure = true;
         });
+
+        child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
 
         child.stderr.on('data', (chunk: Buffer) => {
-          const text = chunk.toString('utf-8');
-          stderrTail = (stderrTail + text).slice(-2000);
-          for (const line of text.split(/\r?\n/)) {
-            handleLine(line);
-            if (isSubtitleFailureLine(line)) subtitleFailure = true;
-          }
+          stderrTail = (stderrTail + chunk.toString('utf-8')).slice(-2000);
+          err.push(chunk);
         });
 
-        child.on('error', (err) => reject(err));
+        child.on('error', (e) => reject(e));
         child.on('close', (code) => {
+          out.flush();
+          err.flush();
           this.sweepAfterRun();
           if (code === 0) {
             resolve();
