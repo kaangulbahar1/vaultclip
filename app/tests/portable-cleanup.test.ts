@@ -2,9 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { PORTABLE_MIN_AGE_MS, portableLeftoverDir, sweepPortableLeftovers } from '../electron/portableCleanup';
+import { PORTABLE_MIN_AGE_MS, portableLayout, sweepPortableLeftovers } from '../electron/portableCleanup';
 
 let tmp: string;
+let listFile: string;
+const later = () => Date.now() + PORTABLE_MIN_AGE_MS + 60 * 1000;
+const elsewhere = 'C:\\elsewhere\\VaultClip.exe';
 
 function unpackDir(name: string, layout: 'plugin' | 'legacy'): string {
   const appDir = layout === 'plugin' ? path.join(tmp, name, 'app') : path.join(tmp, name);
@@ -16,86 +19,107 @@ function unpackDir(name: string, layout: 'plugin' | 'legacy'): string {
 
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vaultclip-portable-'));
+  listFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'vaultclip-portable-ud-')), 'portable-sweep.json');
 });
 
 afterEach(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
+  fs.rmSync(path.dirname(listFile), { recursive: true, force: true });
 });
 
-describe('portableLeftoverDir', () => {
-  it('recognises only this app\'s unpack dirs', () => {
+describe('portableLayout', () => {
+  it("recognises only this app's unpack dirs", async () => {
     unpackDir('nsa1B2.tmp', 'plugin');
     unpackDir('AbCdEfGhIjKlMnOpQrStUvWxYz1', 'legacy');
     fs.mkdirSync(path.join(tmp, 'nsz9.tmp', 'app'), { recursive: true }); // another installer
     fs.mkdirSync(path.join(tmp, 'ZyXwVuTsRqPoNmLkJiHgFeDcBa9')); // another app's 27-char dir
-    fs.mkdirSync(path.join(tmp, 'nsa1B2.tmp-vaultclip-old', 'app'), { recursive: true });
-    fs.writeFileSync(path.join(tmp, 'nsa1B2.tmp-vaultclip-old', 'app', 'ffmpeg.dll'), 'x');
-    fs.mkdirSync(path.join(tmp, 'nse5.tmp-vaultclip-old')); // emptied by an earlier sweep
-    fs.mkdirSync(path.join(tmp, 'nsf6.tmp-vaultclip-old', 'notes'), { recursive: true }); // not ours
-    fs.mkdirSync(path.join(tmp, 'photos-vaultclip-old'));
 
-    expect(portableLeftoverDir(tmp, 'nsa1B2.tmp', 'VaultClip.exe')).toBe(path.join(tmp, 'nsa1B2.tmp'));
-    expect(portableLeftoverDir(tmp, 'AbCdEfGhIjKlMnOpQrStUvWxYz1', 'VaultClip.exe')).toBe(
-      path.join(tmp, 'AbCdEfGhIjKlMnOpQrStUvWxYz1')
-    );
-    expect(portableLeftoverDir(tmp, 'nsz9.tmp', 'VaultClip.exe')).toBeNull();
-    expect(portableLeftoverDir(tmp, 'ZyXwVuTsRqPoNmLkJiHgFeDcBa9', 'VaultClip.exe')).toBeNull();
-    expect(portableLeftoverDir(tmp, 'nsa1B2.tmp-vaultclip-old', 'VaultClip.exe')).toBe(
-      path.join(tmp, 'nsa1B2.tmp-vaultclip-old')
-    );
-    expect(portableLeftoverDir(tmp, 'nse5.tmp-vaultclip-old', 'VaultClip.exe')).toBe(path.join(tmp, 'nse5.tmp-vaultclip-old'));
-    expect(portableLeftoverDir(tmp, 'nsf6.tmp-vaultclip-old', 'VaultClip.exe')).toBeNull();
-    expect(portableLeftoverDir(tmp, 'photos-vaultclip-old', 'VaultClip.exe')).toBeNull();
-    expect(portableLeftoverDir(tmp, 'nsa1B2.tmp', 'Other.exe')).toBeNull();
+    expect(await portableLayout(tmp, 'nsa1B2.tmp', 'VaultClip.exe')).toBe('plugin');
+    expect(await portableLayout(tmp, 'AbCdEfGhIjKlMnOpQrStUvWxYz1', 'VaultClip.exe')).toBe('legacy');
+    expect(await portableLayout(tmp, 'nsz9.tmp', 'VaultClip.exe')).toBeNull();
+    expect(await portableLayout(tmp, 'ZyXwVuTsRqPoNmLkJiHgFeDcBa9', 'VaultClip.exe')).toBeNull();
+    expect(await portableLayout(tmp, 'nsa1B2.tmp', 'Other.exe')).toBeNull();
   });
 });
 
 describe('sweepPortableLeftovers', () => {
-  const later = () => Date.now() + PORTABLE_MIN_AGE_MS + 60 * 1000;
-
-  it('keeps a dir that changed in the last 2 minutes (a launch may still be unpacking)', async () => {
-    unpackDir('nsg7H8.tmp', 'plugin');
-    expect(await sweepPortableLeftovers(tmp, 'VaultClip.exe', 'C:\\x\\VaultClip.exe')).toEqual([]);
-    expect(fs.existsSync(path.join(tmp, 'nsg7H8.tmp', 'app', 'VaultClip.exe'))).toBe(true);
-    expect(await sweepPortableLeftovers(tmp, 'VaultClip.exe', 'C:\\x\\VaultClip.exe', { now: later() })).toEqual([
-      'nsg7H8.tmp'
-    ]);
-  });
-
-  it('removes old unpack dirs, keeps the running app\'s own dir and unrelated folders', async () => {
+  it("removes old unpack dirs, keeps the running app's own dir and unrelated folders", async () => {
     unpackDir('nsa1B2.tmp', 'plugin');
     unpackDir('AbCdEfGhIjKlMnOpQrStUvWxYz1', 'legacy');
     const own = unpackDir('nsOwn9.tmp', 'plugin');
     fs.mkdirSync(path.join(tmp, 'nsz9.tmp'));
 
-    const removed = await sweepPortableLeftovers(tmp, 'VaultClip.exe', path.join(own, 'VaultClip.exe'), { now: later() });
+    const removed = await sweepPortableLeftovers(tmp, 'VaultClip.exe', path.join(own, 'VaultClip.exe'), listFile, {
+      now: later()
+    });
 
     expect(removed.sort()).toEqual(['AbCdEfGhIjKlMnOpQrStUvWxYz1', 'nsa1B2.tmp']);
     expect(fs.readdirSync(tmp).sort()).toEqual(['nsOwn9.tmp', 'nsz9.tmp']);
+    expect(fs.existsSync(listFile)).toBe(false);
   });
 
-  it('keeps a dir that another running instance uses (open file)', async () => {
+  it('keeps a dir that changed in the last 2 minutes, also deep inside (a launch may still be unpacking)', async () => {
+    unpackDir('nsg7H8.tmp', 'plugin');
+    expect(await sweepPortableLeftovers(tmp, 'VaultClip.exe', elsewhere, listFile)).toEqual([]);
+
+    // Top folders old, a file just landed in app\resources: still too recent.
+    const old = new Date(Date.now() - 10 * 60 * 1000);
+    fs.utimesSync(path.join(tmp, 'nsg7H8.tmp'), old, old);
+    fs.utimesSync(path.join(tmp, 'nsg7H8.tmp', 'app'), old, old);
+    fs.writeFileSync(path.join(tmp, 'nsg7H8.tmp', 'app', 'resources', 'app.asar'), 'x');
+    expect(await sweepPortableLeftovers(tmp, 'VaultClip.exe', elsewhere, listFile)).toEqual([]);
+
+    expect(await sweepPortableLeftovers(tmp, 'VaultClip.exe', elsewhere, listFile, { now: later() })).toEqual([
+      'nsg7H8.tmp'
+    ]);
+  });
+
+  it('keeps a dir whose stub is still unpacking (7z-out present)', async () => {
+    unpackDir('nsh9I0.tmp', 'plugin');
+    fs.mkdirSync(path.join(tmp, 'nsh9I0.tmp', '7z-out'));
+    expect(await sweepPortableLeftovers(tmp, 'VaultClip.exe', elsewhere, listFile, { now: later() })).toEqual([]);
+    expect(fs.existsSync(path.join(tmp, 'nsh9I0.tmp', 'app', 'VaultClip.exe'))).toBe(true);
+  });
+
+  it.runIf(process.platform === 'win32')('keeps a dir that another running instance uses (open file)', async () => {
     const other = unpackDir('nsb5C6.tmp', 'plugin');
     const fd = fs.openSync(path.join(other, 'VaultClip.exe'), 'r');
     try {
-      const removed = await sweepPortableLeftovers(tmp, 'VaultClip.exe', path.join(tmp, 'elsewhere', 'VaultClip.exe'), {
-        now: later()
-      });
-      if (process.platform === 'win32') {
-        expect(removed).toEqual([]);
-        expect(fs.existsSync(path.join(other, 'VaultClip.exe'))).toBe(true);
-      }
+      expect(await sweepPortableLeftovers(tmp, 'VaultClip.exe', elsewhere, listFile, { now: later() })).toEqual([]);
+      expect(fs.existsSync(path.join(other, 'VaultClip.exe'))).toBe(true);
     } finally {
       fs.closeSync(fd);
     }
   });
 
-  it('finishes a dir an earlier sweep moved aside; a missing temp dir is not an error', async () => {
-    fs.mkdirSync(path.join(tmp, 'nsd7E8.tmp-vaultclip-old', 'app'), { recursive: true });
-    fs.writeFileSync(path.join(tmp, 'nsd7E8.tmp-vaultclip-old', 'app', 'VaultClip.exe'), 'x'); // was locked then
-    expect(await sweepPortableLeftovers(tmp, 'VaultClip.exe', 'C:\\x\\VaultClip.exe')).toEqual([
+  it('a dir whose deletion stops part way is listed and finished by a later sweep; unlisted moved dirs are not touched', async () => {
+    unpackDir('nsd7E8.tmp', 'plugin');
+    // Not ours: same naming, never listed.
+    fs.mkdirSync(path.join(tmp, 'nsq1.tmp-vaultclip-old', 'app'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'nsq1.tmp-vaultclip-old', 'app', 'ffmpeg.dll'), 'x');
+
+    // The delete fails (a helper process still holds a file): the moved folder stays.
+    const origRm = fs.promises.rm;
+    fs.promises.rm = (async () => {
+      throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    }) as typeof fs.promises.rm;
+    try {
+      expect(await sweepPortableLeftovers(tmp, 'VaultClip.exe', elsewhere, listFile, { now: later() })).toEqual([]);
+    } finally {
+      fs.promises.rm = origRm;
+    }
+    expect(fs.existsSync(path.join(tmp, 'nsd7E8.tmp-vaultclip-old', 'app', 'VaultClip.exe'))).toBe(true);
+    expect(JSON.parse(fs.readFileSync(listFile, 'utf-8'))).toEqual(['nsd7E8.tmp-vaultclip-old']);
+
+    expect(await sweepPortableLeftovers(tmp, 'VaultClip.exe', elsewhere, listFile, { now: later() })).toEqual([
       'nsd7E8.tmp-vaultclip-old'
     ]);
-    expect(await sweepPortableLeftovers(path.join(tmp, 'missing'), 'VaultClip.exe', 'C:\\x\\VaultClip.exe')).toEqual([]);
+    expect(fs.existsSync(path.join(tmp, 'nsd7E8.tmp-vaultclip-old'))).toBe(false);
+    expect(fs.existsSync(path.join(tmp, 'nsq1.tmp-vaultclip-old', 'app', 'ffmpeg.dll'))).toBe(true);
+    expect(fs.existsSync(listFile)).toBe(false);
+  });
+
+  it('a missing temp dir is not an error', async () => {
+    expect(await sweepPortableLeftovers(path.join(tmp, 'missing'), 'VaultClip.exe', elsewhere, listFile)).toEqual([]);
   });
 });

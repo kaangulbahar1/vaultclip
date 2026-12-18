@@ -519,8 +519,9 @@ if (gotLock) {
     // so the start itself is not slowed down by deleting files; again after 3 min for a dir that was
     // closed less than 2 min before this start (too recent to be sure nothing is still unpacking).
     if (app.isPackaged && process.env.PORTABLE_EXECUTABLE_FILE) {
+      const listFile = path.join(app.getPath('userData'), 'portable-sweep.json');
       const sweep = () =>
-        void sweepPortableLeftovers(app.getPath('temp'), path.basename(process.execPath), process.execPath).catch(
+        void sweepPortableLeftovers(app.getPath('temp'), path.basename(process.execPath), process.execPath, listFile).catch(
           () => {}
         );
       setTimeout(sweep, 15000).unref();
