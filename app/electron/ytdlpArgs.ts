@@ -39,10 +39,9 @@ export function buildDownloadArgs(input: DownloadArgsInput): string[] {
   return args;
 }
 
-// Whether a failed run should be tried once more without subtitles: only when it had them and its
-// error output is about subtitles (e.g. "ERROR: Unable to download video subtitles for 'en':
-// HTTP Error 429"). Other failures are reported as they are.
-export function shouldRetryWithoutSubtitles(stderr: string, hadSubtitles: boolean): boolean {
-  if (!hadSubtitles) return false;
-  return /subtitle/i.test(stderr);
+// Whether a line of yt-dlp's error output reports a failed subtitle (e.g. "ERROR: Unable to download
+// video subtitles for 'en': HTTP Error 429"). Checked on every line as it arrives, not on the
+// shortened tail kept for the error message, so long output after it cannot hide it.
+export function isSubtitleFailureLine(line: string): boolean {
+  return /\bERROR\b/.test(line) && /subtitle/i.test(line);
 }

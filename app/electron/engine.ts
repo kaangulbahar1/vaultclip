@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { effectiveCookieBrowser } from '../shared/cookies';
 import { AppSettings, DownloadFormat, EngineStatus } from '../shared/types';
 import { extractHashtags, isThumbnailFile, parseVttToText } from './parse';
-import { buildDownloadArgs, shouldRetryWithoutSubtitles } from './ytdlpArgs';
+import { buildDownloadArgs, isSubtitleFailureLine } from './ytdlpArgs';
 import { IN_SESSION_MIN_AGE_MS, STARTUP_MIN_AGE_MS, sweepUnpackDirs, ytDlpEnv, ytDlpTempDir } from './ytdlpTemp';
 
 const execFileAsync = promisify(execFile);
@@ -476,10 +476,13 @@ export class DownloadEngine {
         subtitles
       });
 
+    // Resolves with whether the run failed because of a subtitle; rejects for any other failure.
+    let subtitleFailure = false;
     const run = (args: string[]) =>
       new Promise<void>((resolve, reject) => {
         const child = spawn(ytDlpPath, args, { windowsHide: true, env: this.ytDlpEnv() });
         let stderrTail = '';
+        subtitleFailure = false;
 
         const handleLine = (line: string) => {
           const match = line.match(/\[download\]\s+(\d+(?:\.\d+)?)%/);
@@ -496,7 +499,10 @@ export class DownloadEngine {
         child.stderr.on('data', (chunk: Buffer) => {
           const text = chunk.toString('utf-8');
           stderrTail = (stderrTail + text).slice(-2000);
-          text.split(/\r?\n/).forEach(handleLine);
+          for (const line of text.split(/\r?\n/)) {
+            handleLine(line);
+            if (isSubtitleFailureLine(line)) subtitleFailure = true;
+          }
         });
 
         child.on('error', (err) => reject(err));
@@ -514,10 +520,10 @@ export class DownloadEngine {
     try {
       await run(argsFor(true));
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (!shouldRetryWithoutSubtitles(message, true)) throw err;
-      // A subtitle failed (VC-008): the video matters, the transcript does not. Start clean so no
-      // half-written file of the first run is taken for the result.
+      if (!subtitleFailure) throw err;
+      // A subtitle failed (VC-008): the video matters, the transcript does not. One more run without
+      // subtitles. Start clean so no half-written file of the first run is taken for the result;
+      // the staging dir is this job's own (<downloadRoot>/.tmp/<jobId>, downloader.ts).
       for (const name of fs.readdirSync(stagingDir)) {
         fs.rmSync(path.join(stagingDir, name), { recursive: true, force: true });
       }

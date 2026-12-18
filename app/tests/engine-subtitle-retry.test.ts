@@ -102,12 +102,30 @@ describe('downloadToDir subtitle fallback (VC-008)', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('a subtitle failure on the retry too is reported, no third run', async () => {
-    const sub = "ERROR: Unable to download video subtitles for 'tr': HTTP Error 429\n";
-    runs.push({ code: 1, stderr: sub }, { code: 1, stderr: 'ERROR: unable to download video data: HTTP Error 403\n' });
+  it('a second subtitle failure is reported, no third run', async () => {
+    const sub = (lang: string) => `ERROR: Unable to download video subtitles for '${lang}': HTTP Error 429\n`;
+    runs.push({ code: 1, stderr: sub('tr') }, { code: 1, stderr: sub('en') });
     await expect(
       new DownloadEngine().downloadToDir('https://www.youtube.com/watch?v=abc', staging, 'mp4', settings, () => {})
-    ).rejects.toThrow(/HTTP Error 403/);
+    ).rejects.toThrow(/subtitles for 'en'/);
     expect(calls).toHaveLength(2);
+    expect(calls[1]).not.toContain('--sub-langs');
+  });
+
+  it('a subtitle error followed by long output is still retried (not only the 2,000-char tail)', async () => {
+    const noise = `${'WARNING: some long diagnostic line\n'.repeat(200)}`;
+    runs.push(
+      { code: 1, stderr: `ERROR: Unable to download video subtitles for 'en': HTTP Error 429\n${noise}` },
+      { code: 0, files: ['abc_00001.mp4'] }
+    );
+    const result = await new DownloadEngine().downloadToDir(
+      'https://www.youtube.com/watch?v=abc',
+      staging,
+      'mp4',
+      settings,
+      () => {}
+    );
+    expect(calls).toHaveLength(2);
+    expect(result.files.map((f) => path.basename(f))).toEqual(['abc_00001.mp4']);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildDownloadArgs, shouldRetryWithoutSubtitles, SUBTITLE_LANGS } from '../electron/ytdlpArgs';
+import { buildDownloadArgs, isSubtitleFailureLine, SUBTITLE_LANGS } from '../electron/ytdlpArgs';
 
 const base = {
   commonArgs: ['--no-warnings', '--ffmpeg-location', 'C:\\ff'],
@@ -50,17 +50,17 @@ describe('buildDownloadArgs', () => {
   });
 });
 
-describe('shouldRetryWithoutSubtitles', () => {
-  it('retries a failure about subtitles once (only when the run had subtitles)', () => {
-    const err = "ERROR: Unable to download video subtitles for 'en': HTTP Error 429: Too Many Requests";
-    expect(shouldRetryWithoutSubtitles(err, true)).toBe(true);
-    expect(shouldRetryWithoutSubtitles('WARNING: x\nERROR: Subtitles conversion failed', true)).toBe(true);
-    expect(shouldRetryWithoutSubtitles(err, false)).toBe(false);
+describe('isSubtitleFailureLine', () => {
+  it('recognises error lines about subtitles', () => {
+    expect(isSubtitleFailureLine("ERROR: Unable to download video subtitles for 'en': HTTP Error 429: Too Many Requests")).toBe(true);
+    expect(isSubtitleFailureLine('ERROR: Subtitles conversion failed')).toBe(true);
   });
 
-  it('does not retry other failures', () => {
-    expect(shouldRetryWithoutSubtitles('ERROR: [twitter] 123: No video could be found in this tweet', true)).toBe(false);
-    expect(shouldRetryWithoutSubtitles('ERROR: unable to download video data: HTTP Error 429', true)).toBe(false);
-    expect(shouldRetryWithoutSubtitles('', true)).toBe(false);
+  it('ignores other errors and subtitle lines that are not errors', () => {
+    expect(isSubtitleFailureLine('ERROR: [twitter] 123: No video could be found in this tweet')).toBe(false);
+    expect(isSubtitleFailureLine('ERROR: unable to download video data: HTTP Error 429')).toBe(false);
+    expect(isSubtitleFailureLine('[info] Writing video subtitles to: abc.en.vtt')).toBe(false);
+    expect(isSubtitleFailureLine('WARNING: subtitles not available for tr')).toBe(false);
+    expect(isSubtitleFailureLine('')).toBe(false);
   });
 });
