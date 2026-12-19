@@ -2,6 +2,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   THUMB_EXTENSIONS,
+  createLineBuffer,
   extractHashtags,
   isThumbnailFile,
   matchThumbnail,
@@ -99,5 +100,22 @@ describe('matchThumbnail', () => {
 
   it('returns null when there are no thumbnails', () => {
     expect(matchThumbnail(path.join('/tmp', 'abc_00001.mp4'), [])).toBeNull();
+  });
+});
+
+describe('createLineBuffer', () => {
+  it('joins lines split across chunks and characters split across bytes; flush gives the last line', () => {
+    const lines: string[] = [];
+    const buf = createLineBuffer((l) => lines.push(l));
+    const ş = Buffer.from('ş', 'utf-8'); // 2 bytes
+    buf.push(Buffer.from('[download]  10.0%\r\nERROR: Unable to '));
+    buf.push(Buffer.from("download subtitles\nyarı"));
+    buf.push(ş.subarray(0, 1));
+    buf.push(Buffer.concat([ş.subarray(1), Buffer.from('ık')]));
+    expect(lines).toEqual(['[download]  10.0%', 'ERROR: Unable to download subtitles']);
+    buf.flush();
+    expect(lines.at(-1)).toBe('yarışık');
+    buf.flush();
+    expect(lines).toHaveLength(3);
   });
 });
