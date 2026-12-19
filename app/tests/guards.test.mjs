@@ -118,3 +118,92 @@ describe('köprü link denetimi (QA F2/F3)', () => {
     assert.equal(bridgeLanguage(['tr'], 'en'), 'en');
   });
 });
+
+describe('IPC ayar ve kütüphane yamaları (sertleştirme #2)', () => {
+  const current = {
+    downloadRoot: 'C:\\Users\\u\\Videos\\VaultClip',
+    organizationPreset: 'platform_creator_month',
+    defaultCollection: 'Inbox',
+    defaultFormat: 'mp4',
+    collections: ['Inbox'],
+    rules: [],
+    autoWatchClipboard: false,
+    autoDownloadOnPaste: true,
+    minimizeToTray: true,
+    notifyOnComplete: true,
+    launchAtStartup: false,
+    cookiesBrowser: 'none',
+    cookiesFilePath: '',
+    quality: 'best',
+    bridgePort: 47821,
+    language: 'tr'
+  };
+  const none = { folders: new Set(), cookieFiles: new Set() };
+
+  test('bilinen anahtarlar doğru türle geçer, bilinmeyen ve yanlış türde olanlar düşer', () => {
+    const out = guards.cleanSettingsPatch(
+      {
+        language: 'en',
+        quality: '720p',
+        minimizeToTray: false,
+        autoWatchClipboard: 'yes',
+        organizationPreset: 'evil',
+        bridgePort: 1,
+        cookiesBrowser: 'chrome',
+        rules: [{ id: '1', match: ' naval ', collection: 'Fikir' }, { id: 2, match: 'x', collection: 'y' }, null],
+        collections: ['Inbox', ' Fikir ', '', 5, 'Inbox'],
+        __proto__x: 1
+      },
+      current,
+      none
+    );
+    assert.deepEqual(out, {
+      language: 'en',
+      quality: '720p',
+      minimizeToTray: false,
+      cookiesBrowser: 'chrome',
+      rules: [{ id: '1', match: 'naval', collection: 'Fikir' }],
+      collections: ['Inbox', 'Fikir']
+    });
+    assert.deepEqual(guards.cleanSettingsPatch(null, current, none), {});
+    assert.deepEqual(guards.cleanSettingsPatch('x', current, none), {});
+  });
+
+  test('indirme klasörü yalnız iletişim kutusundan gelirse ya da değişmediyse kabul edilir', () => {
+    assert.deepEqual(guards.cleanSettingsPatch({ downloadRoot: 'C:\\' }, current, none), {});
+    assert.deepEqual(guards.cleanSettingsPatch({ downloadRoot: current.downloadRoot }, current, none), {
+      downloadRoot: current.downloadRoot
+    });
+    const picked = { folders: new Set(['D:\\Videos']), cookieFiles: new Set() };
+    assert.deepEqual(guards.cleanSettingsPatch({ downloadRoot: 'D:\\Videos' }, current, picked), { downloadRoot: 'D:\\Videos' });
+  });
+
+  test('çerez dosyası: boş, iletişim kutusundan ya da gerçekten bir cookies.txt; başka dosya reddedilir', () => {
+    const isCookieFile = (p) => p === 'C:\\x\\cookies.txt';
+    const picked = { folders: new Set(), cookieFiles: new Set(['C:\\picked.txt']), isCookieFile };
+    assert.deepEqual(guards.cleanSettingsPatch({ cookiesFilePath: 'C:\\Windows\\win.ini' }, current, picked), {});
+    assert.deepEqual(guards.cleanSettingsPatch({ cookiesFilePath: '' }, current, picked), { cookiesFilePath: '' });
+    assert.deepEqual(guards.cleanSettingsPatch({ cookiesFilePath: 'C:\\picked.txt' }, current, picked), {
+      cookiesFilePath: 'C:\\picked.txt'
+    });
+    assert.deepEqual(guards.cleanSettingsPatch({ cookiesFilePath: 'C:\\x\\cookies.txt' }, current, picked), {
+      cookiesFilePath: 'C:\\x\\cookies.txt'
+    });
+  });
+
+  test('cookies.txt tanıma: .txt uzantısı ve Netscape başlığı (BOM olabilir)', () => {
+    assert.equal(guards.looksLikeCookieFile('a\\cookies.txt', '# Netscape HTTP Cookie File\n.x.com'), true);
+    assert.equal(guards.looksLikeCookieFile('a\\cookies.txt', '\uFEFF# HTTP Cookie File\n'), true);
+    assert.equal(guards.looksLikeCookieFile('a\\cookies.txt', '[boot loader]'), false);
+    assert.equal(guards.looksLikeCookieFile('a\\VaultClip.exe', '# Netscape HTTP Cookie File'), false);
+  });
+
+  test('kütüphane yaması yalnız koleksiyonu değiştirir; dosya yolu asla', () => {
+    assert.deepEqual(guards.cleanLibraryPatch({ collection: ' Fikir ', filePath: 'C:\\Windows\\notepad.exe' }), {
+      collection: 'Fikir'
+    });
+    assert.deepEqual(guards.cleanLibraryPatch({ filePath: 'C:\\x' }), {});
+    assert.deepEqual(guards.cleanLibraryPatch({ collection: '' }), {});
+    assert.deepEqual(guards.cleanLibraryPatch(undefined), {});
+  });
+});

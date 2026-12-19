@@ -8,7 +8,7 @@ Priority: **P0** broken for users now · **P1** next sprint · **P2** soon · **
 Size: **S** < half a day · **M** about a day · **L** several days.
 `Kaan` = needs money, Kaan's identity or an account; agents do everything else around it.
 
-## Next up (sprint 3 is hardening #2, D-024; these follow it, in order)
+## Next up (in order; sprint 3 = hardening #2 is done, D-029..D-032)
 
 | ID | Title | Type | P | Size | Acceptance criterion |
 |---|---|---|---|---|---|
@@ -43,6 +43,9 @@ Size: **S** < half a day · **M** about a day · **L** several days.
 | VC-037 | Copy consistency: "Dosyayı kopyala" casing, tray label says "menu bar" on Windows | UX | P3 | S | One casing everywhere; tray wording platform-aware. (QA F8) |
 | VC-038 | Row/card polish: full-ish download path, duration badge for Instagram, Play on duplicate rows | UX | P3 | S | Rows show a shortened real path with the full path as tooltip; Instagram cards show duration; duplicate rows offer Play. (QA F9, F10) |
 | VC-039 | Settings left column half empty at default size; "engine ready" confirmation | UX | P3 | S | Balanced settings columns at 1180×790 (screenshot); a short "Motor hazır" toast after first install. (QA F11, F12) |
+| VC-060 | Collections can be added but not removed or renamed (hardening #2 inventory, D-029) | UX | P3 | S | Settings lists collections with a remove action (hold to confirm, files stay where they are; rules pointing to it are removed too); TR/EN; e2e adds and removes one. |
+| VC-061 | Optional, configurable global shortcut (Ctrl+Shift+V was removed, D-029) | feature | P3 | S | Off by default; Settings lets the user pick a combination, and the app refuses ones Windows or common apps use (Ctrl+Shift+V, Ctrl+Alt+V); registration failure is shown; e2e registers and unregisters. |
+| VC-062 | Build tooling: `tar` ≤ 8.0.1 advisories under electron-builder 26 (D-030) | security | P3 | S | electron-builder (or an `overrides` entry) brings tar ≥ 8.0.2; `dist:win` builds Setup + Portable and the packaged smoke is green; `npm audit` shows no high. |
 | VC-018 | X DOM selector fragility | tech-debt | P3 | S | X Save-button selector moved to one constant with a fallback; a fixture HTML test in the extension e2e. |
 
 ## Roadmap (creator tracking and selling, see `docs/ROADMAP.md`)
@@ -60,15 +63,6 @@ Size: **S** < half a day · **M** about a day · **L** several days.
 | VC-029 | 13 Landing page and legal pages | feature | P3 | S | As in chunk 13. |
 | VC-030 | 14 Opt-in error reporting | feature | P3 | S | As in chunk 14. |
 | VC-031 | 15 Cloud index design doc | feature | P3 | S | As in chunk 15. |
-
-## In review (sprint 2, PRs open, not released)
-
-| ID | Title | Type | PR |
-|---|---|---|---|
-| VC-053 | yt-dlp runs with `<userData>/tmp`; leftover `_MEI*` folders swept (rename test + minimum age); nothing in %TEMP% (D-026) | bug | `fix/VC-053-ytdlp-temp` |
-| VC-010 | Settings shows the yt-dlp version: `--version` no longer killed after 4 s, failures not cached, renderer asks again (with VC-053) | bug | `fix/VC-053-ytdlp-temp` |
-| VC-008 | Subtitles `en,tr,en-orig`; a subtitle error retries once without subtitles instead of failing the download (D-028) | bug | `fix/VC-008-subtitle-retry` (stacked on VC-053) |
-| VC-054 | Portable: unpack dir per launch, so a second launch hands over and exits (code 0) instead of hanging; later starts remove old unpack dirs (D-027) | bug | `fix/VC-054-portable-relaunch` |
 
 ## Done (merged; the version is the release it ships in)
 
@@ -89,3 +83,8 @@ Size: **S** < half a day · **M** about a day · **L** several days.
 | VC-051 | E2E runs leave nothing in %TEMP%: one root per run with its own TEMP/TMP, tree kill, cleanup + growth check in every suite | tech-debt | v1.2.1 |
 | VC-004 | Extension folder kept in `<userData>/extension` (Portable deleted it on close); refreshed on version change | bug | v1.2.1 |
 | VC-002 | Extension texts in Turkish and English (`chrome.i18n`, browser language, English fallback); data-state for tests | UX | v1.2.1 |
+| VC-053 | yt-dlp runs with `<userData>/tmp`; leftover `_MEI*` folders swept (rename test + minimum age); nothing in %TEMP% (D-026) | bug | v1.2.2 |
+| VC-010 | Settings shows the yt-dlp version: `--version` no longer killed after 4 s, failures not cached, renderer asks again | bug | v1.2.2 |
+| VC-008 | Subtitles `en,tr,en-orig`; a subtitle error retries once without subtitles instead of failing the download (D-028) | bug | v1.2.2 |
+| VC-054 | Portable: unpack dir per launch, a second launch hands over and exits (code 0); later starts remove old unpack dirs (D-027) | bug | v1.2.2 |
+| VC-063 | Hardening #2: renderer settings/library patches validated (D-030), Portable launch-at-startup entry (D-031), Ctrl+Shift+V removed (D-029), Electron 45.8.2, unit tests clean their temp dirs | security | v1.2.2 |

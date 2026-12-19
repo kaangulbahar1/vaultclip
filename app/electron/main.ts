@@ -3,7 +3,6 @@ import {
   BrowserWindow,
   clipboard,
   dialog,
-  globalShortcut,
   ipcMain,
   Menu,
   nativeImage,
@@ -17,7 +16,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { AppSettings, EnqueueRequest, LibraryItem } from '../shared/types';
-import { isAllowedUserFile, isInsideDir, isSafeExternalUrl } from './guards';
+import {
+  cleanLibraryPatch,
+  cleanSettingsPatch,
+  isAllowedUserFile,
+  isInsideDir,
+  isSafeExternalUrl,
+  looksLikeCookieFile
+} from './guards';
 import { LocalBridgeServer } from './bridge';
 import { DownloadManager, getUniqueFilePath, moveFileSafe } from './downloader';
 import { DownloadEngine } from './engine';
@@ -27,7 +33,7 @@ import { buildOrganizedPath, isSupportedSocialUrl } from './organizer';
 import { AppStore, RecoveryEvent } from './store';
 import { backfillThumbnails } from './thumbs';
 import { sweepPortableLeftovers } from './portableCleanup';
-import { normalizeLinkToken } from '../shared/links';
+import { loginItemOptions } from './loginItem';
 
 const execFileAsync = promisify(execFile);
 
@@ -228,40 +234,36 @@ function startClipboardWatcher(): void {
 
 function applyLoginItem(openAtLogin: boolean): void {
   try {
-    app.setLoginItemSettings({ openAtLogin });
+    app.setLoginItemSettings(loginItemOptions(openAtLogin));
   } catch {
     // ignore on unsupported environments
   }
 }
 
-function registerGlobalShortcuts(): void {
-  try {
-    globalShortcut.register('CommandOrControl+Shift+V', async () => {
-      try {
-        const url = normalizeLinkToken(await readClipboardText());
-        if (url) {
-          const settings = store.getSettings();
-          downloader.enqueue({
-            url,
-            collection: settings.defaultCollection,
-            format: settings.defaultFormat,
-            source: 'clipboard'
-          });
-        } else {
-          showMainWindow();
-        }
-      } catch {
-        showMainWindow();
-      }
-    });
-  } catch {
-    // ignore shortcut registration error
-  }
-}
-
 function registerIpcHandlers(): void {
   ipcMain.handle('settings:get', () => store.getSettings());
-  ipcMain.handle('settings:update', (_e, patch: Partial<AppSettings>) => {
+  // Paths the app's own dialogs returned this session: the only new paths settings:update accepts.
+  const picked = {
+    folders: new Set<string>(),
+    cookieFiles: new Set<string>(),
+    isCookieFile: (filePath: string) => {
+      try {
+        if (!path.isAbsolute(filePath) || !fs.statSync(filePath).isFile()) return false;
+        const fd = fs.openSync(filePath, 'r');
+        try {
+          const buf = Buffer.alloc(64);
+          const n = fs.readSync(fd, buf, 0, buf.length, 0);
+          return looksLikeCookieFile(filePath, buf.subarray(0, n).toString('utf-8'));
+        } finally {
+          fs.closeSync(fd);
+        }
+      } catch {
+        return false;
+      }
+    }
+  };
+  ipcMain.handle('settings:update', (_e, rawPatch: unknown) => {
+    const patch = cleanSettingsPatch(rawPatch, store.getSettings(), picked);
     const updated = store.updateSettings(patch);
     if (typeof patch.launchAtStartup === 'boolean') {
       applyLoginItem(updated.launchAtStartup);
@@ -271,7 +273,8 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('library:get', () => store.getLibrary());
-  ipcMain.handle('library:updateItem', (_e, id: string, patch: Partial<LibraryItem>) => {
+  ipcMain.handle('library:updateItem', (_e, id: string, rawPatch: unknown) => {
+    const patch = cleanLibraryPatch(rawPatch);
     const existing = store.getLibrary().find((x) => x.id === id);
     const settings = store.getSettings();
     let finalPatch: Partial<LibraryItem> = { ...patch };
@@ -357,6 +360,7 @@ function registerIpcHandlers(): void {
       properties: ['openDirectory', 'createDirectory']
     });
     if (result.canceled || result.filePaths.length === 0) return null;
+    picked.folders.add(result.filePaths[0]);
     return result.filePaths[0];
   });
 
@@ -366,6 +370,7 @@ function registerIpcHandlers(): void {
       filters: [{ name: 'Netscape Cookies', extensions: ['txt'] }]
     });
     if (result.canceled || result.filePaths.length === 0) return null;
+    picked.cookieFiles.add(result.filePaths[0]);
     return result.filePaths[0];
   });
 
@@ -541,7 +546,6 @@ if (gotLock) {
     createTray();
     createWindow();
     startClipboardWatcher();
-    registerGlobalShortcuts();
     applyLoginItem(store.getSettings().launchAtStartup);
     void engine.ensureYtDlp().catch(() => {});
     engine.updateYtDlpSilently();
@@ -551,10 +555,6 @@ if (gotLock) {
     });
   });
 }
-
-app.on('will-quit', () => {
-  globalShortcut.unregisterAll();
-});
 
 app.on('before-quit', () => {
   isQuitting = true;

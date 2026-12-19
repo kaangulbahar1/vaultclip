@@ -6,10 +6,18 @@ The section for a version is used as its GitHub release notes (`app/scripts/rele
 ## [Unreleased]
 
 ### Fixed
-- VaultClip no longer fills your temporary folder: the download engine used to leave a ~30 MB folder in `%TEMP%` at almost every start and whenever a download was interrupted. It now works in VaultClip's own data folder and cleans up after itself, including what older versions left there.
+- VaultClip no longer fills your temporary folder: the download engine used to leave a ~30 MB folder in `%TEMP%` at almost every start and whenever a download was interrupted. It now works in VaultClip's own data folder and cleans up after itself. Folders that older versions already left in `%TEMP%` are named like those of other programs (`_MEI…`), so VaultClip does not touch them; Windows' Disk Cleanup or Storage Sense removes them.
 - Settings › Engine shows the engine's version again (it often said only "installed").
 - Portable version: opening VaultClip while it is already running brings the open window to the front instead of hanging in the background; reopening right after closing works; the ~250 MB that the Portable left in `%TEMP%` after closing is removed on a later start.
 - A video no longer fails because one of its subtitles could not be downloaded (seen on YouTube): VaultClip asks for fewer subtitle languages and, if a subtitle still fails, saves the video without it.
+- Portable version: "Launch automatically at system startup" did nothing, because it pointed at a temporary copy of the app that is deleted when VaultClip closes. It now starts the Portable exe you have.
+
+### Removed
+- The global shortcut Ctrl+Shift+V. It took that key combination away from every other program while VaultClip ran in the tray, so "paste" in Windows Terminal and "paste as plain text" in browsers, Slack, Word and VS Code stopped working. To download links without opening the window, turn on "Download copied links" at the top of the app.
+
+### Security
+- Settings and library changes coming from the app's window are now checked in the background process: unknown or malformed values are ignored, and the download folder and cookies file can only be changed through the app's own file dialogs (or to an existing cookies.txt).
+- Electron 45.8.2 (latest security patch of the line).
 
 ## [1.2.1] - 2026-12-18
 

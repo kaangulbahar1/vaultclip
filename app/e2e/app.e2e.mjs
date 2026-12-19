@@ -822,6 +822,51 @@ describe('VaultClip uygulama uçtan uca', () => {
       setClipboard(' ');
     }
   });
+
+  // Windows login entry (HKCU\...\Run). The Portable used to register its unpacked copy in %TEMP%,
+  // which is deleted when the app closes, so nothing started at login (hardening sprint 3).
+  test('19. Bilgisayar açılışında başlat: giriş kaydı gerçek bir exe gösterir, kapatınca silinir', async (t) => {
+    if (process.platform !== 'win32') {
+      t.skip('yalnız Windows');
+      return;
+    }
+    const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+    const readRun = () => {
+      const res = spawnSync('reg', ['query', RUN_KEY], { encoding: 'utf-8', windowsHide: true });
+      const values = new Map();
+      for (const line of (res.stdout || '').split(/\r?\n/)) {
+        const m = line.match(/^\s{4}(.+?)\s{4}REG_(?:EXPAND_)?SZ\s{4}(.*)$/);
+        if (m) values.set(m[1], m[2]);
+      }
+      return values;
+    };
+    const before = readRun();
+    const added = () => [...readRun()].filter(([name, data]) => before.get(name) !== data);
+    try {
+      await cdp.evaluate(`window.vaultclip.updateSettings({ launchAtStartup: true })`);
+      const entries = await waitFor(() => (added().length > 0 ? added() : null), {
+        timeoutMs: 5000,
+        intervalMs: 200,
+        label: 'Run kaydı'
+      });
+      assert.equal(entries.length, 1, `tek bir Run kaydı beklenirdi: ${JSON.stringify(entries)}`);
+      const [name, data] = entries[0];
+      const exe = (data.match(/^"([^"]+)"/) || [null, data.split(' ')[0]])[1];
+      assert.ok(fs.existsSync(exe), `Run kaydındaki exe yok: ${data}`);
+      assert.ok(!exe.toLowerCase().startsWith(os.tmpdir().toLowerCase()), `Run kaydı %TEMP% içini gösteriyor: ${data}`);
+      if (isPortable) {
+        assert.equal(path.resolve(exe).toLowerCase(), path.resolve(process.env.VAULTCLIP_EXE).toLowerCase());
+      }
+      await cdp.evaluate(`window.vaultclip.updateSettings({ launchAtStartup: false })`);
+      await waitFor(() => !readRun().has(name), { timeoutMs: 5000, intervalMs: 200, label: 'Run kaydının silinmesi' });
+    } finally {
+      await cdp.evaluate(`window.vaultclip.updateSettings({ launchAtStartup: false })`).catch(() => {});
+      // Never leave an entry this test made, even when an assertion failed.
+      for (const [name] of added()) {
+        if (!before.has(name)) spawnSync('reg', ['delete', RUN_KEY, '/v', name, '/f'], { windowsHide: true });
+      }
+    }
+  });
 });
 
 describe('Eski motorla ilk açılış', () => {

@@ -77,7 +77,7 @@ const STRINGS = {
     emptyQueueStep1: "X, TikTok ya da Instagram'da videonun linkini kopyala.",
     emptyQueueStep2: 'Yukarıdaki kutuya yapıştır; indirme kendiliğinden başlar.',
     emptyQueueStep3: 'Video, platform ve hesap adına göre klasörlenir:',
-    emptyQueueNote: 'İpucu: {mod}+Shift+V, pencere kapalıyken bile panodaki linki indirir.',
+    emptyQueueNote: 'İpucu: üstteki "Kopyalanan linkleri indir" anahtarını açarsan, kopyaladığın linkler pencere kapalıyken de iner.',
     statusQueued: 'Sırada',
     statusFetchingInfo: 'Video bilgisi alınıyor…',
     statusDownloading: 'İndiriliyor %{p}',
@@ -148,9 +148,9 @@ const STRINGS = {
     installedNoVersion: 'kurulu',
     ffmpegReady: 'hazır',
     ffmpegNotFound: 'bulunamadı',
-    extensionGuideTitle: 'Tarayıcı eklentisi ve kısayol',
+    extensionGuideTitle: 'Tarayıcı eklentisi',
     extensionGuideBody:
-      'X, TikTok ve Instagram sayfalarına tek tıklık "Kaydet" butonu ekler. Kurmak için: 1) Aşağıdan eklenti klasörünü aç. 2) Edge\'de edge://extensions, Chrome\'da chrome://extensions sayfasında Geliştirici modunu aç. 3) "Paketlenmemiş öğe yükle" ile bu klasörü seç. Klasör uygulama kapanınca da yerinde kalır; 1.2.0 veya öncesinden yüklediysen bir kez buradan yeniden yükle. {mod}+Shift+V her yerden panodaki linki indirir.',
+      'X, TikTok ve Instagram sayfalarına tek tıklık "Kaydet" butonu ekler. Kurmak için: 1) Aşağıdan eklenti klasörünü aç. 2) Edge\'de edge://extensions, Chrome\'da chrome://extensions sayfasında Geliştirici modunu aç. 3) "Paketlenmemiş öğe yükle" ile bu klasörü seç. Klasör uygulama kapanınca da yerinde kalır; 1.2.0 veya öncesinden yüklediysen bir kez buradan yeniden yükle.',
     openExtensionFolder: 'Eklenti klasörünü aç',
     extensionFolderMissing: 'Eklenti klasörü bu kurulumda bulunamadı.',
     bridgeLine: 'Eklenti bağlantısı: 127.0.0.1:{port}',
@@ -196,7 +196,7 @@ const STRINGS = {
     emptyQueueStep2: 'Paste it in the box above; the download starts by itself.',
     emptyQueueStep3: 'The video is filed by platform and account:',
     emptyQueueNote:
-      'Tip: {mod}+Shift+V downloads the link in your clipboard even when the window is closed.',
+      'Tip: turn on "Download copied links" at the top, and links you copy download even while the window is closed.',
     statusQueued: 'Queued',
     statusFetchingInfo: 'Getting video info…',
     statusDownloading: 'Downloading {p}%',
@@ -267,9 +267,9 @@ const STRINGS = {
     installedNoVersion: 'installed',
     ffmpegReady: 'ready',
     ffmpegNotFound: 'not found',
-    extensionGuideTitle: 'Browser extension & shortcut',
+    extensionGuideTitle: 'Browser extension',
     extensionGuideBody:
-      'Adds a one-click "Save" button on X, TikTok and Instagram. To install: 1) Open the extension folder below. 2) Turn on Developer mode at edge://extensions (Edge) or chrome://extensions (Chrome). 3) Click "Load unpacked" and pick that folder. The folder stays in place when the app closes; if you loaded the extension from 1.2.0 or older, load it once more from here. {mod}+Shift+V downloads the link in your clipboard from anywhere.',
+      'Adds a one-click "Save" button on X, TikTok and Instagram. To install: 1) Open the extension folder below. 2) Turn on Developer mode at edge://extensions (Edge) or chrome://extensions (Chrome). 3) Click "Load unpacked" and pick that folder. The folder stays in place when the app closes; if you loaded the extension from 1.2.0 or older, load it once more from here.',
     openExtensionFolder: 'Open extension folder',
     extensionFolderMissing: "The extension folder isn't included in this install.",
     bridgeLine: 'Extension link: 127.0.0.1:{port}',
@@ -584,7 +584,6 @@ export default function App() {
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
 
   const isMac = window.vaultclip.platform === 'darwin';
-  const modKey = isMac ? '⌘' : 'Ctrl';
 
   useEffect(() => {
     void Promise.all([
@@ -1051,7 +1050,7 @@ export default function App() {
                       </div>
                     </li>
                   </ol>
-                  <div className="hint">{t.emptyQueueNote.replace('{mod}', modKey)}</div>
+                  <div className="hint">{t.emptyQueueNote}</div>
                 </div>
               ) : (
                 <div className="job-list">
@@ -1642,7 +1641,7 @@ export default function App() {
 
               <div className="field" style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
                 <div className="field-label">{t.extensionGuideTitle}</div>
-                <div className="hint">{t.extensionGuideBody.replace('{mod}', modKey)}</div>
+                <div className="hint">{t.extensionGuideBody}</div>
                 <button
                   className="btn btn-sm"
                   style={{ marginTop: 8, alignSelf: 'flex-start' }}

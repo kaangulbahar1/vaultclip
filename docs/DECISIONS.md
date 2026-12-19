@@ -108,3 +108,44 @@ The Portable stub (electron-builder 26 NSIS template `portable.nsi`) unpacked in
 
 ## D-028 · 2026-12-19 · VC-008: subtitles en, tr, en-orig; one retry without subtitles when an ERROR line is about subtitles
 `--sub-langs en.*,tr.*` also matched every auto-translated YouTube track (dozens of requests per video; one 429 failed the job). Now `en,tr,en-orig`. When a run fails and one of its stderr lines is an `ERROR` about subtitles, the staging dir (the job's own `<downloadRoot>/.tmp/<jobId>`) is cleared and the download runs once more without subtitles; the item just has no transcript. Every stderr line is checked as it arrives, not the 2,000-character tail kept for the message (Codex review). **Why:** the video is what the user asked for; the transcript is extra.
+
+## D-029 · 2026-12-19 · Feature inventory (hardening sprint 3)
+Same three questions as D-007 (works on Windows, wanted, polished), on `main` after sprint 2. Rows that did not change since D-007 are grouped.
+
+| Feature | Where | Verdict |
+|---|---|---|
+| Paste → download into organized folders (4 presets), duplicate protection, inline link warnings, Retry/Remove, "Details" | Download tab | Keep (e2e 3-7, 11-13, 16) |
+| Formats MP4/MP3/GIF, quality best/1080p/720p | Download tab, Settings | Keep; MP3/GIF still without e2e (VC-033) |
+| Clipboard watch switch, auto-download on paste | Top bar, Settings | Keep (e2e 18) |
+| **Global shortcut Ctrl+Shift+V** | Background | **Removed** (below) |
+| Collections + routing rules | Settings | Keep. Collections can be added but not removed → backlog VC-060; rules still need an explanation (VC-035) |
+| Library: search incl. transcript, filters, thumbnails, player, trim, show in folder, open source, copy file, hold to delete | Library | Keep (e2e 8, 14) |
+| Transcript from subtitles | Library search | Keep; a subtitle error no longer fails the download (D-028) |
+| cookies.txt file; cookies from browser (Firefox only on Windows, D-008) | Settings | Keep (e2e 9) |
+| Tray, minimize to tray, notifications | Settings, tray | Keep |
+| **Launch at startup** | Settings | **Fixed on Portable** (D-031) |
+| Language TR/EN | Settings | Keep (smoke) |
+| Engine row with yt-dlp version + update button | Settings | Keep (VC-010, e2e VC-053 suite) |
+| Extension Save button (X, TikTok, Instagram) + popup, TR/EN | Extension | Keep (extension e2e 1-7) |
+| Bridge port line | Settings | Keep (support) |
+| Portable: second launch hands over, old unpack dirs removed | Portable | Keep (e2e 10 on the Portable exe, D-027) |
+
+**Ctrl+Shift+V removed.** `globalShortcut.register` takes the combination away from every other program for as long as VaultClip runs, and VaultClip keeps running in the tray by default (`minimizeToTray: true`). Ctrl+Shift+V is "paste" in Windows Terminal and "paste as plain text" in Chrome, Edge, Slack, Word and VS Code. While VaultClip ran, those pastes did nothing. When the clipboard held no link, the shortcut opened VaultClip's window instead. That's a feature that breaks other programs, which is worse than a missing one. The use case (download without opening the window) is covered by the clipboard switch in the top bar, which the empty-queue tip now points to. Considered: another combination (Ctrl+Alt+Shift+V) or an opt-in setting. Not chosen in a hardening sprint: both add a new behaviour users must learn. An opt-in, configurable shortcut is backlog VC-061.
+
+**Out of scope this sprint (deliberately, brief's finish line):** the optimization measurements and the test-gap pass of PROCESS.md §3. The cheap cleanup grep ran: no `console.log`/`debugger`/TODO/FIXME in app or extension code, no unused dependencies (the ESLint and `@types` packages are used by the root config and the compiler). The unit tests' own temp folders were the one leak found (about 900 folders in %TEMP%, now removed after each test). Package sizes and start-up are measured in the release regression (STATE.md).
+
+## D-030 · 2026-12-19 · Security pass (hardening sprint 3): renderer patches validated, Electron 45.8.2
+PROCESS.md §3, item by item:
+- **npm audit:** production dependencies 0. Electron 45.8.0 → 45.8.2 (latest patch of the line; `audit-runtime.cjs`: no high/critical). `npm audit fix` moved electron-builder 26.18.0 → 26.18.1. Left: 12 moderate + 1 high in build tooling only (`tar` ≤ 8.0.1 under electron-builder/app-builder-lib, which requires tar 7; never shipped to users, it only unpacks Electron's own downloads at build time). Tracked, not blocking, as in D-010.
+- **Secrets:** regex scan (AWS, GitHub, Slack, Google, Stripe, OpenAI/Anthropic keys, private keys, JWTs, `key/secret/token = "…"`, Instagram `sessionid` and X `auth_token` cookie values) over the tree and every commit of every branch (106 commits, sprint 2 included); no `.env`, cookies, key or certificate file was ever committed. Clean.
+- **Electron:** `contextIsolation`, `sandbox`, no `nodeIntegration`, production CSP, `setWindowOpenHandler` and `will-navigate` locks unchanged since D-011. **Finding, fixed:** `settings:update` and `library:updateItem` merged whatever the renderer sent. A compromised renderer (it would first need script injection past the CSP) could set a library item's `filePath` to any file and then open or delete it through the handlers that trust library paths, set `downloadRoot` to `C:\` to widen the download-root guard to the whole disk, or set `cookiesFilePath` to any file, which yt-dlp rewrites with its cookie jar at the end of a run. Now `cleanSettingsPatch` keeps only known keys with the right type and known values, drops `bridgePort`, and accepts a new `downloadRoot` only from the app's folder dialog this session. A new `cookiesFilePath` is accepted from the file dialog or when the file already is a Netscape cookies file (`.txt` + header, so the e2e can still set one). `cleanLibraryPatch` lets the renderer change only an item's collection (the only thing the UI changes). Code `app/electron/guards.ts`, unit tests in `tests/guards.test.mjs`.
+- **Local bridge:** unchanged since D-011 except D-022's language field: `127.0.0.1` only, Host check, extension-only origin (`Origin` or `Sec-Fetch-Site: none`), `/download` 30/min, per-launch token for `/media` and `/thumb` (smoke tests 2 and 6).
+- **yt-dlp spawn:** all four call sites (`--version`, `-U`, metadata, download) pass an argument array, never a shell; metadata and download put `--` before the URL (`ytdlpArgs.ts`, unit tests). The new temp env (`TMP/TEMP/TMPDIR`) is the only change.
+- **Recursive deletes added in sprint 2:** `sweepUnpackDirs` (only `_MEI<hex>` in `<userData>/tmp`) and `sweepPortableLeftovers` (only `ns*.tmp\app\VaultClip.exe` or 27-character dirs holding `VaultClip.exe`, never its own, rename first, `-vaultclip-old` folders only when `portable-sweep.json` lists their file id). Both skip links. Writing `portable-sweep.json` requires write access to userData, which already controls the app.
+- **No media leaves the machine:** outbound requests are only GitHub (yt-dlp download and its SHA-256 list) and yt-dlp's own requests to the site being downloaded. The extension talks to `http://127.0.0.1` only (`host_permissions`). Nothing uploads.
+
+## D-031 · 2026-12-19 · Launch at startup registers the Portable exe the user has
+`app.setLoginItemSettings({ openAtLogin })` registers `process.execPath`. In the Portable that is the unpacked copy, `%TEMP%\ns<random>.tmp\app\VaultClip.exe`. Since VC-054 that folder is new on every launch, and it is deleted when the app closes (and swept by later starts). The Run entry therefore always pointed at a missing file and VaultClip never started at login. Up to 1.2.1 the path was a fixed `%TEMP%\<id>` folder that was also deleted on close, so it was broken before too, just less visibly. Now the Portable passes `path: PORTABLE_EXECUTABLE_FILE` (the stub's own exe, set by electron-builder's Portable stub). The login start then unpacks like any Portable start (about 35 s, VC-059). The installed app and dev builds keep the default. Considered: hiding the option on the Portable. Not chosen, because the fix is one option and is tested. App e2e test 19 turns the option on, reads `HKCU\…\Run`, checks that the entry points at an existing exe outside %TEMP% (on the Portable: exactly `VAULTCLIP_EXE`), turns it off and checks that the entry is gone. It removes any entry it made, even when it fails.
+
+## D-032 · 2026-12-19 · Sprint 2 + hardening #2 ship as v1.2.2
+Everything users see is a fix: %TEMP% no longer fills up (VC-053), the engine version shows (VC-010), the Portable second launch and startup entry work (VC-054, D-031), subtitle errors no longer fail downloads (VC-008). The shortcut removal (D-029) takes something away rather than adding a capability. Under semver all of that is patch-level; v1.3.0 stays reserved for the next feature (D-019's rule).
