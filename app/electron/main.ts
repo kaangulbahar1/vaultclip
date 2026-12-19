@@ -527,7 +527,10 @@ if (gotLock) {
     createTray();
     createWindow();
     startClipboardWatcher();
-    applyLoginItem(store.getSettings().launchAtStartup);
+    // Re-register at start only when the option is on (keeps the path current, e.g. a moved Portable
+    // exe). Never delete here: the installed app and the Portable share one Run entry name, so a start
+    // with the option off would remove the other copy's entry (D-034). Turning it off in Settings deletes it.
+    if (store.getSettings().launchAtStartup) applyLoginItem(true);
     void engine.ensureYtDlp().catch(() => {});
     engine.updateYtDlpSilently();
 

@@ -205,6 +205,19 @@ describe('IPC ayar ve kütüphane yamaları (sertleştirme #2)', () => {
     assert.deepEqual(guards.cleanSettingsPatch({ downloadRoot: 'D:\\Videos' }, current, picked), { downloadRoot: 'D:\\Videos' });
   });
 
+  test('uzun eski koleksiyona kural eklenebilir; sınırın üstündeki eski liste küçültülebilir', () => {
+    const long = 'y'.repeat(80);
+    const withOld = { ...current, collections: ['Inbox', long] };
+    assert.deepEqual(guards.cleanSettingsPatch({ rules: [{ id: 'r', match: 'naval', collection: long }] }, withOld, none), {
+      rules: [{ id: 'r', match: 'naval', collection: long }]
+    });
+    assert.deepEqual(guards.cleanSettingsPatch({ rules: [{ id: 'r', match: 'naval', collection: 'z'.repeat(61) }] }, withOld, none), {});
+    const many = Array.from({ length: 1005 }, (_, i) => `C${i}`);
+    const big = { ...current, collections: many };
+    assert.deepEqual(guards.cleanSettingsPatch({ collections: many.slice(0, 1004) }, big, none), { collections: many.slice(0, 1004) });
+    assert.deepEqual(guards.cleanSettingsPatch({ collections: [...many, 'yeni'] }, big, none), {});
+  });
+
   test('çerez dosyası: boş, değişmemiş ya da iletişim kutusundan; başka her yol reddedilir', () => {
     const picked = { folders: new Set(), cookieFiles: new Set(['C:\\picked.txt']) };
     assert.deepEqual(guards.cleanSettingsPatch({ cookiesFilePath: 'C:\\Windows\\win.ini' }, current, picked), {});

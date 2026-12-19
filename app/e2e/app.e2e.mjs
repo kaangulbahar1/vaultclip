@@ -828,11 +828,11 @@ describe('VaultClip uygulama uçtan uca', () => {
     }
     const RUN = 'Software\\Microsoft\\Windows\\CurrentVersion\\Run';
     // .NET registry API through PowerShell: Unicode-safe (JSON as UTF-8) and a failed read throws.
-    const ps = (script) => {
+    const ps = (script, env = {}) => {
       const res = spawnSync(
         'powershell',
         ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='Stop'; ${script}`],
-        { encoding: 'utf-8', windowsHide: true }
+        { encoding: 'utf-8', windowsHide: true, env: { ...process.env, ...env } }
       );
       if (res.status !== 0) throw new Error(`PowerShell kayıt komutu başarısız (${res.status}): ${res.stderr}`);
       return res.stdout;
@@ -843,13 +843,19 @@ describe('VaultClip uygulama uçtan uca', () => {
       );
       return new Map(Object.entries(JSON.parse(out.trim() || '{}')));
     };
+    // The value name goes in as data (an env var), never into the PowerShell source.
     const deleteValue = (name) =>
-      ps(`$k=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('${RUN}', $true); $k.DeleteValue(${JSON.stringify(name).replace(/^"|"$/g, "'")}, $false)`);
+      ps(`$k=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('${RUN}', $true); $k.DeleteValue($env:VC_RUN_NAME, $false)`, {
+        VC_RUN_NAME: name
+      });
 
     // The exe Electron registers: the Portable stub itself, else the running exe.
     const expectedExe = path.resolve(process.env.VAULTCLIP_EXE || require('electron'));
+    const exeOf = (data) => path.resolve((data.match(/^"([^"]+)"/) || [null, data.split(' ')[0]])[1]);
+    const isExpected = (data) => exeOf(data).toLowerCase() === expectedExe.toLowerCase();
+    // Only used to refuse to run: any entry that could belong to a VaultClip or Electron copy.
     const isOurs = (name, data) =>
-      /vaultclip|^electron\.app\./i.test(name) || data.toLowerCase().includes(expectedExe.toLowerCase()) || /vaultclip/i.test(data);
+      /vaultclip|^electron\.app\./i.test(name) || /vaultclip/i.test(data) || data.toLowerCase().includes(expectedExe.toLowerCase());
     const before = readRun();
     const existing = [...before].filter(([name, data]) => isOurs(name, data));
     if (existing.length > 0) {
@@ -862,24 +868,28 @@ describe('VaultClip uygulama uçtan uca', () => {
       await cdp.evaluate(`window.vaultclip.updateSettings({ launchAtStartup: true })`);
       const entry = await waitFor(
         () => {
-          const hit = [...readRun()].find(([name, data]) => !before.has(name) && isOurs(name, data));
+          // Ownership: a new value whose exe is exactly the one this app registers.
+          const hit = [...readRun()].find(([name, data]) => !before.has(name) && isExpected(data));
           return hit || null;
         },
         { timeoutMs: 5000, intervalMs: 200, label: 'Run kaydı' }
       );
       created = entry[0];
       const data = entry[1];
-      const exe = path.resolve((data.match(/^"([^"]+)"/) || [null, data.split(' ')[0]])[1]);
+      const exe = exeOf(data);
       assert.ok(fs.existsSync(exe), `Run kaydındaki exe yok: ${data}`);
       const relToTemp = path.relative(path.resolve(os.tmpdir()).toLowerCase(), exe.toLowerCase());
-      assert.ok(relToTemp.startsWith('..') || path.isAbsolute(relToTemp), `Run kaydı %TEMP% içini gösteriyor: ${data}`);
-      assert.equal(exe.toLowerCase(), expectedExe.toLowerCase(), `Run kaydı beklenen exe'yi göstermiyor: ${data}`);
+      assert.ok(
+        relToTemp === '..' || relToTemp.startsWith(`..${path.sep}`) || path.isAbsolute(relToTemp),
+        `Run kaydı %TEMP% içini gösteriyor: ${data}`
+      );
       await cdp.evaluate(`window.vaultclip.updateSettings({ launchAtStartup: false })`);
       await waitFor(() => !readRun().has(created), { timeoutMs: 5000, intervalMs: 200, label: 'Run kaydının silinmesi' });
     } finally {
       await cdp.evaluate(`window.vaultclip.updateSettings({ launchAtStartup: false })`).catch(() => {});
       // Only the value this test created, and only when it is still there.
-      if (created && readRun().has(created)) {
+      const now = created ? readRun().get(created) : undefined;
+      if (now !== undefined && isExpected(now)) {
         deleteValue(created);
         assert.ok(!readRun().has(created), `test kendi Run kaydını silemedi: ${created}`);
       }

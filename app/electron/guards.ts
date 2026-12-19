@@ -143,7 +143,8 @@ const MAX_LIST = 1000;
 // stays as it was (nothing is silently cut or dropped). Entries already stored are accepted as they
 // are, so a long name from an older version never blocks the user's next edit.
 function cleanCollections(value: unknown, existing: readonly string[]): string[] | null {
-  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_LIST) return null;
+  // Shrinking a list is always allowed, even one stored above the limit.
+  if (!Array.isArray(value) || value.length === 0 || value.length > Math.max(MAX_LIST, existing.length)) return null;
   const names: string[] = [];
   for (const c of value) {
     if (typeof c !== 'string') return null;
@@ -158,8 +159,12 @@ function cleanCollections(value: unknown, existing: readonly string[]): string[]
   return Array.from(new Set(names));
 }
 
-function cleanRules(value: unknown, existing: readonly CreatorRule[]): CreatorRule[] | null {
-  if (!Array.isArray(value) || value.length > MAX_LIST) return null;
+function cleanRules(
+  value: unknown,
+  existing: readonly CreatorRule[],
+  collections: readonly string[]
+): CreatorRule[] | null {
+  if (!Array.isArray(value) || value.length > Math.max(MAX_LIST, existing.length)) return null;
   const rules: CreatorRule[] = [];
   for (const entry of value) {
     const r = entry as Partial<CreatorRule> | null;
@@ -170,9 +175,10 @@ function cleanRules(value: unknown, existing: readonly CreatorRule[]): CreatorRu
       continue;
     }
     const match = r.match.trim();
-    const collection = r.collection.trim();
     if (!r.id || r.id.length > 40 || !match || match.length > MAX_RULE_MATCH) return null;
-    if (!collection || collection.length > MAX_COLLECTION_NAME) return null;
+    // An existing collection is accepted by its exact name, even a long one from an older version.
+    const collection = collections.includes(r.collection) ? r.collection : r.collection.trim();
+    if (!collection || (!collections.includes(collection) && collection.length > MAX_COLLECTION_NAME)) return null;
     rules.push({ id: r.id, match, collection });
   }
   return rules;
@@ -196,7 +202,7 @@ export function cleanSettingsPatch(patch: unknown, current: AppSettings, picked:
   }
   const collections = p.collections === undefined ? null : cleanCollections(p.collections, current.collections || []);
   if (collections) out.collections = collections;
-  const rules = p.rules === undefined ? null : cleanRules(p.rules, current.rules || []);
+  const rules = p.rules === undefined ? null : cleanRules(p.rules, current.rules || [], out.collections || current.collections || []);
   if (rules) out.rules = rules;
   if (typeof p.downloadRoot === 'string' && (p.downloadRoot === current.downloadRoot || picked.folders.has(p.downloadRoot))) {
     out.downloadRoot = p.downloadRoot;
