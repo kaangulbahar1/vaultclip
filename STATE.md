@@ -1,6 +1,18 @@
 # VaultClip — Durum
 
-**Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.2.2 yayında (sprint 3 = sertleştirme #2 tamam).
+**Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.2.2 yayında; sprint 4 (kullanıcıya dönük düzeltmeler) sürüyor.
+
+## Sprint 4: kullanıcıya dönük düzeltmeler, sonra sürüm (2026-12-19)
+**Hedef:** QA 1.2.2'nin P2'leri (VC-065, VC-066), Portable açılış hızı (VC-059) ve küçük metin/ilerleme düzeltmeleri (VC-058, VC-067, VC-068); sonra RELEASE.md ile sürüm. Dal: `sprint-4/user-fixes`, tek PR (D-036). Yeni bulgular yalnız `docs/BACKLOG.md`'ye; kod imzalama, Instagram çerezleri ve Mac işi bu sprintte yok.
+
+- [ ] VC-065: YouTube kanal / `@handle` / yalnız oynatma listesi linkleri TR/EN nedenle reddedilir; uygulama kapanınca hiçbir yt-dlp süreci kalmaz (ağaç halinde sonlandırma; e2e kapanıştan sonra sıfır yt-dlp sayar).
+- [ ] VC-066: uzun koleksiyon adı Ayarlar kartında kural satırının seçim kutusunu ve Ekle düğmesini dışarı itmez (e2e'de 60 karakter; %100 ve %150 ölçekte ekran görüntüsü).
+- [ ] VC-059: Portable açılışı bu makinede 10 sn altına (önce/sonra 5'er ölçüm, sayılar DECISIONS'ta).
+- [ ] VC-058 + VC-068 + VC-067: bir işte ilerleme geri gitmez; üretici @ ile görünür; hatalı işin metni dil değişince yeni dilde; TR/EN metin tutarsızlıkları düzelir.
+- [ ] Sürüm: PR → yeşil CI → birleştir → paket regresyonu → bağımsız ilk kullanıcı QA'sı (TR/EN, başka model) → CHANGELOG → etiket → CI yayınlar → yayınlanan exe'de üretim smoke.
+- [ ] Kod imzalama (VC-001) — **Kaan gerekir** (ödeme); macOS (VC-016) — **Mac gerekir**. Bu sprintte yok.
+
+**Sıradaki 3 adım:** (1) VC-065 bağlantı kuralı + süreç takibi ve e2e; (2) VC-066 düzeni + ekranlar; (3) VC-058/067/068, sonra sürüm hazırlığı.
 
 ## Sprint 3 tamam: hardening #2, v1.2.2 (2026-12-19)
 **Hedef:** birleşmiş main'de (VC-053 + VC-008 + VC-054) PROCESS.md §3 sertleştirmesi, sonra RELEASE.md ile v1.2.2. Dal: `hardening/sprint-3`. Yeni bulgular yalnız `docs/BACKLOG.md`'ye.
