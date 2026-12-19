@@ -1,15 +1,15 @@
 # VaultClip — Durum
 
-**Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.2.2 yayında; sprint 4 (kullanıcıya dönük düzeltmeler) v1.2.3 olarak sürüm aşamasında.
+**Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.2.3 yayında (sprint 4, kullanıcıya dönük düzeltmeler); sıradaki iş VC-070.
 
-## Sprint 4: kullanıcıya dönük düzeltmeler, sonra sürüm (2026-12-19)
+## Sprint 4 tamam: kullanıcıya dönük düzeltmeler, v1.2.3 (2026-12-19)
 **Hedef:** QA 1.2.2'nin P2'leri (VC-065, VC-066), Portable açılış hızı (VC-059) ve küçük metin/ilerleme düzeltmeleri (VC-058, VC-067, VC-068); sonra RELEASE.md ile sürüm. Dal: `sprint-4/user-fixes`, tek PR (D-036). Yeni bulgular yalnız `docs/BACKLOG.md`'ye; kod imzalama, Instagram çerezleri ve Mac işi bu sprintte yok.
 
 - [x] VC-065 (D-037, D-042, D-043): YouTube kanal, `@handle`, `/c/`, `/user/`, oynatma listesi ve ana sayfa linkleri, Reddit alt sayfa/kullanıcı linkleri gönderirken TR/EN nedenle reddediliyor ("Bu link bir videoya gitmiyor…"). Her platform tek-video kontrolünden geçiyor, indirmede `--no-playlist` var. Her yt-dlp süreci takip ediliyor; kapanışta `taskkill /T /F` ile ağaç halinde sonlanıyor (PyInstaller'ın iç süreci dahil). App e2e: güncelleme ve bilgi alma sırasında kapatınca 10 sn içinde sıfır yt-dlp (ölçülen 0,6-0,7 sn). Job Object garantisi → VC-069.
 - [x] VC-066 (D-038): uzun koleksiyon adında kural satırı sarılıyor, seçim kutusu kısalıp üç nokta gösteriyor, Ekle kartın içinde kalıyor; çipler de kısalıyor. Smoke 8: 60 karakter (boşluklu ve boşluksuz) 1180/1008/920 px. Ekranlar: `docs/screens/24-27` (%100 ve %150).
 - [x] VC-059 (D-039): Portable artık zip yükü taşıyor. Arka arkaya 5'er ölçüm: 1.2.2 medyan 17,9 sn → 1.2.3 medyan 8,4 sn (ilk ölçümde 1.2.2 14,2 sn). Dosya 124 → 176 MB. Daha aşağısı özel NSIS stub'ı ya da küçük paket (VC-034) ister; imza hızlandırmaz.
 - [x] VC-058 + VC-068 + VC-067 (D-040): ilerleme bir işte geri gitmiyor (aşamalı izleyici); üretici indirirken de @ ile; hatalar kodla saklanıyor ve o anki dilde gösteriliyor (smoke 9, yeniden yüklemeden dil değişimi); `example.com` ve `https://example.com/x` aynı "desteklenmiyor" cevabını alıyor; yer tutucular TR `@hesap / YYYY-AA`, EN `@account / YYYY-MM`.
-- [ ] Sürüm v1.2.3 (D-041, D-044): PR #13 açık; bağımsız inceleme (Codex 3 tur) ve bağımsız QA (Sonnet, P0 0 / P1 0 / P2 1 → VC-070 / P3 4) tamam. Kalan: yeşil CI → birleştir → `v1.2.3` etiketi → CI yayınlar → yayınlanan exe'de üretim smoke.
+- [x] Sürüm v1.2.3 (D-041, D-044): PR #13 → yeşil CI → birleştirildi (41ab383; ağaç test edilen f854175 ile aynı) → `v1.2.3` etiketi → CI yayınladı: https://github.com/kaangulbahar1/vaultclip/releases/tag/v1.2.3 (Setup 135,7 MB, Portable 175,9 MB, eklenti zip; en son sürüm; notlar CHANGELOG'dan). Bağımsız inceleme Codex 3 tur; bağımsız QA Sonnet (P0 0 / P1 0 / P2 1 → VC-070 / P3 4). Üretim smoke: indirilen Portable'da 10/10; indirilen eklenti zip'i 1.2.3, iki dil dosyası var.
 - [ ] Kod imzalama (VC-001) — **Kaan gerekir** (ödeme); macOS (VC-016) — **Mac gerekir**. Bu sprintte yok.
 
 **Mikro etkileşim:** yeni desen eklenmedi. Değişen arayüz sarılan bir form satırı ve metin; desenlerin hiçbiri uymuyor (D-038). Mevcut desenler ve azaltılmış hareket desteği aynı.
@@ -22,8 +22,9 @@
 - Yeni testler eski kodda düşüyor: smoke 8 (eski CSS), smoke 9 (eski arayüz), VC-065 e2e (stopAll kapalıyken iç yt-dlp yetim kalıyor).
 - Her çalıştırmadan sonra %TEMP%'te VaultClip/_MEI klasörü yok, Run anahtarında VaultClip kaydı yok, artık süreç yok.
 - Bağımsız QA (Sonnet, `docs/qa/2026-12-19-v1.2.3.md`): sprint 4'ün 7 maddesi doğrulandı; P0 0, P1 0, P2 1 (VC-070, Kütüphane kartı), P3 4.
+- Üretim smoke (GitHub'dan indirilen VaultClip-Portable-1.2.3.exe): 10/10; sonra artık süreç, %TEMP% klasörü ve Run kaydı yok.
 
-**Sıradaki 3 adım:** (1) PR #13: yeşil CI → birleştir → `v1.2.3` etiketi → üretim smoke; (2) VC-070 (Kütüphane kartında uzun koleksiyon adı) ve VC-071/072; (3) VC-055..057 (QA 1.2.1 P3'leri).
+**Sıradaki 3 adım:** (1) VC-070 (Kütüphane kartında uzun koleksiyon adı) ve VC-071/072 (QA 1.2.3 P3'leri); (2) VC-055..057 (QA 1.2.1 P3'leri); (3) sprint 6 = hardening #3 (PROCESS.md, her 3. sprint), VC-069 ile.
 
 ## Sprint 3 tamam: hardening #2, v1.2.2 (2026-12-19)
 **Hedef:** birleşmiş main'de (VC-053 + VC-008 + VC-054) PROCESS.md §3 sertleştirmesi, sonra RELEASE.md ile v1.2.2. Dal: `hardening/sprint-3`. Yeni bulgular yalnız `docs/BACKLOG.md`'ye.

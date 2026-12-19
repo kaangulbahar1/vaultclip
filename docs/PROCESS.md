@@ -46,3 +46,4 @@ P0 bugs after a release: hotfix branch from the tag, same checklist in short for
 | 1 | VC-051, VC-004, VC-002 | 2026-12-18 | v1.2.1 |
 | 2 | VC-053 (+VC-010), VC-054, VC-008 | 2026-12-19 | merged, shipped in v1.2.2 |
 | 3 | Hardening #2 | 2026-12-19 | v1.2.2 |
+| 4 | VC-065, VC-066, VC-059, VC-058 + VC-067 + VC-068 | 2026-12-19 | v1.2.3 |
