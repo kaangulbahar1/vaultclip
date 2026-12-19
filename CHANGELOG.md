@@ -5,6 +5,19 @@ The section for a version is used as its GitHub release notes (`app/scripts/rele
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-19
+
+### Fixed
+- A YouTube channel, `@handle` or playlist link (and a Reddit subreddit or user page) is no longer accepted. The engine used to start reading the whole channel and never finish. VaultClip now says, in Turkish or English, that the link does not point to a video. A single video link (`watch?v=…`, also with `&list=…`, Shorts, `youtu.be/…`) works as before.
+- Closing VaultClip now stops every download-engine process it started. Before, a process could keep running in the background for minutes after the window closed, using memory and keeping files locked.
+- Settings: a long collection name no longer pushes the rule row's list and "Add" button out of the card. The row wraps, and long names end with "…".
+- Download progress no longer jumps back (the video and audio parts each used to restart at 0 %), and the account name shows with @ while downloading, as it does once saved.
+- A failed download's message now switches language together with the rest of the app.
+- `example.com` and `https://example.com` now get the same answer ("not supported"). The English empty state and the Turkish folder preview use their own language's placeholders (`@account / YYYY-MM`, `@hesap / YYYY-AA`).
+
+### Changed
+- Portable version: opens about twice as fast. On the test machine the window appears after about 7-8 s instead of about 14 s. The Portable file is larger: 168 MB instead of 118 MB.
+
 ## [1.2.2] - 2026-12-19
 
 ### Fixed

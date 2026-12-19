@@ -8,19 +8,17 @@ Priority: **P0** broken for users now · **P1** next sprint · **P2** soon · **
 Size: **S** < half a day · **M** about a day · **L** several days.
 `Kaan` = needs money, Kaan's identity or an account; agents do everything else around it.
 
-## Next up (in order; sprint 3 = hardening #2 is done, D-029..D-032)
+## Next up (in order; sprint 4 shipped as v1.2.3, D-036..D-041)
 
 | ID | Title | Type | P | Size | Acceptance criterion |
 |---|---|---|---|---|---|
 | VC-055 | Extension: the tooltip of a job that failed during download shows the app's error text in the app's language, not the browser's (QA 1.2.1, rest of F1). Also: a video link longer than the URL limit passes the bridge's check and is then refused by `enqueue` with an English-only text (`validateSourceUrl`) | bug | P3 | S | The bridge `/status` returns a failure code next to the text, and the extension shows its own `_locales` text for known codes; e2e with an English browser and a Turkish app sees English. |
 | VC-056 | Extension popup polish (QA 1.2.1 F5, F6): no next step when the app is closed (`errOffline` exists, not shown); light scrollbar in the dark popup | UX | P3 | S | Offline popup shows the `errOffline` line under the button; job list has a dark scrollbar; e2e checks the offline line in tr and en. |
 | VC-057 | App window keeps `<html lang="tr">` in English mode, so screen readers read English with Turkish pronunciation (QA 1.2.1 F7) | a11y | P3 | S | `document.documentElement.lang` follows the `language` setting; smoke test reads it in both languages. |
-| VC-058 | Download progress goes backwards (video and audio streams each restart at 0%) and the creator shows without @ while downloading (QA 1.2.1 F8) | UX | P3 | S | Progress never decreases within a job (combined or a labelled second phase); one handle format; unit test on the progress parser. |
 | VC-013 | Show download speed and time left | UX | P2 | S | Download rows show speed and ETA parsed from yt-dlp progress lines (TR/EN), hidden when unknown. Unit test on the parser; e2e sees the fields during a real download. |
 | VC-020 | Split `App.tsx` (1,700 lines) into components | tech-debt | P2 | M | Roadmap chunk 04. Behaviour unchanged: unit, smoke and full e2e green, screenshots identical. |
 | VC-012 | Main process stalls 2-4 s while the engine installs on first run | perf | P2 | M | Profile the first run; the stall source (antivirus scan, SHA-256, sync I/O) is found and moved off the main thread. Bridge `/health` answers in < 500 ms during install (measured in e2e). |
 | VC-019 | Old 1.0.0 files on the GitHub `latest` release | cleanup | P2 | S | Releases are now published per tag (`vX.Y.Z`); the old `latest` release is marked as superseded in its notes and its 1.0.0 assets are removed. README links to the newest tagged release. |
-| VC-059 | Portable start takes 33-38 s: the stub unpacks ~250 MB on every launch (same in 1.2.1; measured in sprint 2, D-027) | perf | P2 | M | Portable opens its window in under 10 s on the dev machine (e.g. a smaller package with VC-034, `compression: store`, or a cached unpack dir verified by size+hash); Portable smoke and app e2e green; README says Setup is the faster choice until then. |
 
 ## Later
 
@@ -47,10 +45,6 @@ Size: **S** < half a day · **M** about a day · **L** several days.
 | VC-061 | Optional, configurable global shortcut (Ctrl+Shift+V was removed, D-029) | feature | P3 | S | Off by default; Settings lets the user pick a combination, and the app refuses ones Windows or common apps use (Ctrl+Shift+V, Ctrl+Alt+V); registration failure is shown; e2e registers and unregisters. |
 | VC-062 | Build tooling: `tar` ≤ 8.0.1 advisories under electron-builder 26 (D-030) | security | P3 | S | electron-builder (or an `overrides` entry) brings tar ≥ 8.0.2; `dist:win` builds Setup + Portable and the packaged smoke is green; `npm audit` shows no high. |
 | VC-064 | App e2e test 11 flaked once: Download button not enabled within 5 s after the second bad link (hardening #2, D-033) | test | P3 | S | Reproduce with 20 runs of test 11 alone; if it recurs, log the button's `data-state` and input value on timeout and fix the cause (app or harness). |
-| VC-065 | YouTube channel/profile links are accepted (yt-dlp then reads the whole channel), and yt-dlp processes outlive the app's quit (QA 1.2.2 F1) | bug | P2 | S | `checkLinks` refuses YouTube channel/`@handle`/playlist links like X/TikTok/Instagram profiles (TR/EN reason); quitting the app kills every running yt-dlp child (tree kill); e2e pastes a channel link (refused) and quits during a download (no yt-dlp left after 10 s). |
-| VC-066 | Long collection name pushes the rule row's select and Add button out of the Settings card (QA 1.2.2 F2) | UX | P2 | S | Rule row wraps or the select truncates with ellipsis; with a 60-character collection the Add button stays inside the card at 1008 and 920 px (smoke screenshot check). |
-| VC-067 | Copy: `example.com` without scheme says "not a link" but with https "not supported"; EN empty state shows the Turkish path `@hesap › YYYY-AA`; TR preset preview says `@creator` (QA 1.2.2 F3, F4) | UX | P3 | S | One answer for both forms of an unsupported site; empty-state example and preset preview use the UI language's words; smoke reads both in TR and EN. |
-| VC-068 | A failed job's error stays in the language it was created in after a runtime language switch (QA 1.2.2 F5) | UX | P3 | S | Jobs store an error code; the row renders the text in the current language; e2e switches language with a failed row visible. |
 | VC-018 | X DOM selector fragility | tech-debt | P3 | S | X Save-button selector moved to one constant with a fallback; a fixture HTML test in the extension e2e. |
 
 ## Roadmap (creator tracking and selling, see `docs/ROADMAP.md`)
@@ -93,3 +87,9 @@ Size: **S** < half a day · **M** about a day · **L** several days.
 | VC-008 | Subtitles `en,tr,en-orig`; a subtitle error retries once without subtitles instead of failing the download (D-028) | bug | v1.2.2 |
 | VC-054 | Portable: unpack dir per launch, a second launch hands over and exits (code 0); later starts remove old unpack dirs (D-027) | bug | v1.2.2 |
 | VC-063 | Hardening #2: renderer settings/library patches validated (D-030), Portable launch-at-startup entry (D-031), Ctrl+Shift+V removed (D-029), Electron 45.8.2, unit tests clean their temp dirs | security | v1.2.2 |
+| VC-065 | YouTube channel/@handle/playlist and Reddit subreddit/user links refused everywhere (TR/EN); every yt-dlp tree ended at timeout and at quit; e2e proves zero yt-dlp after close (D-037) | bug | v1.2.3 |
+| VC-066 | Settings rule row wraps, select/chips ellipsize; 60-character collection stays inside the card at 1180/1008/920 px (D-038) | UX | v1.2.3 |
+| VC-059 | Portable zip payload: window 14.2 s → ~7.5 s median on the dev machine (D-039) | perf | v1.2.3 |
+| VC-058 | Progress never goes backwards within a job; creator shows with @ while downloading (D-040) | UX | v1.2.3 |
+| VC-068 | Failed jobs store an error code; the row follows a runtime language switch (D-040) | UX | v1.2.3 |
+| VC-067 | Bare `domain.tld` is a link (same answer as https); empty state and preset preview use the UI language's placeholders (D-040) | UX | v1.2.3 |

@@ -1,6 +1,6 @@
 {
   "name": "vaultclip-app",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "VaultClip — Organized Video Downloader for X, Instagram & TikTok",
   "main": "dist-electron/electron/main.js",
   "scripts": {
