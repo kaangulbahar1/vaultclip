@@ -38,6 +38,18 @@ export function isJobErrorCode(value: unknown): value is JobErrorCode {
   return typeof value === 'string' && (JOB_ERROR_CODES as readonly string[]).includes(value);
 }
 
+/**
+ * Input refusals: the link itself is the problem, so Retry can never succeed; Remove stays.
+ * `no_video` is not here: it also covers the generic extractor message "no video formats found",
+ * which can come with a timeout or other temporary trouble, so it keeps Retry (also for stored jobs).
+ */
+const PERMANENT_ERROR_CODES: readonly JobErrorCode[] = ['unsupported_site', 'not_a_video', 'invalid_url'];
+
+/** True when a failed row should offer Retry. Decided by the stable code, never by the localized text. */
+export function canRetryJob(errorCode: unknown): boolean {
+  return !(isJobErrorCode(errorCode) && PERMANENT_ERROR_CODES.includes(errorCode));
+}
+
 /** Sorts raw yt-dlp/engine output into one of the codes above (rules in order, first match wins). */
 export function classifyError(raw: string): JobErrorCode {
   const lower = raw.toLowerCase();

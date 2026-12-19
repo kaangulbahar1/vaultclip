@@ -33,7 +33,7 @@ import type {
   VideoQuality
 } from '../shared/types';
 import { cookieBrowsersFor } from '../shared/cookies';
-import { errorText, isJobErrorCode } from '../shared/errors';
+import { canRetryJob, errorText, isJobErrorCode } from '../shared/errors';
 import { checkLinks } from '../shared/links';
 
 type Tab = 'download' | 'library' | 'settings';
@@ -1178,13 +1178,15 @@ export default function App() {
                               <div className="job-error">{isJobErrorCode(job.errorCode) ? errorText(job.errorCode, lang) : job.error}</div>
                             )}
                             <div className="job-actions">
-                              <button
-                                className="btn btn-sm"
-                                onClick={() => void window.vaultclip.retryJob(job.id)}
-                              >
-                                <RotateCcw size={13} />
-                                {t.retry}
-                              </button>
+                              {canRetryJob(job.errorCode) && (
+                                <button
+                                  className="btn btn-sm"
+                                  onClick={() => void window.vaultclip.retryJob(job.id)}
+                                >
+                                  <RotateCcw size={13} />
+                                  {t.retry}
+                                </button>
+                              )}
                               <button
                                 className="btn btn-sm"
                                 onClick={() => void window.vaultclip.removeJob(job.id)}

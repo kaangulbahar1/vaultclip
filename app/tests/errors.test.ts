@@ -1,6 +1,6 @@
 // VC-068: a failed job keeps a code; the window renders the text for the code in the current language.
 import { describe, expect, it } from 'vitest';
-import { classifyError, errorText, isJobErrorCode, JOB_ERROR_CODES } from '../shared/errors';
+import { canRetryJob, classifyError, errorText, isJobErrorCode, JOB_ERROR_CODES } from '../shared/errors';
 import { friendlyError } from '../electron/downloader';
 
 describe('job error codes (VC-068)', () => {
@@ -39,5 +39,19 @@ describe('job error codes (VC-068)', () => {
     expect(isJobErrorCode('no_video')).toBe(true);
     expect(isJobErrorCode('evil')).toBe(false);
     expect(isJobErrorCode(undefined)).toBe(false);
+  });
+
+  it('hides Retry for permanent codes only, by code and not by text (VC-071)', () => {
+    for (const code of ['not_a_video', 'unsupported_site', 'invalid_url']) {
+      expect(canRetryJob(code)).toBe(false);
+    }
+    for (const code of ['no_video', 'offline', 'rate_limited', 'unknown']) expect(canRetryJob(code)).toBe(true);
+    // Ambiguous extractor failure: "no video formats found" mixed with a timeout stays retryable.
+    const mixed = 'ERROR: [generic] No video formats found; HTTP Error: the read operation timed out';
+    expect(classifyError(mixed)).toBe('no_video');
+    expect(canRetryJob(classifyError(mixed))).toBe(true);
+    // Old jobs without a code, or codes from another build, keep Retry.
+    expect(canRetryJob(undefined)).toBe(true);
+    expect(canRetryJob('evil')).toBe(true);
   });
 });
