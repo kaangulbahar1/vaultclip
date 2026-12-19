@@ -5,6 +5,8 @@ The section for a version is used as its GitHub release notes (`app/scripts/rele
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-19
+
 ### Fixed
 - VaultClip no longer fills your temporary folder: the download engine used to leave a ~30 MB folder in `%TEMP%` at almost every start and whenever a download was interrupted. It now works in VaultClip's own data folder and cleans up after itself. Folders that older versions already left in `%TEMP%` are named like those of other programs (`_MEI…`), so VaultClip does not touch them; Windows' Disk Cleanup or Storage Sense removes them.
 - Settings › Engine shows the engine's version again (it often said only "installed").
@@ -18,6 +20,9 @@ The section for a version is used as its GitHub release notes (`app/scripts/rele
 ### Security
 - Settings and library changes coming from the app's window are now checked in the background process: unknown or malformed values are ignored, and the download folder and cookies file can only be changed through the app's own file dialogs.
 - Electron 45.8.2 (latest security patch of the line).
+
+### Process
+- Hardening sprint #2: feature inventory, security pass, two rounds of independent review. Unit tests no longer leave folders in `%TEMP%`.
 
 ## [1.2.1] - 2026-12-18
 
