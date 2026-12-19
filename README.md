@@ -1,6 +1,8 @@
-# VaultClip — Organized Video Downloader (Mac & Windows)
+# VaultClip — Organized Video Downloader (Windows)
 
 X (Twitter), Instagram ve TikTok videolarını **tek tıkla** veya **link yapıştırınca otomatik** indiren, dosyaları rastgele atmak yerine **Platform / @Kullanıcı / Tarih / Koleksiyon** yapısına göre düzenli arşivleyen masaüstü uygulaması + tarayıcı eklentisi.
+
+Yalnızca size ait veya arşivleme izniniz olan videoları indirin. Windows paketi yayımlandı; macOS paketi henüz gerçek cihazda doğrulanmadı.
 
 ## Özellikler
 - **X/Twitter, Instagram, TikTok** desteği (tek tıkla `yt-dlp` motor kurulumu dahil) — desteklenmeyen ya da video olmayan link yapıştırılınca kutunun altında nedenini söyleyen uyarı çıkar.
@@ -17,12 +19,12 @@ X (Twitter), Instagram ve TikTok videolarını **tek tıkla** veya **link yapı�
 ## Kurulum & Çalıştırma
 
 ### Windows'ta kullanım (önerilen)
-1. `VaultClip-Setup-1.2.3.exe` dosyasına çift tıklayın. Kurulum soru sormadan biter ve VaultClip açılır (yönetici izni gerekmez). Kurmadan kullanmak isterseniz `VaultClip-Portable-1.2.3.exe` doğrudan çalışır.
-2. Windows "Windows kişisel bilgisayarınızı korudu" derse **Ek bilgi > Yine de çalıştır**'a tıklayın (uygulama henüz imzalı değil).
+1. [Resmî v1.2.3 sürümünden](https://github.com/kaangulbahar1/vaultclip/releases/tag/v1.2.3) `VaultClip-Setup-1.2.3.exe` dosyasını indirin ve açın. Kurulum soru sormadan biter ve VaultClip açılır (yönetici izni gerekmez). Kurmadan kullanmak isterseniz `VaultClip-Portable-1.2.3.exe` doğrudan çalışır.
+2. Windows SmartScreen yayıncıyı tanımayabilir: bu sürüm kod imzalı değildir. Dosyanın kaynağından emin değilseniz çalıştırmayın. İndirme bağlantısı veya antivirüs istisnası sunan üçüncü taraf siteleri kullanmayın.
 3. İlk açılışta indirme motoru (yt-dlp) kendiliğinden kurulur; birkaç saniye sürer.
 4. X, Instagram ya da TikTok video linkini kopyalayıp uygulamadaki kutuya yapıştırın. Videolar `Videolar\VaultClip\Platform\@kullanıcı\YYYY-AA\` altına iner.
 5. İndirme bitince satırda **Oynat** ve **Klasörde göster** düğmeleri çıkar; dosyanın klasörü `VaultClip › Platform › @hesap › YYYY-AA` olarak yazar. Hata olursa satırda anlaşılır neden ve **Tekrar dene** düğmesi çıkar (ham motor çıktısı "Ayrıntı" altında).
-6. Instagram'da yalnız giriş yapınca görülebilen gönderiler için Ayarlar'da bir `cookies.txt` (Netscape biçimi) seçin; herkese açık reel'ler girişsiz, sesli iner.
+6. Instagram'da yalnız giriş yapınca görülebilen gönderiler için Ayarlar'da bir `cookies.txt` (Netscape biçimi) seçin; herkese açık reel'ler girişsiz, sesli iner. Bu dosya oturum bilginizi içerebilir; destek taleplerine veya paylaşılan bir klasöre eklemeyin.
 7. Pencereyi kapatınca VaultClip sağ alttaki sistem tepsisinde çalışmaya devam eder; tamamen kapatmak için tepsi ikonuna sağ tıklayıp **Çık** seçin.
 
 ### 1. Masaüstü Uygulamasını Geliştirme Modunda Çalıştırma
