@@ -125,7 +125,7 @@ Proje artık Tier A sürecinde: `docs/PROCESS.md` (iş akışı), `docs/BACKLOG.
 **Bilinen:** eklentinin metinleri (Save, Connected, App Offline, açılır pencere) İngilizce; uygulama Türkçe. Sonraki iş: `chrome.i18n` ile tr/en.
 
 ## Sıradaki 3 adım
-1. Hermes: sprint 2 PR'larını incele ve birleştir (VC-053 → VC-008 → VC-054 → belgeler), sonra RELEASE.md ile v1.2.2.
-2. Sprint 3 = sertleştirme #2 (PROCESS.md §3): temizlik, özellik budama, ölçüm, güvenlik; VC-059 (Portable açılışı 33-38 sn) ölçümle birlikte.
-3. Sonra: VC-055..058 (QA 1.2.1 P3'leri), VC-013 (hız ve kalan süre).
+1. Sprint 4: VC-065 (YouTube kanal linki kabul ediliyor; kapanışta yt-dlp süreçleri kalıyor) ve VC-066 (uzun koleksiyon adı Ayarlar kartını taşırıyor), QA 1.2.2'nin P2'leri.
+2. VC-055..058 (QA 1.2.1 P3'leri), VC-067/068 (QA 1.2.2 P3'leri).
+3. VC-059 (Portable açılışı 33-38 sn), VC-013 (hız ve kalan süre).
 Kaan (para): kod imzalama (VC-001) değişmedi.
