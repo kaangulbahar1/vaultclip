@@ -2,6 +2,9 @@
 
 **Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.2.3 yayında (sprint 4, kullanıcıya dönük düzeltmeler); sıradaki iş VC-070.
 
+## Kart kapsamı: VC-072 (2026-12-19, görev vc-072-20261219)
+Yalnız VC-072 (oynatıcı penceresi 920x640'ta pencereden uzun). VC-070 (#15) ve VC-071 (#16) main'e birleşti (GitHub'da doğrulandı), yeniden yapılmadı. Açık depo-paketi PR #17 kapsam dışı. Dal: `fix/vc-072-player-fit` (origin/main e965d3e'den), taslak PR. Sürüm yok, dağıtım yok.
+
 ## Sprint 4 tamam: kullanıcıya dönük düzeltmeler, v1.2.3 (2026-12-19)
 **Hedef:** QA 1.2.2'nin P2'leri (VC-065, VC-066), Portable açılış hızı (VC-059) ve küçük metin/ilerleme düzeltmeleri (VC-058, VC-067, VC-068); sonra RELEASE.md ile sürüm. Dal: `sprint-4/user-fixes`, tek PR (D-036). Yeni bulgular yalnız `docs/BACKLOG.md`'ye; kod imzalama, Instagram çerezleri ve Mac işi bu sprintte yok.
 
