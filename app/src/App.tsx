@@ -1341,11 +1341,12 @@ export default function App() {
                       </div>
 
                       <div className="lib-footer">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span className="hint">{formatBytes(item.fileSize)}</span>
+                        <div className="lib-footer-meta">
+                          <span className="hint lib-size">{formatBytes(item.fileSize)}</span>
                           <select
-                            className="select"
+                            className="select lib-collection-select"
                             style={{ padding: '3px 6px', fontSize: 11 }}
+                            title={item.collection}
                             value={item.collection}
                             onChange={(e) =>
                               void window.vaultclip.updateLibraryItem(item.id, { collection: e.target.value })
@@ -1359,7 +1360,7 @@ export default function App() {
                           </select>
                         </div>
 
-                        <div style={{ display: 'flex', gap: 5 }}>
+                        <div className="lib-footer-actions">
                           <button
                             className="btn btn-sm"
                             onClick={() => void handleCopyFile(item)}

@@ -586,6 +586,33 @@ body {
   flex-wrap: wrap;
 }
 
+/* VC-070: a long collection name shrinks the select (ellipsis) instead of widening the card; the size
+   and the action buttons never wrap or leave the card. */
+.lib-footer-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.lib-size {
+  flex: none;
+  white-space: nowrap;
+}
+
+.lib-collection-select {
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+
+.lib-footer-actions {
+  display: flex;
+  gap: 5px;
+  flex: none;
+}
+
 .settings-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
