@@ -1,15 +1,15 @@
 # VaultClip — Durum
 
-**Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: sprint 3 (sertleştirme #2) bitti, v1.2.2 yayınlanıyor.
+**Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.2.2 yayında (sprint 3 = sertleştirme #2 tamam).
 
-## Sprint 3: hardening #2 (2026-12-19)
+## Sprint 3 tamam: hardening #2, v1.2.2 (2026-12-19)
 **Hedef:** birleşmiş main'de (VC-053 + VC-008 + VC-054) PROCESS.md §3 sertleştirmesi, sonra RELEASE.md ile v1.2.2. Dal: `hardening/sprint-3`. Yeni bulgular yalnız `docs/BACKLOG.md`'ye.
 
 - [x] Birleşmiş main regresyonu. İki temizlik ayrı klasörlerde çalışıyor (`<userData>/tmp` ve %TEMP%), aralarında çakışma yok. Bulunan VC-054 etkileşimi: Portable'da "bilgisayar açılışında başlat" %TEMP%'teki, kapanınca silinen kopyayı kaydediyordu; açılışta hiçbir şey başlamıyordu. Artık Portable exe'nin kendisi kaydediliyor (D-031). İnceleme 2. turda bulunan: seçenek kapalıyken her açılış giriş kaydını siliyordu, Setup ile Portable aynı adı paylaştığı için biri ötekininkini siliyordu; düzeltildi (D-034). Birim testleri %TEMP%'e ~900 klasör bırakıyordu; düzeltildi. CHANGELOG'daki yanlış "eski `_MEI`'ler de silinir" cümlesi düzeltildi.
 - [x] Özellik budama (D-029): Ctrl+Shift+V genel kısayolu kaldırıldı (tepside çalışırken başka programların yapıştırmasını çalıyordu; yerine pano anahtarı). Portable açılışta başlat düzeltildi. Koleksiyon silme yok → VC-060.
 - [x] Güvenlik turu (D-030): üretim bağımlılıklarında 0 uyarı, Electron 45.8.2; sır taraması (ağaç + 106 commit) temiz; köprü ve yt-dlp argümanları değişmemiş, doğru; medya çıkmıyor. Bulgu: pencere ayarlara ve kütüphaneye her şeyi yazabiliyordu (dosya yolu, indirme klasörü, çerez dosyası); artık ana süreç denetliyor, yeni yollar yalnız uygulamanın kendi iletişim kutusundan. Kalan: derleme aracı `tar` uyarısı (kullanıcıya gitmiyor) → VC-062.
 - [x] Bağımsız inceleme: Codex 2 tur. 1. tur 2Y/2O/1D, 2. tur 2Y/3O/1D; hepsi düzeltildi. Biri reddedildi (test için uygulamaya ayrı giriş adı anahtarı), biri kısmen backlog'a (D-033, D-034).
-- [ ] Sürüm v1.2.2 (D-032): PR #11, paketli regresyon ve bağımsız QA tamam; birleştirme, etiket, CI yayını ve üretim smoke aşağıda.
+- [x] Sürüm v1.2.2 (D-032): PR #11 → yeşil CI → birleştirildi (9354a0a; uygulama ve eklenti test edilen 457691d ile aynı) → `v1.2.2` etiketi → CI yayınladı: https://github.com/kaangulbahar1/vaultclip/releases/tag/v1.2.2 (Setup, Portable, eklenti zip; en son sürüm; notlar CHANGELOG'dan). Üretim smoke: indirilen Portable'da 8/8; indirilen eklenti zip'i 1.2.2, iki dil dosyası var.
 - [ ] Kod imzalama (VC-001) — **Kaan gerekir** (ödeme); macOS (VC-016) — **Mac gerekir**. Bu sprintte yok.
 
 **Mikro etkileşim:** yeni arayüz yok (yalnız metin ve iki kutuda `maxLength`); yeni desen eklenmedi.
@@ -23,7 +23,7 @@
 - Bağımsız QA (Sonnet, `docs/qa/2026-12-19-v1.2.2.md`): P0 0, P1 0, P2 2 (eski; VC-065, VC-066), P3 7 (D-035).
 - Bir kez: uygulama e2e test 11 ilk birleşmiş main çalıştırmasında düştü, sonraki 4 çalıştırmada geçti → VC-064.
 
-**Sıradaki 3 adım:** (1) PR #11 birleştir, `v1.2.2` etiketi, CI yayını, üretim smoke; (2) sprint 4: VC-065, VC-066 (QA P2), sonra VC-055..058; (3) VC-059 (Portable açılış hızı).
+**Sıradaki 3 adım:** (1) sprint 4: VC-065 (YouTube kanal linki + kapanışta yetim yt-dlp), VC-066 (uzun koleksiyon adı Ayarlar'ı taşırıyor); (2) VC-055..058 (QA 1.2.1 P3'leri); (3) VC-059 (Portable açılış hızı).
 
 ## Sprint 2: birleştirildi, main'de (2026-12-19)
 **Hedef:** backlog'un en üstündeki, Kaan gerektirmeyen 3 iş (D-024): VC-053 (+VC-010), VC-054, VC-008. Her biri kendi dalında; VC-008, VC-053'ün üstüne kurulu (aynı fonksiyon); belgeler ayrı PR'da (D-025). Yayın yok: Hermes birleştirir, sürümü keser. Sprint 3 = sertleştirme #2.
@@ -125,7 +125,7 @@ Proje artık Tier A sürecinde: `docs/PROCESS.md` (iş akışı), `docs/BACKLOG.
 **Bilinen:** eklentinin metinleri (Save, Connected, App Offline, açılır pencere) İngilizce; uygulama Türkçe. Sonraki iş: `chrome.i18n` ile tr/en.
 
 ## Sıradaki 3 adım
-1. Hermes: sprint 2 PR'larını incele ve birleştir (VC-053 → VC-008 → VC-054 → belgeler), sonra RELEASE.md ile v1.2.2.
-2. Sprint 3 = sertleştirme #2 (PROCESS.md §3): temizlik, özellik budama, ölçüm, güvenlik; VC-059 (Portable açılışı 33-38 sn) ölçümle birlikte.
-3. Sonra: VC-055..058 (QA 1.2.1 P3'leri), VC-013 (hız ve kalan süre).
+1. Sprint 4: VC-065 (YouTube kanal linki kabul ediliyor; kapanışta yt-dlp süreçleri kalıyor) ve VC-066 (uzun koleksiyon adı Ayarlar kartını taşırıyor), QA 1.2.2'nin P2'leri.
+2. VC-055..058 (QA 1.2.1 P3'leri), VC-067/068 (QA 1.2.2 P3'leri).
+3. VC-059 (Portable açılışı 33-38 sn), VC-013 (hız ve kalan süre).
 Kaan (para): kod imzalama (VC-001) değişmedi.
