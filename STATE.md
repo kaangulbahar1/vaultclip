@@ -1,15 +1,27 @@
 # VaultClip — Durum
 
-**Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.2.1 yayında; sprint 2 PR'ları (VC-053, VC-008, VC-054) incelemede.
+**Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.2.1 yayında; sprint 2 main'de; sprint 3 = sertleştirme #2, sonra v1.2.2.
 
-## Sprint 2: PR'lar açık, yayın yok (2026-12-19)
+## Sprint 3: hardening #2 (2026-12-19)
+**Hedef:** birleşmiş main'de (VC-053 + VC-008 + VC-054) PROCESS.md §3 sertleştirmesi, sonra RELEASE.md ile v1.2.2. Dal: `hardening/sprint-3`. Yeni bulgular yalnız `docs/BACKLOG.md`'ye.
+
+- [ ] Birleşmiş main regresyonu: lint, typecheck, birim, smoke, tam e2e, gerçek Portable exe ile uygulama e2e; iki %TEMP% temizliği (VC-053 `_MEI*`, VC-054 Portable klasörleri) arasındaki etkileşim hataları düzeltilir.
+- [ ] Özellik budama: kullanıcıya görünen her özellik envanterde (D-029), kafa karıştıran / bozuk / yarım olan gizlenir ya da kaldırılır.
+- [ ] Güvenlik turu (PROCESS.md §3 listesi): npm audit, ağaç + geçmiş sır taraması, Electron sertleştirmesi, köprü, yt-dlp argümanları, medya makineden çıkmıyor.
+- [ ] Bağımsız inceleme: Codex sertleştirme farkını inceler; gerçek bulgular düzeltilir, reddedilenler gerekçeli.
+- [ ] Sürüm v1.2.2: PR → yeşil CI → birleştir; paketli yapıda tam regresyon, bağımsız ilk kullanıcı QA (TR + EN), CHANGELOG, etiket, CI yayını, yayınlanan exe'de üretim smoke.
+- [ ] Kod imzalama (VC-001) — **Kaan gerekir** (ödeme); macOS (VC-016) — **Mac gerekir**. Bu sprintte yok.
+
+**Sıradaki 3 adım:** (1) birleşmiş main'de tam regresyon; (2) budama + güvenlik turu, Codex incelemesi; (3) v1.2.2 sürüm listesi.
+
+## Sprint 2: birleştirildi, main'de (2026-12-19)
 **Hedef:** backlog'un en üstündeki, Kaan gerektirmeyen 3 iş (D-024): VC-053 (+VC-010), VC-054, VC-008. Her biri kendi dalında; VC-008, VC-053'ün üstüne kurulu (aynı fonksiyon); belgeler ayrı PR'da (D-025). Yayın yok: Hermes birleştirir, sürümü keser. Sprint 3 = sertleştirme #2.
 
 - [x] **VC-053 + VC-010** (`fix/VC-053-ytdlp-temp`): yt-dlp artık `<userData>/tmp` ile çalışıyor, kullanıcının %TEMP%'ine hiç `_MEI*` düşmüyor. Öldürülen çalıştırmaların artıkları açılışta ve her çalıştırmadan sonra temizleniyor: yeniden adlandırma denemesi + en az yaş (D-026). `--version` 60 sn bekliyor, Ayarlar sürümü gösteriyor. Yolda bulunan: klasör adları onaltılık (`_MEI0000525c2`); yalnız rakam kabul eden desen çoğunu kaçırıyordu (kararsız bir e2e'den yakalandı).
 - [x] **VC-054** (`fix/VC-054-portable-relaunch`): Portable her açılışta kendi klasörüne açılıyor. İkinci açılış çalışan pencereye devredip 0 koduyla çıkıyor (eskiden sonsuza dek asılı kalıyordu: çalışan uygulamanın klasörünü silip üzerine yazmaya çalışıyordu). Kapanınca kalan ~250 MB, sonraki Portable açılışında siliniyor (15 sn ve 3 dk sonra) (D-027). Kabul ölçütü "5 sn'de çıkar" yerine "kendiliğinden 0 koduyla çıkar" oldu: her açılış 250 MB açıyor, 1.2.1'de de 33-38 sn. Hızlı açılış ayrı iş: VC-059.
 - [x] **VC-008** (`fix/VC-008-subtitle-retry`): altyazı dilleri `en,tr,en-orig`. Altyazı hatası bir kez altyazısız yeniden deneniyor, iş düşmüyor (D-028).
 - [x] Bağımsız inceleme: Codex, her dal için 2-3 tur (fark metni istemle verildi; Codex'in Windows kum havuzu git çalıştıramıyor). Gerçek bulgular düzeltildi, reddedilenler gerekçesiyle D-026..D-028'de. VC-008 son tur: bulgu yok.
-- [ ] PR'ları birleştirmek ve sürüm: Hermes (sıra: VC-053, VC-008, VC-054, belgeler).
+- [x] PR'ları birleştirmek: Hermes, #8 (VC-053+VC-010), #9 (VC-008), #7 (VC-054), #10 (belgeler) main'de (aa9a91f). Sürüm sprint 3 sonunda (v1.2.2).
 
 **Mikro etkileşim:** bu sprintte arayüz değişmedi (yalnız Ayarlar'daki sürüm satırı artık doluyor); yeni desen eklenmedi.
 
