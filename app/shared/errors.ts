@@ -38,8 +38,12 @@ export function isJobErrorCode(value: unknown): value is JobErrorCode {
   return typeof value === 'string' && (JOB_ERROR_CODES as readonly string[]).includes(value);
 }
 
-/** Codes where pressing Retry can never succeed (refused link, post without video); Remove stays. */
-const PERMANENT_ERROR_CODES: readonly JobErrorCode[] = ['no_video', 'unsupported_site', 'not_a_video', 'invalid_url'];
+/**
+ * Input refusals: the link itself is the problem, so Retry can never succeed; Remove stays.
+ * `no_video` is not here: it also covers the generic extractor message "no video formats found",
+ * which can come with a timeout or other temporary trouble, so it keeps Retry (also for stored jobs).
+ */
+const PERMANENT_ERROR_CODES: readonly JobErrorCode[] = ['unsupported_site', 'not_a_video', 'invalid_url'];
 
 /** True when a failed row should offer Retry. Decided by the stable code, never by the localized text. */
 export function canRetryJob(errorCode: unknown): boolean {

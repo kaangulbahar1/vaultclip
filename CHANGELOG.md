@@ -6,7 +6,7 @@ The section for a version is used as its GitHub release notes (`app/scripts/rele
 ## [Unreleased]
 
 ### Fixed
-- A failed download that can never succeed (a link that is not a video, an unsupported site, an invalid link, or a post without a video) no longer shows a "Retry" button; only "Remove" is left. Temporary failures (offline, rate limit, unknown) keep Retry.
+- A failed download that can never succeed (a link that is not a video, an unsupported site, or an invalid link) no longer shows a "Retry" button; only "Remove" is left. Temporary and ambiguous failures (offline, rate limit, unknown, and "no video found", which can also be a timeout) keep Retry.
 
 ## [1.2.3] - 2026-12-19
 

@@ -360,6 +360,7 @@ describe('VaultClip smoke (ağsız)', () => {
     const permanentButtons = await rowButtons();
     assert.equal(permanentButtons.length, 1, `kalıcı hatada yalnız Kaldır olmalı: ${JSON.stringify(permanentButtons)}`);
     assert.doesNotMatch(permanentButtons[0], /Tekrar dene/);
+    assert.match(permanentButtons[0], /Kaldır/, `kalan eylem Kaldır olmalı: ${permanentButtons[0]}`);
     await setLanguage('en');
     await downloadTab();
     await waitFor(async () => /doesn't point to a video/.test(await rowError()), { timeoutMs: 5000, label: 'EN hata satırı (yeniden yüklemeden)' });
