@@ -1284,10 +1284,16 @@ describe('VC-065: kapanışta yt-dlp süreci kalmaz', () => {
     if (!res.ok) throw new Error(`yt-dlp indirilemedi: ${res.status} ${res.statusText}`);
     fs.writeFileSync(exePath, Buffer.from(await res.arrayBuffer()));
     blackhole = net.createServer((socket) => {
-      socket.once('data', (chunk) => {
-        const m = /^CONNECT\s+([^\s:]+)/i.exec(chunk.toString('latin1'));
+      // Read up to the end of the request line (it can arrive in pieces), then record the host.
+      let head = '';
+      const onData = (chunk) => {
+        head += chunk.toString('latin1');
+        if (!head.includes('\n') && head.length < 4096) return;
+        socket.off('data', onData);
+        const m = /^CONNECT\s+([^\s:]+)/i.exec(head);
         connectHosts.push(m ? m[1].toLowerCase() : '?');
-      });
+      };
+      socket.on('data', onData);
       held.add(socket);
       socket.on('error', () => {});
       socket.on('close', () => held.delete(socket));
