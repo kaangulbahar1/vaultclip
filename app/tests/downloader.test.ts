@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppSettings, DownloadJob, LibraryItem } from '../shared/types';
 import type { DownloadEngine, VideoMetadata } from '../electron/engine';
 import { DownloadManager, findExistingDownload } from '../electron/downloader';
@@ -143,6 +143,10 @@ let tmpDir: string;
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vaultclip-test-'));
+});
+
+afterEach(() => {
+  fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
 describe('findExistingDownload', () => {

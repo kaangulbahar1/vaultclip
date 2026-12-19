@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryItem } from '../shared/types';
 import { backfillThumbnails, needsThumbnail, thumbPathFor } from '../electron/thumbs';
 import type { FrameExtractor, ThumbStore } from '../electron/thumbs';
@@ -34,6 +34,10 @@ let tmpDir: string;
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vaultclip-thumbs-'));
+});
+
+afterEach(() => {
+  fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
 describe('thumbPathFor', () => {
