@@ -164,6 +164,7 @@ const STRINGS = {
     extensionFolderMissing: 'Eklenti klasörü bu kurulumda bulunamadı.',
     bridgeLine: 'Eklenti bağlantısı: 127.0.0.1:{port}',
     quickTrim: 'Hızlı kırpma (sn):',
+    close: 'Kapat',
     saveClip: 'Klibi kaydet',
     trimming: 'Kırpılıyor…',
     trimError: 'Bitiş, başlangıçtan büyük olmalı.',
@@ -286,6 +287,7 @@ const STRINGS = {
     extensionFolderMissing: "The extension folder isn't included in this install.",
     bridgeLine: 'Extension link: 127.0.0.1:{port}',
     quickTrim: 'Quick trim (s):',
+    close: 'Close',
     saveClip: 'Save clip',
     trimming: 'Trimming…',
     trimError: 'End must be after start.',
@@ -1701,7 +1703,12 @@ export default function App() {
                 <div className="section-title">{playingItem.creatorHandle}</div>
                 <div className="hint">{playingItem.title}</div>
               </div>
-              <button className="btn btn-sm" onClick={() => setPlayingItem(null)}>
+              <button
+                className="btn btn-sm"
+                aria-label={t.close}
+                title={t.close}
+                onClick={() => setPlayingItem(null)}
+              >
                 <X size={15} />
               </button>
             </div>

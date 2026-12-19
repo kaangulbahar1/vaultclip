@@ -6,6 +6,7 @@ The section for a version is used as its GitHub release notes (`app/scripts/rele
 ## [Unreleased]
 
 ### Fixed
+- The video player dialog is no longer taller than the window: at 920x640 its bottom border was cut off when the item had a transcript. The dialog is capped to the window height, the video shrinks first and keeps its aspect ratio, and the close button now has an accessible name ("Close" / "Kapat").
 - A failed download that can never succeed (a link that is not a video, an unsupported site, or an invalid link) no longer shows a "Retry" button; only "Remove" is left. Temporary and ambiguous failures (offline, rate limit, unknown, and "no video found", which can also be a timeout) keep Retry.
 
 ## [1.2.3] - 2026-12-19

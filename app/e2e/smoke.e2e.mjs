@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   repoRoot,
   edgePath,
@@ -26,11 +27,13 @@ import {
   stopApp,
   waitFor,
   Cdp,
-  typeAndSubmit
+  typeAndSubmit,
+  screenshot
 } from './lib/harness.mjs';
 
 const CDP_PORT = 39311;
 const CDP_PORT_LIB = 39312;
+const CDP_PORT_PLAYER = 39313;
 const LONG_LIB_COLLECTION = 'Kütüphane kartı için altmış karakterlik çok uzun koleksiyon adı!!'.slice(0, 60);
 
 describe('VaultClip smoke (ağsız)', () => {
@@ -517,6 +520,140 @@ describe('VaultClip smoke: Kütüphane kartı, uzun koleksiyon adı (VC-070)', (
         );
         assert.equal(m.title, LONG_LIB_COLLECTION, 'tam ad title içinde olmalı');
         assert.ok(m.selectWidth < m.cardWidth, `seçim kutusu kısalmalı ${JSON.stringify(m)}`);
+      }
+    } finally {
+      await cdp.send('Emulation.clearDeviceMetricsOverride');
+    }
+  });
+});
+
+// VC-072: the player dialog must fit the window (QA 1.2.3 F3: at 920x640 it was ~5 px taller than the page and
+// its bottom border was cut off). Own app instance and profile, seeded with a synthetic portrait video
+// (e2e/fixtures/portrait-270x480.mp4, generated with ffmpeg testsrc, no network). Set VAULTCLIP_SHOT_DIR to
+// also save a screenshot per viewport.
+describe('VaultClip smoke: Oynatıcı penceresi ekrana sığar (VC-072)', () => {
+  const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'portrait-270x480.mp4');
+  let profile;
+  let appProc;
+  let cdp;
+  let tempBefore;
+
+  before(async () => {
+    tempBefore = tempSnapshot();
+    profile = makeTempProfile('smoke');
+    const seededFile = path.join(profile.downloadRoot, 'portrait.mp4');
+    fs.copyFileSync(FIXTURE, seededFile);
+    const size = fs.statSync(seededFile).size;
+    fs.writeFileSync(
+      path.join(profile.userData, 'library.json'),
+      JSON.stringify([
+        {
+          id: 'seed-vc072',
+          videoKey: 'x:seed-vc072',
+          url: 'https://x.com/seed/status/72',
+          platform: 'x',
+          creatorHandle: '@seed',
+          creatorName: 'Seed',
+          title: 'Synthetic portrait clip for the player fit test',
+          collection: 'Inbox',
+          tags: [],
+          format: 'mp4',
+          filePath: seededFile,
+          fileName: 'portrait.mp4',
+          fileSize: size,
+          duration: 2,
+          // A transcript is what pushes the dialog past a 640 px window (it adds a block under the trim bar).
+          transcript: 'Synthetic transcript line one for the player fit test. Line two keeps going so the block wraps onto a second row. Line three makes sure it is not a one-liner.',
+          thumbnailUrl: null,
+          downloadedAt: new Date().toISOString(),
+          source: 'app'
+        }
+      ])
+    );
+    const launched = launchApp({ userData: profile.userData, cdpPort: CDP_PORT_PLAYER });
+    appProc = launched.proc;
+    try {
+      cdp = await Cdp.connectPage(
+        CDP_PORT_PLAYER,
+        (target) => target.type === 'page' && typeof target.url === 'string' && target.url.includes('index.html')
+      );
+    } catch (err) {
+      console.log(`Uygulama penceresi yok. exitCode=${appProc.exitCode} günlük:\n${launched.logs.join('') || '(boş)'}`);
+      throw err;
+    }
+  });
+
+  after(async () => {
+    try {
+      if (cdp) cdp.close();
+    } catch {}
+    try {
+      if (appProc) await stopApp(appProc);
+    } catch {}
+    cleanupProfile(profile);
+    assertNoTempGrowth(tempBefore);
+  });
+
+  test('1. Oynatıcı 920x640 ve daha geniş pencerede ekrana sığar, kontroller erişilebilir, görüntü oranı korunur', async () => {
+    await waitFor(() => cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn').length >= 3`), { timeoutMs: 15000, label: 'sekmeler' });
+    await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[1].click()`);
+    await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('.lib-thumb-wrap'))`), { timeoutMs: 8000, label: 'kütüphane kartı' });
+    await cdp.evaluate(`document.querySelector('.lib-thumb-wrap').click()`);
+    await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('.modal-box video'))`), { timeoutMs: 8000, label: 'oynatıcı penceresi' });
+    // The synthetic clip must really decode (its metadata gives the aspect ratio we assert on).
+    const intrinsic = await waitFor(
+      () => cdp.evaluate(`(() => { const v = document.querySelector('.modal-box video'); return v && v.videoWidth ? { w: v.videoWidth, h: v.videoHeight } : null; })()`),
+      { timeoutMs: 15000, label: 'video üst verisi' }
+    );
+    assert.deepEqual(intrinsic, { w: 270, h: 480 }, 'fixture 270x480 çözülmeli');
+
+    const measure = () =>
+      cdp.evaluate(`(() => {
+        const vw = window.innerWidth, vh = window.innerHeight;
+        const box = document.querySelector('.modal-box');
+        const b = box.getBoundingClientRect();
+        const video = box.querySelector('video');
+        const v = video.getBoundingClientRect();
+        const within = (el, outer) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.top >= outer.top - 0.5 && r.bottom <= outer.bottom + 0.5 && r.left >= outer.left - 0.5 && r.right <= outer.right + 0.5; };
+        const controls = [...box.querySelectorAll('.section-header button, .trim-bar input, .trim-bar button, .lib-footer button')];
+        const html = document.documentElement;
+        // object-fit: contain letterboxes inside the element, so the drawn picture keeps videoWidth/videoHeight.
+        const scale = Math.min(v.width / video.videoWidth, v.height / video.videoHeight);
+        const drawnRatio = (video.videoWidth * scale) / (video.videoHeight * scale);
+        return {
+          vw, vh,
+          boxTop: Math.round(b.top), boxBottom: Math.round(b.bottom),
+          boxFits: b.top >= 0 && b.bottom <= vh && b.left >= 0 && b.right <= vw,
+          boxScrolls: box.scrollHeight > box.clientHeight + 1,
+          pageFits: html.scrollWidth <= html.clientWidth && html.scrollHeight <= html.clientHeight,
+          videoInside: within(video, b),
+          videoHeight: Math.round(v.height),
+          objectFit: getComputedStyle(video).objectFit,
+          ratio: Math.round((intrinsicRatio => intrinsicRatio)(drawnRatio) * 1000) / 1000,
+          controlCount: controls.length,
+          controlsInside: controls.every((el) => within(el, b) && !el.disabled),
+          closeLabel: (box.querySelector('.section-header button').getAttribute('aria-label') || '').length > 0
+        };
+      })()`);
+
+    const shotDir = process.env.VAULTCLIP_SHOT_DIR;
+    try {
+      for (const [width, height] of [[920, 640], [1180, 700]]) {
+        await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+        await new Promise((r) => setTimeout(r, 300));
+        const m = await measure();
+        const info = `${width}x${height}: ${JSON.stringify(m)}`;
+        if (shotDir) await screenshot(cdp, path.join(shotDir, `player-${width}x${height}.png`));
+        assert.equal(m.boxFits, true, `pencere ekrana sığmalı (alt kenar ${m.boxBottom} <= ${m.vh}) ${info}`);
+        assert.equal(m.pageFits, true, `sayfa kaymamalı ${info}`);
+        assert.equal(m.boxScrolls, false, `pencerenin içi kaymamalı (yedek kaydırma gerekmemeli) ${info}`);
+        assert.equal(m.videoInside, true, `video pencerenin içinde olmalı ${info}`);
+        assert.ok(m.videoHeight >= 200, `video kullanılabilir boyutta kalmalı ${info}`);
+        assert.equal(m.objectFit, 'contain', `video görüntü oranını korumalı ${info}`);
+        assert.equal(m.ratio, 0.563, `çizilen oran 270/480 olmalı ${info}`);
+        assert.ok(m.controlCount >= 6, `kapat, kırpma girişleri/düğmeleri, kopyala ve göster bulunmalı ${info}`);
+        assert.equal(m.controlsInside, true, `tüm kontroller pencerenin içinde ve etkin olmalı ${info}`);
+        assert.equal(m.closeLabel, true, `kapat düğmesinin erişilebilir adı olmalı ${info}`);
       }
     } finally {
       await cdp.send('Emulation.clearDeviceMetricsOverride');
