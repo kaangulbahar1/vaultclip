@@ -118,11 +118,14 @@ export function sweepStaleRoots() {
   return removed;
 }
 
-// The Portable exe unpacks the app into %TEMP%\<27 letters/digits>\ (VaultClip.exe inside).
+// The Portable exe unpacks the app into its own NSIS plugin dir per launch,
+// %TEMP%\ns<random>.tmp\app\ (VC-054); up to 1.2.1 into %TEMP%\<27 letters/digits>\. VaultClip.exe inside.
 const PORTABLE_UNPACK_NAME = /^[A-Za-z0-9]{27}$/;
+const PORTABLE_PLUGIN_DIR = /^ns[A-Za-z0-9]{1,12}\.tmp$/;
 
 function isRunLeftover(name) {
   if (name.startsWith('_MEI')) return true;
+  if (PORTABLE_PLUGIN_DIR.test(name)) return fs.existsSync(path.join(os.tmpdir(), name, 'app', 'VaultClip.exe'));
   return PORTABLE_UNPACK_NAME.test(name) && fs.existsSync(path.join(os.tmpdir(), name, 'VaultClip.exe'));
 }
 
@@ -168,7 +171,9 @@ export function assertNoTempGrowth(before) {
   }
 }
 
-export function makeTempProfile(name) {
+// `extraSettings` seeds settings.json like a user who chose them earlier (e.g. a cookies.txt path:
+// the app only takes new paths from its own file dialogs, D-030).
+export function makeTempProfile(name, extraSettings = {}) {
   const root = path.join(os.tmpdir(), `${ROOT_PREFIX}${name}-${process.pid}-${Date.now()}`);
   const userData = path.join(root, 'ud');
   const downloadRoot = path.join(root, 'dl');
@@ -183,7 +188,8 @@ export function makeTempProfile(name) {
     downloadRoot,
     notifyOnComplete: false,
     minimizeToTray: false,
-    launchAtStartup: false
+    launchAtStartup: false,
+    ...(typeof extraSettings === 'function' ? extraSettings(root) : extraSettings)
   };
   fs.writeFileSync(path.join(userData, 'settings.json'), JSON.stringify(settings, null, 2), 'utf-8');
   return { root, userData, downloadRoot, tempDir };
@@ -252,6 +258,28 @@ export function launchApp({ userData, cdpPort, env } = {}) {
   if (userData) args.push(`--user-data-dir=${userData}`);
   if (cdpPort !== undefined && cdpPort !== null) args.push(`--remote-debugging-port=${cdpPort}`);
   return spawnLogged(exe, args, env);
+}
+
+// yt-dlp.exe processes whose exe lives under `dir` (a test profile's bin folder): [{ pid, ppid, cmd }].
+// Each run is two of them (PyInstaller: the started exe and the program it unpacked; VC-065).
+export function ytDlpProcessesUnder(dir, { timeoutMs = 30000 } = {}) {
+  const res = spawnSync(
+    'powershell',
+    [
+      '-NoProfile',
+      '-Command',
+      "[Console]::OutputEncoding = [Text.Encoding]::UTF8; @(Get-CimInstance Win32_Process -Filter \"Name='yt-dlp.exe'\" | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine) | ConvertTo-Json -Compress"
+    ],
+    { encoding: 'utf-8', windowsHide: true, timeout: Math.max(1000, timeoutMs) }
+  );
+  if (res.status !== 0) throw new Error(`süreç listesi okunamadı: ${res.error ? res.error.message : res.stderr}`);
+  const text = (res.stdout || '').trim();
+  if (!text) return [];
+  const list = [JSON.parse(text)].flat().filter(Boolean);
+  const root = path.resolve(dir).toLowerCase() + path.sep;
+  return list
+    .filter((p) => typeof p.ExecutablePath === 'string' && path.resolve(p.ExecutablePath).toLowerCase().startsWith(root))
+    .map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, cmd: p.CommandLine || '' }));
 }
 
 // Stops a process and everything it started. On Windows the whole tree is killed while the parent

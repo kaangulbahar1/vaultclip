@@ -19,7 +19,7 @@ Yalnızca size ait veya arşivleme izniniz olan videoları indirin. Windows pake
 ## Kurulum & Çalıştırma
 
 ### Windows'ta kullanım (önerilen)
-1. [Resmî v1.2.1 sürümünden](https://github.com/kaangulbahar1/vaultclip/releases/tag/v1.2.1) `VaultClip-Setup-1.2.1.exe` dosyasını indirin ve açın. Kurulum soru sormadan biter ve VaultClip açılır (yönetici izni gerekmez). Kurmadan kullanmak isterseniz `VaultClip-Portable-1.2.1.exe` doğrudan çalışır.
+1. [Resmî v1.2.3 sürümünden](https://github.com/kaangulbahar1/vaultclip/releases/tag/v1.2.3) `VaultClip-Setup-1.2.3.exe` dosyasını indirin ve açın. Kurulum soru sormadan biter ve VaultClip açılır (yönetici izni gerekmez). Kurmadan kullanmak isterseniz `VaultClip-Portable-1.2.3.exe` doğrudan çalışır.
 2. Windows SmartScreen yayıncıyı tanımayabilir: bu sürüm kod imzalı değildir. Dosyanın kaynağından emin değilseniz çalıştırmayın. İndirme bağlantısı veya antivirüs istisnası sunan üçüncü taraf siteleri kullanmayın.
 3. İlk açılışta indirme motoru (yt-dlp) kendiliğinden kurulur; birkaç saniye sürer.
 4. X, Instagram ya da TikTok video linkini kopyalayıp uygulamadaki kutuya yapıştırın. Videolar `Videolar\VaultClip\Platform\@kullanıcı\YYYY-AA\` altına iner.

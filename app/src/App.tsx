@@ -33,9 +33,15 @@ import type {
   VideoQuality
 } from '../shared/types';
 import { cookieBrowsersFor } from '../shared/cookies';
+import { errorText, isJobErrorCode } from '../shared/errors';
 import { checkLinks } from '../shared/links';
 
 type Tab = 'download' | 'library' | 'settings';
+
+// While downloading, the handle comes from yt-dlp without the @; the saved item has it (VC-058).
+function atHandle(handle: string): string {
+  return handle.startsWith('@') ? handle : `@${handle}`;
+}
 
 type InputError =
   | { kind: 'no_links' }
@@ -64,7 +70,7 @@ const STRINGS = {
     errorUnsupported:
       'Bu link desteklenmiyor: {host}. VaultClip X, TikTok ve Instagram videolarını indirir.',
     errorNotVideo:
-      'Bu link bir videoya gitmiyor. Profil ya da ana sayfa değil, videonun kendi linkini kopyala.',
+      'Bu link bir videoya gitmiyor. Profil, kanal, oynatma listesi ya da ana sayfa değil, videonun kendi linkini kopyala.',
     enginePreparing:
       'İndirme motoru hazırlanıyor… İlk açılışta bir kez olur, birkaç saniye sürer. Linkini şimdiden yapıştırabilirsin.',
     engineInstallFailed:
@@ -77,7 +83,7 @@ const STRINGS = {
     emptyQueueStep1: "X, TikTok ya da Instagram'da videonun linkini kopyala.",
     emptyQueueStep2: 'Yukarıdaki kutuya yapıştır; indirme kendiliğinden başlar.',
     emptyQueueStep3: 'Video, platform ve hesap adına göre klasörlenir:',
-    emptyQueueNote: 'İpucu: {mod}+Shift+V, pencere kapalıyken bile panodaki linki indirir.',
+    emptyQueueNote: 'İpucu: üstteki "Kopyalanan linkleri indir" anahtarını açarsan, kopyaladığın linkler pencere kapalıyken de iner.',
     statusQueued: 'Sırada',
     statusFetchingInfo: 'Video bilgisi alınıyor…',
     statusDownloading: 'İndiriliyor %{p}',
@@ -120,6 +126,9 @@ const STRINGS = {
     orgPresetPlatformCreator: 'Platform / @hesap',
     orgPresetCollection: 'Koleksiyon / Platform / @hesap',
     orgPresetDatePlatform: 'YYYY-AA / Platform',
+    exampleHandle: '@hesap',
+    exampleMonth: 'YYYY-AA',
+    exampleFile: '2026-12-05_baslik_id.mp4',
     quality: 'Video Kalitesi',
     qualityBest: 'En iyi (MP4)',
     quality1080: 'En çok 1080p',
@@ -148,9 +157,9 @@ const STRINGS = {
     installedNoVersion: 'kurulu',
     ffmpegReady: 'hazır',
     ffmpegNotFound: 'bulunamadı',
-    extensionGuideTitle: 'Tarayıcı eklentisi ve kısayol',
+    extensionGuideTitle: 'Tarayıcı eklentisi',
     extensionGuideBody:
-      'X, TikTok ve Instagram sayfalarına tek tıklık "Kaydet" butonu ekler. Kurmak için: 1) Aşağıdan eklenti klasörünü aç. 2) Edge\'de edge://extensions, Chrome\'da chrome://extensions sayfasında Geliştirici modunu aç. 3) "Paketlenmemiş öğe yükle" ile bu klasörü seç. Klasör uygulama kapanınca da yerinde kalır; 1.2.0 veya öncesinden yüklediysen bir kez buradan yeniden yükle. {mod}+Shift+V her yerden panodaki linki indirir.',
+      'X, TikTok ve Instagram sayfalarına tek tıklık "Kaydet" butonu ekler. Kurmak için: 1) Aşağıdan eklenti klasörünü aç. 2) Edge\'de edge://extensions, Chrome\'da chrome://extensions sayfasında Geliştirici modunu aç. 3) "Paketlenmemiş öğe yükle" ile bu klasörü seç. Klasör uygulama kapanınca da yerinde kalır; 1.2.0 veya öncesinden yüklediysen bir kez buradan yeniden yükle.',
     openExtensionFolder: 'Eklenti klasörünü aç',
     extensionFolderMissing: 'Eklenti klasörü bu kurulumda bulunamadı.',
     bridgeLine: 'Eklenti bağlantısı: 127.0.0.1:{port}',
@@ -182,7 +191,7 @@ const STRINGS = {
     errorUnsupported:
       "This link isn't supported: {host}. VaultClip downloads X, TikTok and Instagram videos.",
     errorNotVideo:
-      "This link doesn't point to a video. Copy the video's own link, not a profile or home page.",
+      "This link doesn't point to a video. Copy the video's own link, not a profile, channel, playlist or home page.",
     enginePreparing:
       'Getting the download engine ready… This happens once and takes a few seconds. You can paste your link now.',
     engineInstallFailed:
@@ -196,7 +205,7 @@ const STRINGS = {
     emptyQueueStep2: 'Paste it in the box above; the download starts by itself.',
     emptyQueueStep3: 'The video is filed by platform and account:',
     emptyQueueNote:
-      'Tip: {mod}+Shift+V downloads the link in your clipboard even when the window is closed.',
+      'Tip: turn on "Download copied links" at the top, and links you copy download even while the window is closed.',
     statusQueued: 'Queued',
     statusFetchingInfo: 'Getting video info…',
     statusDownloading: 'Downloading {p}%',
@@ -239,6 +248,9 @@ const STRINGS = {
     orgPresetPlatformCreator: 'Platform / @account',
     orgPresetCollection: 'Collection / Platform / @account',
     orgPresetDatePlatform: 'YYYY-MM / Platform',
+    exampleHandle: '@account',
+    exampleMonth: 'YYYY-MM',
+    exampleFile: '2026-12-05_title_id.mp4',
     quality: 'Video Quality',
     qualityBest: 'Best (MP4)',
     quality1080: 'Up to 1080p',
@@ -267,9 +279,9 @@ const STRINGS = {
     installedNoVersion: 'installed',
     ffmpegReady: 'ready',
     ffmpegNotFound: 'not found',
-    extensionGuideTitle: 'Browser extension & shortcut',
+    extensionGuideTitle: 'Browser extension',
     extensionGuideBody:
-      'Adds a one-click "Save" button on X, TikTok and Instagram. To install: 1) Open the extension folder below. 2) Turn on Developer mode at edge://extensions (Edge) or chrome://extensions (Chrome). 3) Click "Load unpacked" and pick that folder. The folder stays in place when the app closes; if you loaded the extension from 1.2.0 or older, load it once more from here. {mod}+Shift+V downloads the link in your clipboard from anywhere.',
+      'Adds a one-click "Save" button on X, TikTok and Instagram. To install: 1) Open the extension folder below. 2) Turn on Developer mode at edge://extensions (Edge) or chrome://extensions (Chrome). 3) Click "Load unpacked" and pick that folder. The folder stays in place when the app closes; if you loaded the extension from 1.2.0 or older, load it once more from here.',
     openExtensionFolder: 'Open extension folder',
     extensionFolderMissing: "The extension folder isn't included in this install.",
     bridgeLine: 'Extension link: 127.0.0.1:{port}',
@@ -362,18 +374,25 @@ function hostOf(url: string): string {
   }
 }
 
-function presetPreview(preset: OrganizationPreset, root: string, sep: string): string {
+// Example path under the preset select, with the placeholders the preset names use (VC-067).
+function presetPreview(
+  preset: OrganizationPreset,
+  root: string,
+  sep: string,
+  words: { handle: string; file: string }
+): string {
   const base = root || '~/Videos/VaultClip';
+  const { handle, file } = words;
   switch (preset) {
     case 'platform_creator':
-      return `${base}${sep}X-Twitter${sep}@creator${sep}2026-12-05_title_id.mp4`;
+      return `${base}${sep}X-Twitter${sep}${handle}${sep}${file}`;
     case 'collection_platform_creator':
-      return `${base}${sep}Inspiration${sep}X-Twitter${sep}@creator${sep}2026-12-05_title_id.mp4`;
+      return `${base}${sep}Inspiration${sep}X-Twitter${sep}${handle}${sep}${file}`;
     case 'date_platform':
-      return `${base}${sep}2026-12${sep}X-Twitter${sep}2026-12-05_title_id.mp4`;
+      return `${base}${sep}2026-12${sep}X-Twitter${sep}${file}`;
     case 'platform_creator_month':
     default:
-      return `${base}${sep}X-Twitter${sep}@creator${sep}2026-12${sep}2026-12-05_title_id.mp4`;
+      return `${base}${sep}X-Twitter${sep}${handle}${sep}2026-12${sep}${file}`;
   }
 }
 
@@ -584,7 +603,6 @@ export default function App() {
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
 
   const isMac = window.vaultclip.platform === 'darwin';
-  const modKey = isMac ? '⌘' : 'Ctrl';
 
   useEffect(() => {
     void Promise.all([
@@ -625,6 +643,25 @@ export default function App() {
     }, 2000);
     return () => clearInterval(interval);
   }, [engineMissing]);
+
+  // The first `yt-dlp --version` can take several seconds (VC-010); ask again until it is known.
+  const versionPending = engine !== null && engine.ytDlpInstalled && !engine.ytDlpVersion?.trim();
+  useEffect(() => {
+    if (!versionPending) return;
+    let tries = 0;
+    const interval = setInterval(() => {
+      tries += 1;
+      if (tries > 20) {
+        clearInterval(interval);
+        return;
+      }
+      void window.vaultclip
+        .getEngineStatus()
+        .then((status) => setEngine(status))
+        .catch(() => {});
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [versionPending]);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -1027,12 +1064,12 @@ export default function App() {
                       {t.emptyQueueStep3}
                       <div className="lib-path">
                         {formatFolderPath(
-                          settings.downloadRoot + sep + 'TikTok' + sep + '@hesap' + sep + 'YYYY-AA'
+                          settings.downloadRoot + sep + 'TikTok' + sep + t.exampleHandle + sep + t.exampleMonth
                         )}
                       </div>
                     </li>
                   </ol>
-                  <div className="hint">{t.emptyQueueNote.replace('{mod}', modKey)}</div>
+                  <div className="hint">{t.emptyQueueNote}</div>
                 </div>
               ) : (
                 <div className="job-list">
@@ -1050,7 +1087,7 @@ export default function App() {
                             <span className="thumb-pill">{job.format}</span>
                             {job.title ? (
                               <span className="job-title">
-                                {job.creatorHandle ? `${job.creatorHandle} — ` : ''}
+                                {job.creatorHandle ? `${atHandle(job.creatorHandle)} — ` : ''}
                                 {job.title}
                               </span>
                             ) : (
@@ -1137,7 +1174,9 @@ export default function App() {
 
                         {job.status === 'failed' && (
                           <>
-                            {job.error && <div className="job-error">{job.error}</div>}
+                            {(job.errorCode || job.error) && (
+                              <div className="job-error">{isJobErrorCode(job.errorCode) ? errorText(job.errorCode, lang) : job.error}</div>
+                            )}
                             <div className="job-actions">
                               <button
                                 className="btn btn-sm"
@@ -1396,8 +1435,11 @@ export default function App() {
                   <option value="collection_platform_creator">{t.orgPresetCollection}</option>
                   <option value="date_platform">{t.orgPresetDatePlatform}</option>
                 </select>
-                <div className="lib-path" style={{ marginTop: 6 }}>
-                  {presetPreview(settings.organizationPreset, settings.downloadRoot, sep)}
+                <div className="lib-path preset-preview" style={{ marginTop: 6 }}>
+                  {presetPreview(settings.organizationPreset, settings.downloadRoot, sep, {
+                    handle: t.exampleHandle,
+                    file: t.exampleFile
+                  })}
                 </div>
               </div>
 
@@ -1464,10 +1506,10 @@ export default function App() {
 
               <div className="field">
                 <label className="field-label">{t.collections}</label>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                <div className="collection-chips">
                   {settings.collections.map((c) => (
-                    <span key={c} className="toggle-pill on">
-                      {c}
+                    <span key={c} className="toggle-pill on collection-chip" title={c}>
+                      <span className="collection-chip-text">{c}</span>
                     </span>
                   ))}
                 </div>
@@ -1476,6 +1518,7 @@ export default function App() {
                     className="input input-grow"
                     value={newCollection}
                     onChange={(e) => setNewCollection(e.target.value)}
+                    maxLength={60}
                     placeholder={t.newCollectionPlaceholder}
                   />
                   <button
@@ -1498,7 +1541,7 @@ export default function App() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 8 }}>
                   {(settings.rules || []).map((r) => (
                     <div className="rule-row" key={r.id}>
-                      <span>
+                      <span className="rule-text" title={`${r.match} → ${r.collection}`}>
                         <strong>{r.match}</strong> → {r.collection}
                       </span>
                       <button
@@ -1514,16 +1557,19 @@ export default function App() {
                     </div>
                   ))}
                 </div>
-                <div style={{ display: 'flex', gap: 8 }}>
+                {/* VC-066: wraps instead of pushing the select and Add out of the card (long collection names). */}
+                <div className="rule-add-row">
                   <input
-                    className="input input-grow"
+                    className="input rule-add-match"
                     value={ruleMatch}
                     onChange={(e) => setRuleMatch(e.target.value)}
+                    maxLength={100}
                     placeholder={t.ruleMatchPlaceholder}
                   />
                   <select
-                    className="select"
+                    className="select rule-add-select"
                     value={ruleCollection}
+                    title={ruleCollection}
                     onChange={(e) => setRuleCollection(e.target.value)}
                   >
                     {settings.collections.map((col) => (
@@ -1623,7 +1669,7 @@ export default function App() {
 
               <div className="field" style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
                 <div className="field-label">{t.extensionGuideTitle}</div>
-                <div className="hint">{t.extensionGuideBody.replace('{mod}', modKey)}</div>
+                <div className="hint">{t.extensionGuideBody}</div>
                 <button
                   className="btn btn-sm"
                   style={{ marginTop: 8, alignSelf: 'flex-start' }}

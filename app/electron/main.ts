@@ -3,7 +3,6 @@ import {
   BrowserWindow,
   clipboard,
   dialog,
-  globalShortcut,
   ipcMain,
   Menu,
   nativeImage,
@@ -17,7 +16,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { AppSettings, EnqueueRequest, LibraryItem } from '../shared/types';
-import { isAllowedUserFile, isInsideDir, isSafeExternalUrl } from './guards';
+import {
+  cleanLibraryPatch,
+  cleanSettingsPatch,
+  isAllowedUserFile,
+  isInsideDir,
+  isSafeExternalUrl
+} from './guards';
 import { LocalBridgeServer } from './bridge';
 import { DownloadManager, getUniqueFilePath, moveFileSafe } from './downloader';
 import { DownloadEngine } from './engine';
@@ -26,7 +31,8 @@ import { TRAY_ICON_16, TRAY_ICON_32, WINDOW_ICON_256 } from './iconData';
 import { buildOrganizedPath, isSupportedSocialUrl } from './organizer';
 import { AppStore, RecoveryEvent } from './store';
 import { backfillThumbnails } from './thumbs';
-import { normalizeLinkToken } from '../shared/links';
+import { sweepPortableLeftovers } from './portableCleanup';
+import { loginItemOptions } from './loginItem';
 
 const execFileAsync = promisify(execFile);
 
@@ -227,40 +233,18 @@ function startClipboardWatcher(): void {
 
 function applyLoginItem(openAtLogin: boolean): void {
   try {
-    app.setLoginItemSettings({ openAtLogin });
+    app.setLoginItemSettings(loginItemOptions(openAtLogin));
   } catch {
     // ignore on unsupported environments
   }
 }
 
-function registerGlobalShortcuts(): void {
-  try {
-    globalShortcut.register('CommandOrControl+Shift+V', async () => {
-      try {
-        const url = normalizeLinkToken(await readClipboardText());
-        if (url) {
-          const settings = store.getSettings();
-          downloader.enqueue({
-            url,
-            collection: settings.defaultCollection,
-            format: settings.defaultFormat,
-            source: 'clipboard'
-          });
-        } else {
-          showMainWindow();
-        }
-      } catch {
-        showMainWindow();
-      }
-    });
-  } catch {
-    // ignore shortcut registration error
-  }
-}
-
 function registerIpcHandlers(): void {
   ipcMain.handle('settings:get', () => store.getSettings());
-  ipcMain.handle('settings:update', (_e, patch: Partial<AppSettings>) => {
+  // Paths the app's own dialogs returned this session: the only new paths settings:update accepts.
+  const picked = { folders: new Set<string>(), cookieFiles: new Set<string>() };
+  ipcMain.handle('settings:update', (_e, rawPatch: unknown) => {
+    const patch = cleanSettingsPatch(rawPatch, store.getSettings(), picked);
     const updated = store.updateSettings(patch);
     if (typeof patch.launchAtStartup === 'boolean') {
       applyLoginItem(updated.launchAtStartup);
@@ -270,7 +254,8 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('library:get', () => store.getLibrary());
-  ipcMain.handle('library:updateItem', (_e, id: string, patch: Partial<LibraryItem>) => {
+  ipcMain.handle('library:updateItem', (_e, id: string, rawPatch: unknown) => {
+    const patch = cleanLibraryPatch(rawPatch);
     const existing = store.getLibrary().find((x) => x.id === id);
     const settings = store.getSettings();
     let finalPatch: Partial<LibraryItem> = { ...patch };
@@ -356,6 +341,7 @@ function registerIpcHandlers(): void {
       properties: ['openDirectory', 'createDirectory']
     });
     if (result.canceled || result.filePaths.length === 0) return null;
+    picked.folders.add(result.filePaths[0]);
     return result.filePaths[0];
   });
 
@@ -365,6 +351,7 @@ function registerIpcHandlers(): void {
       filters: [{ name: 'Netscape Cookies', extensions: ['txt'] }]
     });
     if (result.canceled || result.filePaths.length === 0) return null;
+    picked.cookieFiles.add(result.filePaths[0]);
     return result.filePaths[0];
   });
 
@@ -469,6 +456,8 @@ if (gotLock) {
       }
     }
     engine = new DownloadEngine();
+    // Clear the yt-dlp unpack folders that killed runs of an earlier session left (VC-053).
+    engine.prepareTempDir();
     // Keep the extension folder in place from the first start, before the user ever opens it.
     extensionFolder();
     const thumbsDir = path.join(app.getPath('userData'), 'thumbs');
@@ -514,6 +503,19 @@ if (gotLock) {
       }).show();
     });
 
+    // Portable exe: remove the ~250 MB unpack dirs earlier launches left in %TEMP% (VC-054). Late,
+    // so the start itself is not slowed down by deleting files; again after 3 min for a dir that was
+    // closed less than 2 min before this start (too recent to be sure nothing is still unpacking).
+    if (app.isPackaged && process.env.PORTABLE_EXECUTABLE_FILE) {
+      const listFile = path.join(app.getPath('userData'), 'portable-sweep.json');
+      const sweep = () =>
+        void sweepPortableLeftovers(app.getPath('temp'), path.basename(process.execPath), process.execPath, listFile).catch(
+          () => {}
+        );
+      setTimeout(sweep, 15000).unref();
+      setTimeout(sweep, 3 * 60 * 1000).unref();
+    }
+
     setTimeout(() => {
       void backfillThumbnails(store, engine, thumbsDir, 2)
         .then((r) => {
@@ -525,8 +527,10 @@ if (gotLock) {
     createTray();
     createWindow();
     startClipboardWatcher();
-    registerGlobalShortcuts();
-    applyLoginItem(store.getSettings().launchAtStartup);
+    // Re-register at start only when the option is on (keeps the path current, e.g. a moved Portable
+    // exe). Never delete here: the installed app and the Portable share one Run entry name, so a start
+    // with the option off would remove the other copy's entry (D-034). Turning it off in Settings deletes it.
+    if (store.getSettings().launchAtStartup) applyLoginItem(true);
     void engine.ensureYtDlp().catch(() => {});
     engine.updateYtDlpSilently();
 
@@ -536,12 +540,17 @@ if (gotLock) {
   });
 }
 
-app.on('will-quit', () => {
-  globalShortcut.unregisterAll();
-});
-
 app.on('before-quit', () => {
   isQuitting = true;
   if (clipboardTimer) clearInterval(clipboardTimer);
   bridge?.stop();
+  // No yt-dlp may outlive the app (VC-065): end every tree now, and refuse new ones (a job that fails
+  // because of this must not start the next queued job's yt-dlp).
+  downloader?.stop();
+  engine?.processes.stopAll();
+});
+
+// Last chance for paths that skip before-quit (an OS session end, app.exit()).
+process.on('exit', () => {
+  engine?.processes.stopAll();
 });

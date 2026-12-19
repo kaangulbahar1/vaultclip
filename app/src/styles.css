@@ -592,6 +592,58 @@ body {
   gap: 16px;
 }
 
+/* A grid item is never narrower than its content by default; a long collection name in a select then
+   widened the whole column past the window (VC-066). */
+.settings-grid > * {
+  min-width: 0;
+}
+
+.collection-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.collection-chip {
+  max-width: 100%;
+  cursor: default;
+}
+
+.collection-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rule-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rule-add-match {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.rule-add-select {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+
+.rule-add-row .btn {
+  flex: 0 0 auto;
+}
+
+.rule-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .field {
   display: flex;
   flex-direction: column;

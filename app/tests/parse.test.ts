@@ -2,6 +2,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   THUMB_EXTENSIONS,
+  createLineBuffer,
+  createProgressTracker,
   extractHashtags,
   isThumbnailFile,
   matchThumbnail,
@@ -99,5 +101,62 @@ describe('matchThumbnail', () => {
 
   it('returns null when there are no thumbnails', () => {
     expect(matchThumbnail(path.join('/tmp', 'abc_00001.mp4'), [])).toBeNull();
+  });
+});
+
+describe('createLineBuffer', () => {
+  it('joins lines split across chunks and characters split across bytes; flush gives the last line', () => {
+    const lines: string[] = [];
+    const buf = createLineBuffer((l) => lines.push(l));
+    const ş = Buffer.from('ş', 'utf-8'); // 2 bytes
+    buf.push(Buffer.from('[download]  10.0%\r\nERROR: Unable to '));
+    buf.push(Buffer.from("download subtitles\nyarı"));
+    buf.push(ş.subarray(0, 1));
+    buf.push(Buffer.concat([ş.subarray(1), Buffer.from('ık')]));
+    expect(lines).toEqual(['[download]  10.0%', 'ERROR: Unable to download subtitles']);
+    buf.flush();
+    expect(lines.at(-1)).toBe('yarışık');
+    buf.flush();
+    expect(lines).toHaveLength(3);
+  });
+});
+
+describe('createProgressTracker (VC-058)', () => {
+  const feed = (values: number[]) => {
+    const track = createProgressTracker();
+    return values.map((v) => Math.round(track(v)));
+  };
+  const nonDecreasing = (values: number[]) => values.every((v, i) => i === 0 || v >= values[i - 1]);
+
+  it('never goes back when yt-dlp restarts at 0 % for the audio stream (QA: 10 → 41 → 31 → 82)', () => {
+    const shown = feed([0, 39, 100, 26, 90, 100]);
+    expect(nonDecreasing(shown)).toBe(true);
+    expect(shown[shown.length - 1]).toBeLessThanOrEqual(100);
+    expect(shown[shown.length - 1]).toBeGreaterThan(shown[2]);
+  });
+
+  it('never goes back on a 90 → 10 drop either (Instagram) and keeps moving in the second phase', () => {
+    const shown = feed([10, 50, 90, 10, 50, 100]);
+    expect(nonDecreasing(shown)).toBe(true);
+    expect(shown[4]).toBeGreaterThan(shown[3]);
+  });
+
+  it('a single stream fills the first phase steadily', () => {
+    expect(feed([0, 50, 100])).toEqual([0, 38, 75]);
+  });
+
+  it('many restarts (subtitles, VC-008 re-run) stay below 100 and never decrease', () => {
+    const values: number[] = [];
+    for (let i = 0; i < 10; i++) values.push(0, 50, 100);
+    const shown = feed(values);
+    expect(nonDecreasing(shown)).toBe(true);
+    expect(Math.max(...shown)).toBeLessThanOrEqual(100);
+  });
+
+  it('ignores junk input', () => {
+    const track = createProgressTracker();
+    expect(track(Number.NaN)).toBe(0);
+    expect(track(-5)).toBe(0);
+    expect(track(500)).toBe(75);
   });
 });
