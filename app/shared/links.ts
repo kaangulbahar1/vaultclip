@@ -71,14 +71,16 @@ export function isSupportedSocialUrl(rawUrl: string): boolean {
       const host = u.hostname.toLowerCase().replace(/^www\./, '');
       const isVideoId = (id: string) => /^[A-Za-z0-9_-]{11}$/.test(id) && id !== 'videoseries' && id !== 'live_stream';
       if (host === 'youtu.be') return isVideoId(u.pathname.split('/')[1] || '');
-      if (/^\/(watch|watch_popup)\/?$/.test(u.pathname)) return isVideoId(u.searchParams.get('v') || '');
-      const m = /^\/(?:shorts|live|embed|v)\/([^/?#]+)\/?$/.exec(u.pathname);
+      if (/^\/(?:watch|watch_popup|watch\.php)?\/?$/.test(u.pathname)) return isVideoId(u.searchParams.get('v') || '');
+      const m = /^\/(?:shorts|live|embed|v|e)\/([^/?#]+)\/?$/.exec(u.pathname);
       return Boolean(m && isVideoId(m[1]));
     }
     if (platform === 'reddit') {
       // A post (`/comments/<id>`, a share link `/r/<sub>/s/<id>`, a redd.it short link), not a subreddit or user page.
       const host = u.hostname.toLowerCase().replace(/^www\./, '');
-      if (host === 'redd.it' || host === 'v.redd.it') return /^\/[A-Za-z0-9]+\/?$/.test(u.pathname);
+      if (host === 'redd.it') return /^\/[A-Za-z0-9]+\/?$/.test(u.pathname);
+      // v.redd.it: the video itself, also a direct stream file (`/<id>/DASH_720.mp4`).
+      if (host === 'v.redd.it') return /^\/[A-Za-z0-9]+(?:\/[\w.-]+)?\/?$/.test(u.pathname);
       return (
         /^\/(?:(?:r|u|user)\/[A-Za-z0-9_-]+\/)?comments\/[a-z0-9]{3,}(?:\/|$)/i.test(u.pathname) ||
         /^\/r\/[A-Za-z0-9_]+\/s\/[A-Za-z0-9]+\/?$/.test(u.pathname)

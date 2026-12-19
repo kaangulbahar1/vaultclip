@@ -362,4 +362,24 @@ describe('DownloadManager', () => {
     expect(fetchMetadata).toHaveBeenCalledTimes(2);
     expect(manager.getJobs().find((j) => j.id === c.id)?.status).toBe('queued');
   });
+
+  it('a job whose start throws unexpectedly fails once instead of being picked again forever', async () => {
+    const store = createFakeStore(tmpDir);
+    const engine = createFakeEngine(makeMeta('4000'), false);
+    const manager = new DownloadManager(store, engine as unknown as DownloadEngine, path.join(tmpDir, 'thumbs'));
+    let calls = 0;
+    const realGetSettings = store.getSettings;
+    (store as unknown as { getSettings: () => unknown }).getSettings = () => {
+      calls += 1;
+      if (calls >= 2) throw new Error('settings unreadable');
+      return realGetSettings();
+    };
+    const queued = manager.enqueue({ url: 'https://x.com/a/status/4000', source: 'app' });
+    const job = await waitForJob(manager, queued.id);
+    expect(job.status).toBe('failed');
+    expect(job.errorCode).toBe('unknown');
+    expect(job.errorDetail).toMatch(/settings unreadable/);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(calls).toBeLessThan(10);
+  });
 });

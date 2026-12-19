@@ -262,7 +262,7 @@ export function launchApp({ userData, cdpPort, env } = {}) {
 
 // yt-dlp.exe processes whose exe lives under `dir` (a test profile's bin folder): [{ pid, ppid, cmd }].
 // Each run is two of them (PyInstaller: the started exe and the program it unpacked; VC-065).
-export function ytDlpProcessesUnder(dir) {
+export function ytDlpProcessesUnder(dir, { timeoutMs = 30000 } = {}) {
   const res = spawnSync(
     'powershell',
     [
@@ -270,7 +270,7 @@ export function ytDlpProcessesUnder(dir) {
       '-Command',
       "[Console]::OutputEncoding = [Text.Encoding]::UTF8; @(Get-CimInstance Win32_Process -Filter \"Name='yt-dlp.exe'\" | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine) | ConvertTo-Json -Compress"
     ],
-    { encoding: 'utf-8', windowsHide: true, timeout: 30000 }
+    { encoding: 'utf-8', windowsHide: true, timeout: Math.max(1000, timeoutMs) }
   );
   if (res.status !== 0) throw new Error(`süreç listesi okunamadı: ${res.error ? res.error.message : res.stderr}`);
   const text = (res.stdout || '').trim();

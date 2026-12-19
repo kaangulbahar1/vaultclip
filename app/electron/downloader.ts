@@ -119,6 +119,8 @@ function resolveCollectionByRules(
   return requestedCollection || settings.defaultCollection || 'Inbox';
 }
 
+const ACTIVE_STATUSES = new Set(['queued', 'fetching_info', 'downloading', 'organizing']);
+
 export class DownloadManager {
   private jobs: DownloadJob[] = [];
   private activeCount = 0;
@@ -304,7 +306,25 @@ export class DownloadManager {
 
     this.activeCount += 1;
     void this.runJob(nextJob)
-      .catch(() => {})
+      .catch((err: unknown) => {
+        // runJob handles its own errors; anything else must still end the job, or the queue would
+        // pick the same job again forever.
+        const current = this.jobs.find((j) => j.id === nextJob.id);
+        if (current && ACTIVE_STATUSES.has(current.status)) {
+          let language: AppSettings['language'] = 'tr';
+          try {
+            language = this.store.getSettings().language;
+          } catch {
+            // keep the default
+          }
+          this.updateJob(nextJob.id, {
+            status: 'failed',
+            errorCode: 'unknown',
+            error: errorText('unknown', language),
+            errorDetail: err instanceof Error ? err.message : String(err)
+          });
+        }
+      })
       .finally(() => {
         this.activeCount -= 1;
         this.processQueue();

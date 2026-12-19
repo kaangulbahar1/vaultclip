@@ -1202,8 +1202,30 @@ describe('VC-065: kapanışta yt-dlp süreci kalmaz', () => {
   let cdp = null;
   let tempBefore;
   let blackhole;
-  let connections = 0;
+  // Hosts the proxy was asked to CONNECT to (api.github.com / github.com: the self-update;
+  // www.youtube.com: the job's metadata run).
+  const connectHosts = [];
   const held = new Set();
+  const connectionsTo = (domain) => connectHosts.filter((h) => h === domain || h.endsWith(`.${domain}`)).length;
+
+  // A test that fails before its own close must not leave its app running: the next test's start
+  // would only hand over to it (single instance) and the profile could not be removed.
+  async function stopLeftoverApp() {
+    try {
+      if (cdp) cdp.close();
+    } catch {
+      // yoksay
+    }
+    cdp = null;
+    if (appProc) {
+      try {
+        await stopApp(appProc);
+      } catch {
+        // yoksay
+      }
+    }
+    appProc = null;
+  }
   const bin = () => path.join(profile.userData, 'bin');
 
   async function launch(port) {
@@ -1231,10 +1253,13 @@ describe('VC-065: kapanışta yt-dlp süreci kalmaz', () => {
     const closing = stopApp(appProc, { closeWindow: cdp });
     let left = [];
     let goneAfterMs = null;
-    while (Date.now() - requested < 10000) {
-      left = ytDlpProcessesUnder(bin());
-      if (left.length === 0) {
-        goneAfterMs = Date.now() - requested;
+    for (;;) {
+      const remaining = 10000 - (Date.now() - requested);
+      if (remaining <= 0) break;
+      left = ytDlpProcessesUnder(bin(), { timeoutMs: remaining });
+      const at = Date.now() - requested;
+      if (left.length === 0 && at <= 10000) {
+        goneAfterMs = at;
         break;
       }
       await new Promise((r) => setTimeout(r, 250));
@@ -1243,7 +1268,10 @@ describe('VC-065: kapanışta yt-dlp süreci kalmaz', () => {
     cdp = null;
     appProc = null;
     assert.equal(stopped.graceful, true, 'uygulama pencere kapanınca kendisi çıkmalı (zorla kapatma değil)');
-    assert.notEqual(goneAfterMs, null, `kapatma isteğinden 10 sn sonra hâlâ yt-dlp var: ${JSON.stringify(left)}`);
+    assert.ok(goneAfterMs !== null && goneAfterMs <= 10000, `kapatma isteğinden 10 sn sonra hâlâ yt-dlp var: ${JSON.stringify(left)}`);
+    // And none came back while the app finished exiting.
+    const after = ytDlpProcessesUnder(bin());
+    assert.deepEqual(after, [], `uygulama çıktıktan sonra yt-dlp var: ${JSON.stringify(after)}`);
     console.log(`Kapatma isteğinden ${goneAfterMs} ms sonra profilde yt-dlp yok.`);
   }
 
@@ -1256,7 +1284,10 @@ describe('VC-065: kapanışta yt-dlp süreci kalmaz', () => {
     if (!res.ok) throw new Error(`yt-dlp indirilemedi: ${res.status} ${res.statusText}`);
     fs.writeFileSync(exePath, Buffer.from(await res.arrayBuffer()));
     blackhole = net.createServer((socket) => {
-      connections += 1;
+      socket.once('data', (chunk) => {
+        const m = /^CONNECT\s+([^\s:]+)/i.exec(chunk.toString('latin1'));
+        connectHosts.push(m ? m[1].toLowerCase() : '?');
+      });
       held.add(socket);
       socket.on('error', () => {});
       socket.on('close', () => held.delete(socket));
@@ -1286,29 +1317,45 @@ describe('VC-065: kapanışta yt-dlp süreci kalmaz', () => {
   });
 
   test('Açılıştaki motor güncellemesi sürerken pencere kapanır: 10 sn içinde profilde hiç yt-dlp kalmaz', async () => {
-    const before = connections;
-    await launch(39306);
-    // The start-up self-update (`yt-dlp -U`) hangs on the proxy: wait for both of its processes.
-    let seen = [];
-    await waitFor(
-      () => {
-        seen = ytDlpProcessesUnder(bin()).filter((p) => /\s-U(\s|$)/.test(p.cmd));
-        return seen.length >= 2 && connections > before;
-      },
-      { timeoutMs: 30000, intervalMs: 500, label: 'açılıştaki yt-dlp -U (iki süreç, vekile bağlı)' }
-    );
-    console.log(`Kapanıştan önce yt-dlp -U: ${seen.map((p) => `${p.pid}<-${p.ppid}`).join(', ')}`);
-    await closeAndExpectNoYtDlp();
+    const before = connectionsTo('github.com');
+    try {
+      await launch(39306);
+      // The start-up self-update (`yt-dlp -U`) hangs on the proxy: wait for both of its processes.
+      let seen = [];
+      try {
+        await waitFor(
+          () => {
+            seen = ytDlpProcessesUnder(bin()).filter((p) => /\s-U(\s|$)/.test(p.cmd));
+            return seen.length >= 2 && connectionsTo('github.com') > before;
+          },
+          { timeoutMs: 30000, intervalMs: 500, label: 'açılıştaki yt-dlp -U (iki süreç, vekile bağlı)' }
+        );
+      } catch (err) {
+        err.message += ` | süreçler: ${JSON.stringify(seen)} | vekil: ${JSON.stringify(connectHosts)}`;
+        throw err;
+      }
+      console.log(`Kapanıştan önce yt-dlp -U: ${seen.map((p) => `${p.pid}<-${p.ppid}`).join(', ')}`);
+      await closeAndExpectNoYtDlp();
+    } finally {
+      await stopLeftoverApp();
+    }
   });
 
   test('Bilgi alınırken pencere kapanır: 10 sn içinde profilde hiç yt-dlp kalmaz', async () => {
+    try {
+      await runMetadataCase();
+    } finally {
+      await stopLeftoverApp();
+    }
+  });
+
+  async function runMetadataCase() {
     await launch(39307);
     const url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
     await typeAndSubmit(cdp, url);
     // The job waits for the start-up self-update (it hangs too, until yt-dlp's own socket timeout),
     // then starts its metadata run. Wait until that run is alive with both of its processes.
     let seen = [];
-    const before = connections;
     await waitFor(
       () => {
         seen = ytDlpProcessesUnder(bin()).filter((p) => p.cmd.includes('--dump-single-json'));
@@ -1316,10 +1363,11 @@ describe('VC-065: kapanışta yt-dlp süreci kalmaz', () => {
       },
       { timeoutMs: 150000, intervalMs: 1000, label: 'iş için çalışan yt-dlp (bilgi alma, iki süreç)' }
     );
-    await waitFor(() => connections > before, { timeoutMs: 15000, intervalMs: 250, label: 'bilgi alma vekile bağlandı' });
+    // The metadata run itself is held by the proxy (it asked for www.youtube.com, the self-update asks for github.com).
+    await waitFor(() => connectionsTo('www.youtube.com') > 0, { timeoutMs: 15000, intervalMs: 250, label: 'bilgi alma vekile bağlandı (www.youtube.com)' });
     const jobs = await cdp.evaluate('window.vaultclip.getJobs()');
     assert.equal(jobs.find((j) => j.url === url)?.status, 'fetching_info');
     console.log(`Kapanıştan önce yt-dlp: ${seen.map((p) => `${p.pid}<-${p.ppid}`).join(', ')}`);
     await closeAndExpectNoYtDlp();
-  });
+  }
 });

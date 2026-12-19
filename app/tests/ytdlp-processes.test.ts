@@ -145,4 +145,21 @@ describe('YtDlpProcesses (VC-065)', () => {
       vi.useRealTimers();
     }
   });
+
+  it('a kill that ends the run at once leaves no timer behind', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fn, children } = makeSpawn();
+      const procs = new YtDlpProcesses((_pid, done) => {
+        children[0].finish(1);
+        done(true);
+      }, vi.fn(), fn);
+      const running = procs.run('yt-dlp.exe', [], { timeoutMs: 1000, maxBuffer: 1 });
+      children[0].stdout.emit('data', Buffer.from('too much'));
+      await expect(running).rejects.toThrow(/too large/);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

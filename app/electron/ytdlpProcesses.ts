@@ -87,7 +87,11 @@ export class YtDlpProcesses {
     const forget = () => this.live.delete(child);
     child.once('exit', forget);
     child.once('close', forget);
-    child.once('error', forget);
+    // 'error' also comes when a kill signal could not be sent; only a process that never started
+    // (no pid) is gone for sure.
+    child.once('error', () => {
+      if (child.pid === undefined) forget();
+    });
     return child;
   }
 
@@ -142,11 +146,11 @@ export class YtDlpProcesses {
       };
       // Ends the run with `err`: kill the tree, and if it still has not closed after a while, reject anyway.
       const abort = (err: Error) => {
-        if (failure) return;
+        if (failure || settled) return;
         failure = err;
-        this.kill(child);
         giveUp = setTimeout(() => settle(() => reject(err)), CLOSE_AFTER_KILL_MS);
         giveUp.unref?.();
+        this.kill(child);
       };
       const timer = setTimeout(() => abort(new Error(`yt-dlp timed out after ${Math.round(timeoutMs / 1000)} s`)), timeoutMs);
       child.stdout?.on('data', (chunk: Buffer) => {

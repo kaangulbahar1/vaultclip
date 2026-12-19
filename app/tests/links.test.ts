@@ -18,6 +18,10 @@ describe('YouTube and Reddit links (VC-065)', () => {
     'https://youtu.be/dQw4w9WgXcQ?si=abc',
     'https://www.youtube.com/watch/?v=dQw4w9WgXcQ',
     'https://www.youtube.com/watch_popup?v=dQw4w9WgXcQ',
+    'https://www.youtube.com/watch.php?v=dQw4w9WgXcQ',
+    'https://www.youtube.com/?v=dQw4w9WgXcQ',
+    'https://www.youtube.com/e/dQw4w9WgXcQ',
+    'https://v.redd.it/abc123xyz/DASH_720.mp4',
     'https://www.reddit.com/user/someone/comments/1abcde/title/',
     'youtube.com/watch?v=dQw4w9WgXcQ',
     'https://www.reddit.com/r/videos/comments/1abcde/some_title/',
@@ -51,6 +55,8 @@ describe('YouTube and Reddit links (VC-065)', () => {
     'https://www.youtube.com/watch?v=short',
     'https://www.reddit.com/r/comments/hot',
     'https://www.reddit.com/user/comments/submitted',
+    'https://v.redd.it/abc123xyz/a/b',
+    'https://www.youtube.com/e/videoseries',
     'https://x.com/naval'
   ])('refuses a channel, playlist, profile or home page: %s', (url) => {
     expect(status(url)).toEqual(['not_a_video']);
