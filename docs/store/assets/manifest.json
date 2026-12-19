@@ -1,0 +1,242 @@
+[
+  {
+    "output": "assets/msstore/en/01-empty.png",
+    "source": "docs/qa/out-1.2.3/en-02-empty-download.png",
+    "size": "1366x768",
+    "transform": "fit to 1366x768 and extend the real window background on the sides",
+    "caption_en": "Paste a link. VaultClip files it.",
+    "redacted": false
+  },
+  {
+    "output": "assets/msstore/en/02-queue.png",
+    "source": "docs/qa/out-1.2.3/en-04-queue-active.png",
+    "size": "1366x768",
+    "transform": "fit to 1366x768 and extend the real window background on the sides",
+    "caption_en": "Several links at once, with progress that only moves forward.",
+    "redacted": false
+  },
+  {
+    "output": "assets/msstore/en/03-done.png",
+    "source": "docs/qa/out-1.2.3/en-05-queue-done.png",
+    "size": "1366x768",
+    "transform": "fit to 1366x768 and extend the real window background on the sides",
+    "caption_en": "Saved rows show Play and Show in folder; duplicates are marked.",
+    "redacted": false
+  },
+  {
+    "output": "assets/msstore/en/04-bad.png",
+    "source": "docs/qa/out-1.2.3/en-03-bad-3.png",
+    "size": "1366x768",
+    "transform": "fit to 1366x768 and extend the real window background on the sides",
+    "caption_en": "A channel link is refused before a download starts.",
+    "redacted": false
+  },
+  {
+    "output": "assets/msstore/en/05-error.png",
+    "source": "docs/qa/out-1.2.3/en-07-failed-row.png",
+    "size": "1366x768",
+    "transform": "fit to 1366x768 and extend the real window background on the sides",
+    "caption_en": "A failed download says why, with Retry or Remove.",
+    "redacted": false
+  },
+  {
+    "output": "assets/chrome/en/01-save-button-popup.png",
+    "source": "docs/store/assets/source/popup-en-2x.png",
+    "size": "1280x800",
+    "transform": "full-bleed 1280x800 card; real popup at 1.45x (1009x490); brand background + header",
+    "caption_en": "Extension popup, v1.2.3, connected to a local bridge.",
+    "redacted": false
+  },
+  {
+    "output": "assets/chrome/en/02-done.png",
+    "source": "docs/qa/out-1.2.3/en-05-queue-done.png",
+    "size": "1280x800",
+    "transform": "full-bleed 1280x800 card; real UI at 1:1 aspect (800x555); brand background + caption",
+    "caption_en": "Saved rows show Play and Show in folder; duplicates are marked.",
+    "redacted": false
+  },
+  {
+    "output": "assets/chrome/en/03-settings.png",
+    "source": "docs/qa/out-1.2.3/en-15-settings.png",
+    "size": "1280x800",
+    "transform": "full-bleed 1280x800 card; real UI at 1:1 aspect (800x555); brand background + caption",
+    "caption_en": "Settings: folder rules, quality, cookies, language, engine, extension.",
+    "redacted": false
+  },
+  {
+    "output": "assets/chrome/en/04-queue.png",
+    "source": "docs/qa/out-1.2.3/en-04-queue-active.png",
+    "size": "1280x800",
+    "transform": "full-bleed 1280x800 card; real UI at 1:1 aspect (800x555); brand background + caption",
+    "caption_en": "Several links at once, with progress that only moves forward.",
+    "redacted": false
+  },
+  {
+    "output": "assets/chrome/en/fullbleed/02-done.png",
+    "source": "docs/qa/out-1.2.3/en-05-queue-done.png",
+    "size": "1280x800",
+    "transform": "fit to 1280x800 and extend the real window background on the sides",
+    "caption_en": "Saved rows show Play and Show in folder; duplicates are marked.",
+    "redacted": false
+  },
+  {
+    "output": "assets/chrome/en/fullbleed/03-settings.png",
+    "source": "docs/qa/out-1.2.3/en-15-settings.png",
+    "size": "1280x800",
+    "transform": "fit to 1280x800 and extend the real window background on the sides; cookies-file path pixelated",
+    "caption_en": "Settings: folder rules, quality, cookies, language, engine, extension.",
+    "redacted": true
+  },
+  {
+    "output": "assets/chrome/en/fullbleed/04-queue.png",
+    "source": "docs/qa/out-1.2.3/en-04-queue-active.png",
+    "size": "1280x800",
+    "transform": "fit to 1280x800 and extend the real window background on the sides",
+    "caption_en": "Several links at once, with progress that only moves forward.",
+    "redacted": false
+  },
+  {
+    "output": "assets/msstore/tr/01-empty.png",
+    "source": "docs/qa/out-1.2.3/tr-02-empty-download.png",
+    "size": "1366x768",
+    "transform": "fit to 1366x768 and extend the real window background on the sides",
+    "caption_en": "Linki yapıştırın; VaultClip klasörler.",
+    "redacted": false
+  },
+  {
+    "output": "assets/msstore/tr/02-queue.png",
+    "source": "docs/qa/out-1.2.3/tr-04-queue-active.png",
+    "size": "1366x768",
+    "transform": "fit to 1366x768 and extend the real window background on the sides",
+    "caption_en": "Birkaç link aynı anda; ilerleme yalnızca ileri gider.",
+    "redacted": false
+  },
+  {
+    "output": "assets/msstore/tr/03-done.png",
+    "source": "docs/qa/out-1.2.3/tr-05-queue-done.png",
+    "size": "1366x768",
+    "transform": "fit to 1366x768 and extend the real window background on the sides",
+    "caption_en": "Biten satırlarda Oynat ve Klasörde göster; kopyalar işaretli.",
+    "redacted": false
+  },
+  {
+    "output": "assets/msstore/tr/04-bad.png",
+    "source": "docs/qa/out-1.2.3/tr-03-bad-3.png",
+    "size": "1366x768",
+    "transform": "fit to 1366x768 and extend the real window background on the sides",
+    "caption_en": "Kanal linki, indirme başlamadan reddedilir.",
+    "redacted": false
+  },
+  {
+    "output": "assets/msstore/tr/05-error.png",
+    "source": "docs/qa/out-1.2.3/tr-07-failed-row.png",
+    "size": "1366x768",
+    "transform": "fit to 1366x768 and extend the real window background on the sides",
+    "caption_en": "Başarısız indirme nedenini söyler; Tekrar dene ya da Kaldır.",
+    "redacted": false
+  },
+  {
+    "output": "assets/chrome/tr/01-save-button-popup.png",
+    "source": "docs/store/assets/source/popup-tr-2x.png",
+    "size": "1280x800",
+    "transform": "full-bleed 1280x800 card; real popup at 1.45x (1009x490); brand background + header",
+    "caption_en": "Extension popup, v1.2.3, connected to a local bridge.",
+    "redacted": false
+  },
+  {
+    "output": "assets/chrome/tr/02-done.png",
+    "source": "docs/qa/out-1.2.3/tr-05-queue-done.png",
+    "size": "1280x800",
+    "transform": "full-bleed 1280x800 card; real UI at 1:1 aspect (800x555); brand background + caption",
+    "caption_en": "Biten satırlarda Oynat ve Klasörde göster; kopyalar işaretli.",
+    "redacted": false
+  },
+  {
+    "output": "assets/chrome/tr/03-settings.png",
+    "source": "docs/qa/out-1.2.3/tr-15-settings.png",
+    "size": "1280x800",
+    "transform": "full-bleed 1280x800 card; real UI at 1:1 aspect (800x555); brand background + caption",
+    "caption_en": "Ayarlar: klasör kuralları, kalite, çerezler, dil, motor, eklenti.",
+    "redacted": false
+  },
+  {
+    "output": "assets/chrome/tr/04-queue.png",
+    "source": "docs/qa/out-1.2.3/tr-04-queue-active.png",
+    "size": "1280x800",
+    "transform": "full-bleed 1280x800 card; real UI at 1:1 aspect (800x555); brand background + caption",
+    "caption_en": "Birkaç link aynı anda; ilerleme yalnızca ileri gider.",
+    "redacted": false
+  },
+  {
+    "output": "assets/chrome/tr/fullbleed/02-done.png",
+    "source": "docs/qa/out-1.2.3/tr-05-queue-done.png",
+    "size": "1280x800",
+    "transform": "fit to 1280x800 and extend the real window background on the sides",
+    "caption_en": "Biten satırlarda Oynat ve Klasörde göster; kopyalar işaretli.",
+    "redacted": false
+  },
+  {
+    "output": "assets/chrome/tr/fullbleed/03-settings.png",
+    "source": "docs/qa/out-1.2.3/tr-15-settings.png",
+    "size": "1280x800",
+    "transform": "fit to 1280x800 and extend the real window background on the sides; cookies-file path pixelated",
+    "caption_en": "Ayarlar: klasör kuralları, kalite, çerezler, dil, motor, eklenti.",
+    "redacted": true
+  },
+  {
+    "output": "assets/chrome/tr/fullbleed/04-queue.png",
+    "source": "docs/qa/out-1.2.3/tr-04-queue-active.png",
+    "size": "1280x800",
+    "transform": "fit to 1280x800 and extend the real window background on the sides",
+    "caption_en": "Birkaç link aynı anda; ilerleme yalnızca ileri gider.",
+    "redacted": false
+  },
+  {
+    "output": "assets/icons/msstore-box-art-300.png",
+    "source": "app/build/icon.png",
+    "size": "300x300",
+    "transform": "downscale 512 to 300",
+    "caption_en": "Microsoft Store 1:1 box art.",
+    "redacted": false
+  },
+  {
+    "output": "assets/icons/msstore-icon-512.png",
+    "source": "app/build/icon.png",
+    "size": "512x512",
+    "transform": "copy",
+    "caption_en": "App icon, 512 px.",
+    "redacted": false
+  },
+  {
+    "output": "assets/icons/chrome-web-store-icon-128.png",
+    "source": "extension/icons/icon128.png",
+    "size": "128x128",
+    "transform": "copy",
+    "caption_en": "Chrome Web Store 128 px icon.",
+    "redacted": false
+  },
+  {
+    "output": "assets/icons/chrome-small-tile-440x280.png",
+    "source": "app/build/icon.png",
+    "size": "440x280",
+    "transform": "brand tile built from the app icon and listing copy",
+    "caption_en": "Chrome Web Store small promo tile (optional).",
+    "redacted": false
+  },
+  {
+    "output": "assets/icons/chrome-marquee-1400x560.png",
+    "source": "app/build/icon.png",
+    "size": "1400x560",
+    "transform": "brand tile built from the app icon and listing copy",
+    "caption_en": "Chrome Web Store marquee (optional).",
+    "redacted": false
+  },
+  {
+    "output": "assets/icons/msstore-poster-720x1080.png",
+    "source": "app/build/icon.png",
+    "size": "720x1080",
+    "transform": "brand poster from the app icon; icon, title and subtitle in the top two thirds",
+    "caption_en": "Microsoft Store 2:3 poster (optional).",
+    "redacted": false
+  }
+]
