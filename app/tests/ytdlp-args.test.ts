@@ -11,6 +11,17 @@ const base = {
 };
 
 describe('buildDownloadArgs', () => {
+  it('downloads one video even for a link that also names a playlist (VC-065)', () => {
+    for (const format of ['mp4', 'mp3', 'gif'] as const) {
+      for (const subtitles of [true, false]) {
+        const args = buildDownloadArgs({ ...base, format, subtitles, url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1' });
+        expect(args).toContain('--no-playlist');
+        expect(args.indexOf('--no-playlist')).toBeLessThan(args.indexOf('--'));
+        expect(args.slice(-2)).toEqual(['--', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1']);
+      }
+    }
+  });
+
   it('asks only for plain en/tr and original English subtitles', () => {
     const args = buildDownloadArgs(base);
     expect(SUBTITLE_LANGS).toBe('en,tr,en-orig');

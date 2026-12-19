@@ -1,3 +1,5 @@
+import type { JobErrorCode } from './errors';
+
 export type Platform = 'twitter' | 'instagram' | 'tiktok' | 'youtube' | 'reddit' | 'other';
 
 export type OrganizationPreset =
@@ -82,6 +84,8 @@ export interface DownloadJob {
   creatorHandle?: string;
   filePath?: string;
   error?: string;
+  /** What went wrong, so the window can show `error` in its current language (VC-068). */
+  errorCode?: JobErrorCode;
   force?: boolean;
   errorDetail?: string;
   createdAt: string;

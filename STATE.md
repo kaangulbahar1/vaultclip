@@ -1,6 +1,29 @@
 # VaultClip — Durum
 
-**Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.2.2 yayında (sprint 3 = sertleştirme #2 tamam).
+**Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.2.2 yayında; sprint 4 (kullanıcıya dönük düzeltmeler) v1.2.3 olarak sürüm aşamasında.
+
+## Sprint 4: kullanıcıya dönük düzeltmeler, sonra sürüm (2026-12-19)
+**Hedef:** QA 1.2.2'nin P2'leri (VC-065, VC-066), Portable açılış hızı (VC-059) ve küçük metin/ilerleme düzeltmeleri (VC-058, VC-067, VC-068); sonra RELEASE.md ile sürüm. Dal: `sprint-4/user-fixes`, tek PR (D-036). Yeni bulgular yalnız `docs/BACKLOG.md`'ye; kod imzalama, Instagram çerezleri ve Mac işi bu sprintte yok.
+
+- [x] VC-065 (D-037, D-042, D-043): YouTube kanal, `@handle`, `/c/`, `/user/`, oynatma listesi ve ana sayfa linkleri, Reddit alt sayfa/kullanıcı linkleri gönderirken TR/EN nedenle reddediliyor ("Bu link bir videoya gitmiyor…"). Her platform tek-video kontrolünden geçiyor, indirmede `--no-playlist` var. Her yt-dlp süreci takip ediliyor; kapanışta `taskkill /T /F` ile ağaç halinde sonlanıyor (PyInstaller'ın iç süreci dahil). App e2e: güncelleme ve bilgi alma sırasında kapatınca 10 sn içinde sıfır yt-dlp (ölçülen 0,6-0,7 sn). Job Object garantisi → VC-069.
+- [x] VC-066 (D-038): uzun koleksiyon adında kural satırı sarılıyor, seçim kutusu kısalıp üç nokta gösteriyor, Ekle kartın içinde kalıyor; çipler de kısalıyor. Smoke 8: 60 karakter (boşluklu ve boşluksuz) 1180/1008/920 px. Ekranlar: `docs/screens/24-27` (%100 ve %150).
+- [x] VC-059 (D-039): Portable artık zip yükü taşıyor. Arka arkaya 5'er ölçüm: 1.2.2 medyan 17,9 sn → 1.2.3 medyan 8,4 sn (ilk ölçümde 1.2.2 14,2 sn). Dosya 124 → 176 MB. Daha aşağısı özel NSIS stub'ı ya da küçük paket (VC-034) ister; imza hızlandırmaz.
+- [x] VC-058 + VC-068 + VC-067 (D-040): ilerleme bir işte geri gitmiyor (aşamalı izleyici); üretici indirirken de @ ile; hatalar kodla saklanıyor ve o anki dilde gösteriliyor (smoke 9, yeniden yüklemeden dil değişimi); `example.com` ve `https://example.com/x` aynı "desteklenmiyor" cevabını alıyor; yer tutucular TR `@hesap / YYYY-AA`, EN `@account / YYYY-MM`.
+- [ ] Sürüm v1.2.3 (D-041, D-044): PR #13 açık; bağımsız inceleme (Codex 3 tur) ve bağımsız QA (Sonnet, P0 0 / P1 0 / P2 1 → VC-070 / P3 4) tamam. Kalan: yeşil CI → birleştir → `v1.2.3` etiketi → CI yayınlar → yayınlanan exe'de üretim smoke.
+- [ ] Kod imzalama (VC-001) — **Kaan gerekir** (ödeme); macOS (VC-016) — **Mac gerekir**. Bu sprintte yok.
+
+**Mikro etkileşim:** yeni desen eklenmedi. Değişen arayüz sarılan bir form satırı ve metin; desenlerin hiçbiri uymuyor (D-038). Mevcut desenler ve azaltılmış hareket desteği aynı.
+
+**Test kanıtı (2026-12-19, sürüm 1.2.3):**
+- lint ve typecheck temiz; `npm test` = vitest 186/186 + node 45/45.
+- Geliştirme: smoke 9/9 (+1 yalnız-paket testi atlandı); tam e2e 31/31; VC-065 e2e 2/2 (inceleme düzeltmelerinden sonra).
+- Paket (win-unpacked): smoke 10/10; tam e2e 32/32 (uygulama + Edge eklentisi).
+- Portable exe: smoke 10/10; uygulama e2e 25/25 (kapanıştan 628/632 ms sonra yt-dlp yok).
+- Yeni testler eski kodda düşüyor: smoke 8 (eski CSS), smoke 9 (eski arayüz), VC-065 e2e (stopAll kapalıyken iç yt-dlp yetim kalıyor).
+- Her çalıştırmadan sonra %TEMP%'te VaultClip/_MEI klasörü yok, Run anahtarında VaultClip kaydı yok, artık süreç yok.
+- Bağımsız QA (Sonnet, `docs/qa/2026-12-19-v1.2.3.md`): sprint 4'ün 7 maddesi doğrulandı; P0 0, P1 0, P2 1 (VC-070, Kütüphane kartı), P3 4.
+
+**Sıradaki 3 adım:** (1) PR #13: yeşil CI → birleştir → `v1.2.3` etiketi → üretim smoke; (2) VC-070 (Kütüphane kartında uzun koleksiyon adı) ve VC-071/072; (3) VC-055..057 (QA 1.2.1 P3'leri).
 
 ## Sprint 3 tamam: hardening #2, v1.2.2 (2026-12-19)
 **Hedef:** birleşmiş main'de (VC-053 + VC-008 + VC-054) PROCESS.md §3 sertleştirmesi, sonra RELEASE.md ile v1.2.2. Dal: `hardening/sprint-3`. Yeni bulgular yalnız `docs/BACKLOG.md`'ye.

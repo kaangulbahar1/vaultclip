@@ -1,12 +1,14 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { classifyError, errorText, JobErrorCode } from '../shared/errors';
 import { AppSettings, DownloadFormat, DownloadJob, EnqueueRequest, LibraryItem } from '../shared/types';
 import { cleanCollection, cleanFormat, cleanTags } from './guards';
 import type { DownloadEngine, VideoMetadata } from './engine';
-import { buildOrganizedPath, detectPlatform, extractVideoKey } from './organizer';
-import { matchThumbnail } from './parse';
+import { buildOrganizedPath, detectPlatform, extractVideoKey, isSupportedSocialUrl } from './organizer';
+import { createProgressTracker, matchThumbnail } from './parse';
 import type { AppStore } from './store';
+import { AppQuittingError } from './ytdlpProcesses';
 import { thumbPathFor } from './thumbs';
 
 type Listener = () => void;
@@ -83,108 +85,7 @@ export function getUniqueFilePath(targetPath: string): string {
 }
 
 export function friendlyError(raw: string, lang: 'tr' | 'en'): string {
-  const lower = raw.toLowerCase();
-  const hasAny = (patterns: string[]): boolean => patterns.some((p) => lower.includes(p));
-  const tr = lang === 'tr';
-
-  // 0. İndirme motoru (yt-dlp) kurulamadı
-  if (hasAny(['download engine', 'yt-dlp could not be installed', 'yt-dlp not found', 'yt-dlp bulunamadı'])) {
-    return tr
-      ? "İndirme motoru kurulamadı. İnternet bağlantını kontrol edip Tekrar dene'ye bas; sorun sürerse Ayarlar › Motoru kur."
-      : "The download engine couldn't be installed. Check your internet connection and press Retry; if it keeps failing, use Settings › Install engine.";
-  }
-
-  // 1. Giriş gerektiren içerik
-  if (
-    hasAny(['empty media response', 'login required', 'log in', 'sign in', 'cookies', 'registered users'])
-  ) {
-    return tr
-      ? 'Bu gönderi yalnız giriş yapınca görünüyor. Ayarlar › Çerez dosyası (cookies.txt) ile hesabını ekleyebilirsin.'
-      : 'This post is only visible when logged in. Add your account in Settings › Cookies file (cookies.txt).';
-  }
-
-  // 2. Gönderide video yok
-  if (hasAny(['no video could be found', 'no video formats found', "there's no video"])) {
-    return tr ? 'Bu gönderide video yok.' : 'No video found in this post.';
-  }
-
-  // 3. Gizli gönderi
-  if (hasAny(['private'])) {
-    return tr
-      ? 'Bu gönderi gizli ya da yalnız takipçilere açık.'
-      : 'This post is private or followers-only.';
-  }
-
-  // 4. Bağlantı / ağ hatası
-  if (
-    hasAny([
-      'failed to connect',
-      'could not connect',
-      'getaddrinfo',
-      'failed to resolve',
-      'could not resolve host',
-      'name resolution',
-      'name or service not known',
-      'timed out',
-      'connection refused',
-      'connection reset',
-      'connection aborted',
-      'network is unreachable',
-      'proxy',
-      'curl: (6)',
-      'curl: (7)',
-      'curl: (28)',
-      'errno 11001',
-      'enotfound',
-      'econnrefused'
-    ])
-  ) {
-    return tr
-      ? "İnternete bağlanılamadı. Bağlantını kontrol edip Tekrar dene'ye bas."
-      : "Couldn't connect to the internet. Check your connection and press Retry.";
-  }
-
-  // 5. Video bulunamadı
-  if (
-    hasAny([
-      'http error 404',
-      'http error 410',
-      'unsupported url',
-      'unable to extract',
-      'does not exist',
-      'video unavailable',
-      'has been removed',
-      'not found'
-    ])
-  ) {
-    return tr
-      ? 'Video bulunamadı. Link yanlış olabilir ya da video silinmiş.'
-      : 'Video not found. The link may be wrong or the video was deleted.';
-  }
-
-  // 6. TikTok / IP engeli
-  if (hasAny(['ip address is blocked'])) {
-    return tr
-      ? 'Video açılamadı: silinmiş, gizli ya da bölgende engelli olabilir.'
-      : "Couldn't open this video: it may be deleted, private or blocked in your region.";
-  }
-
-  // 7. Bölgesel engel
-  if (hasAny(['not available in your country', 'geo restrict', 'geo-restrict', 'geoblock'])) {
-    return tr ? 'Bu video bulunduğun bölgede engelli.' : 'This video is blocked in your region.';
-  }
-
-  // 8. Hız sınırı
-  if (hasAny(['http error 429', 'too many requests', 'rate limit', 'rate-limit'])) {
-    return tr
-      ? 'Platform şu an çok fazla istek alıyor. Birkaç dakika sonra tekrar dene.'
-      : 'The site is rate-limiting requests. Try again in a few minutes.';
-  }
-
-  // 9. Diğer hatalar
-  return tr
-    ? "Video indirilemedi. Linki tarayıcıda açıp videonun oynadığını kontrol et, sonra Tekrar dene'ye bas."
-    : "Couldn't download this video. Open the link in your browser to check it plays, then press Retry.";
+  return errorText(classifyError(raw), lang);
 }
 
 export function errorDetail(raw: string): string {
@@ -218,12 +119,15 @@ function resolveCollectionByRules(
   return requestedCollection || settings.defaultCollection || 'Inbox';
 }
 
+const ACTIVE_STATUSES = new Set(['queued', 'fetching_info', 'downloading', 'organizing']);
+
 export class DownloadManager {
   private jobs: DownloadJob[] = [];
   private activeCount = 0;
   private readonly maxConcurrency = 2;
   private listeners = new Set<Listener>();
   private completeListeners = new Set<CompleteListener>();
+  private stopped = false;
 
   constructor(
     private readonly store: AppStore,
@@ -249,6 +153,11 @@ export class DownloadManager {
     for (const listener of this.listeners) {
       listener();
     }
+  }
+
+  /** At quit (VC-065): no queued job starts any more. */
+  stop(): void {
+    this.stopped = true;
   }
 
   getJobs(): DownloadJob[] {
@@ -298,15 +207,17 @@ export class DownloadManager {
     const tags = cleanTags(req.tags);
     const source = req.source || 'app';
 
-    // Geçersiz adres ya da desteklenmeyen site: iş başlatmadan anlaşılır bir başarısız kayıt oluştur.
-    const invalidReason =
-      validateSourceUrl(cleanUrl) ||
-      (platform === 'other'
-        ? settings.language === 'tr'
-          ? 'Bu link desteklenmiyor. VaultClip X, TikTok ve Instagram videolarını indirir.'
-          : "This link isn't supported. VaultClip downloads X, TikTok and Instagram videos."
-        : null);
-    if (invalidReason) {
+    // Geçersiz adres, desteklenmeyen site ya da videoya gitmeyen link (profil, kanal, oynatma listesi;
+    // VC-065): iş başlatmadan anlaşılır bir başarısız kayıt oluştur. The window and the bridge check the
+    // same rules first; this is the last gate (clipboard, an older extension, a direct IPC call).
+    const invalidCode: JobErrorCode | null = validateSourceUrl(cleanUrl)
+      ? 'invalid_url'
+      : platform === 'other'
+        ? 'unsupported_site'
+        : !isSupportedSocialUrl(cleanUrl)
+          ? 'not_a_video'
+          : null;
+    if (invalidCode) {
       const failedJob: DownloadJob = {
         id: crypto.randomUUID(),
         url: cleanUrl,
@@ -317,7 +228,8 @@ export class DownloadManager {
         source,
         status: 'failed',
         progress: 0,
-        error: invalidReason,
+        error: errorText(invalidCode, settings.language),
+        errorCode: invalidCode,
         createdAt: new Date().toISOString()
       };
       this.jobs = [failedJob, ...this.jobs].slice(0, 100);
@@ -388,15 +300,35 @@ export class DownloadManager {
   }
 
   private processQueue(): void {
-    if (this.activeCount >= this.maxConcurrency) return;
+    if (this.stopped || this.activeCount >= this.maxConcurrency) return;
     const nextJob = [...this.jobs].reverse().find((j) => j.status === 'queued');
     if (!nextJob) return;
 
     this.activeCount += 1;
-    void this.runJob(nextJob).finally(() => {
-      this.activeCount -= 1;
-      this.processQueue();
-    });
+    void this.runJob(nextJob)
+      .catch((err: unknown) => {
+        // runJob handles its own errors; anything else must still end the job, or the queue would
+        // pick the same job again forever.
+        const current = this.jobs.find((j) => j.id === nextJob.id);
+        if (current && ACTIVE_STATUSES.has(current.status)) {
+          let language: AppSettings['language'] = 'tr';
+          try {
+            language = this.store.getSettings().language;
+          } catch {
+            // keep the default
+          }
+          this.updateJob(nextJob.id, {
+            status: 'failed',
+            errorCode: 'unknown',
+            error: errorText('unknown', language),
+            errorDetail: err instanceof Error ? err.message : String(err)
+          });
+        }
+      })
+      .finally(() => {
+        this.activeCount -= 1;
+        this.processQueue();
+      });
   }
 
   private async runJob(job: DownloadJob): Promise<void> {
@@ -413,7 +345,9 @@ export class DownloadManager {
           title: meta.title,
           creatorHandle: meta.creatorHandle
         });
-      } catch {
+      } catch (err) {
+        // The app is quitting: no direct-download fallback (VC-065).
+        if (err instanceof AppQuittingError || this.stopped) throw err;
         // Fallback to direct download if metadata pre-fetch fails
       }
 
@@ -435,8 +369,12 @@ export class DownloadManager {
       }
 
       this.updateJob(job.id, { status: 'downloading', progress: 10 });
+      const track = createProgressTracker();
+      let shownProgress = 10;
       const result = await this.engine.downloadToDir(job.url, stagingDir, job.format, settings, (pct) => {
-        const mapped = 10 + Math.round(pct * 0.8);
+        const mapped = 10 + Math.round(track(pct) * 0.8);
+        if (mapped <= shownProgress) return;
+        shownProgress = mapped;
         this.updateJob(job.id, { progress: mapped });
       });
 
@@ -538,10 +476,11 @@ export class DownloadManager {
       }
     } catch (err: unknown) {
       const rawMessage = err instanceof Error ? err.message : String(err);
-      const message = friendlyError(rawMessage, this.store.getSettings().language);
+      const code = classifyError(rawMessage);
       this.updateJob(job.id, {
         status: 'failed',
-        error: message,
+        error: errorText(code, this.store.getSettings().language),
+        errorCode: code,
         errorDetail: errorDetail(rawMessage)
       });
     } finally {

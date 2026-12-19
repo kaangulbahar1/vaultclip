@@ -33,9 +33,15 @@ import type {
   VideoQuality
 } from '../shared/types';
 import { cookieBrowsersFor } from '../shared/cookies';
+import { errorText, isJobErrorCode } from '../shared/errors';
 import { checkLinks } from '../shared/links';
 
 type Tab = 'download' | 'library' | 'settings';
+
+// While downloading, the handle comes from yt-dlp without the @; the saved item has it (VC-058).
+function atHandle(handle: string): string {
+  return handle.startsWith('@') ? handle : `@${handle}`;
+}
 
 type InputError =
   | { kind: 'no_links' }
@@ -64,7 +70,7 @@ const STRINGS = {
     errorUnsupported:
       'Bu link desteklenmiyor: {host}. VaultClip X, TikTok ve Instagram videolarını indirir.',
     errorNotVideo:
-      'Bu link bir videoya gitmiyor. Profil ya da ana sayfa değil, videonun kendi linkini kopyala.',
+      'Bu link bir videoya gitmiyor. Profil, kanal, oynatma listesi ya da ana sayfa değil, videonun kendi linkini kopyala.',
     enginePreparing:
       'İndirme motoru hazırlanıyor… İlk açılışta bir kez olur, birkaç saniye sürer. Linkini şimdiden yapıştırabilirsin.',
     engineInstallFailed:
@@ -120,6 +126,9 @@ const STRINGS = {
     orgPresetPlatformCreator: 'Platform / @hesap',
     orgPresetCollection: 'Koleksiyon / Platform / @hesap',
     orgPresetDatePlatform: 'YYYY-AA / Platform',
+    exampleHandle: '@hesap',
+    exampleMonth: 'YYYY-AA',
+    exampleFile: '2026-12-05_baslik_id.mp4',
     quality: 'Video Kalitesi',
     qualityBest: 'En iyi (MP4)',
     quality1080: 'En çok 1080p',
@@ -182,7 +191,7 @@ const STRINGS = {
     errorUnsupported:
       "This link isn't supported: {host}. VaultClip downloads X, TikTok and Instagram videos.",
     errorNotVideo:
-      "This link doesn't point to a video. Copy the video's own link, not a profile or home page.",
+      "This link doesn't point to a video. Copy the video's own link, not a profile, channel, playlist or home page.",
     enginePreparing:
       'Getting the download engine ready… This happens once and takes a few seconds. You can paste your link now.',
     engineInstallFailed:
@@ -239,6 +248,9 @@ const STRINGS = {
     orgPresetPlatformCreator: 'Platform / @account',
     orgPresetCollection: 'Collection / Platform / @account',
     orgPresetDatePlatform: 'YYYY-MM / Platform',
+    exampleHandle: '@account',
+    exampleMonth: 'YYYY-MM',
+    exampleFile: '2026-12-05_title_id.mp4',
     quality: 'Video Quality',
     qualityBest: 'Best (MP4)',
     quality1080: 'Up to 1080p',
@@ -362,18 +374,25 @@ function hostOf(url: string): string {
   }
 }
 
-function presetPreview(preset: OrganizationPreset, root: string, sep: string): string {
+// Example path under the preset select, with the placeholders the preset names use (VC-067).
+function presetPreview(
+  preset: OrganizationPreset,
+  root: string,
+  sep: string,
+  words: { handle: string; file: string }
+): string {
   const base = root || '~/Videos/VaultClip';
+  const { handle, file } = words;
   switch (preset) {
     case 'platform_creator':
-      return `${base}${sep}X-Twitter${sep}@creator${sep}2026-12-05_title_id.mp4`;
+      return `${base}${sep}X-Twitter${sep}${handle}${sep}${file}`;
     case 'collection_platform_creator':
-      return `${base}${sep}Inspiration${sep}X-Twitter${sep}@creator${sep}2026-12-05_title_id.mp4`;
+      return `${base}${sep}Inspiration${sep}X-Twitter${sep}${handle}${sep}${file}`;
     case 'date_platform':
-      return `${base}${sep}2026-12${sep}X-Twitter${sep}2026-12-05_title_id.mp4`;
+      return `${base}${sep}2026-12${sep}X-Twitter${sep}${file}`;
     case 'platform_creator_month':
     default:
-      return `${base}${sep}X-Twitter${sep}@creator${sep}2026-12${sep}2026-12-05_title_id.mp4`;
+      return `${base}${sep}X-Twitter${sep}${handle}${sep}2026-12${sep}${file}`;
   }
 }
 
@@ -1045,7 +1064,7 @@ export default function App() {
                       {t.emptyQueueStep3}
                       <div className="lib-path">
                         {formatFolderPath(
-                          settings.downloadRoot + sep + 'TikTok' + sep + '@hesap' + sep + 'YYYY-AA'
+                          settings.downloadRoot + sep + 'TikTok' + sep + t.exampleHandle + sep + t.exampleMonth
                         )}
                       </div>
                     </li>
@@ -1068,7 +1087,7 @@ export default function App() {
                             <span className="thumb-pill">{job.format}</span>
                             {job.title ? (
                               <span className="job-title">
-                                {job.creatorHandle ? `${job.creatorHandle} — ` : ''}
+                                {job.creatorHandle ? `${atHandle(job.creatorHandle)} — ` : ''}
                                 {job.title}
                               </span>
                             ) : (
@@ -1155,7 +1174,9 @@ export default function App() {
 
                         {job.status === 'failed' && (
                           <>
-                            {job.error && <div className="job-error">{job.error}</div>}
+                            {(job.errorCode || job.error) && (
+                              <div className="job-error">{isJobErrorCode(job.errorCode) ? errorText(job.errorCode, lang) : job.error}</div>
+                            )}
                             <div className="job-actions">
                               <button
                                 className="btn btn-sm"
@@ -1414,8 +1435,11 @@ export default function App() {
                   <option value="collection_platform_creator">{t.orgPresetCollection}</option>
                   <option value="date_platform">{t.orgPresetDatePlatform}</option>
                 </select>
-                <div className="lib-path" style={{ marginTop: 6 }}>
-                  {presetPreview(settings.organizationPreset, settings.downloadRoot, sep)}
+                <div className="lib-path preset-preview" style={{ marginTop: 6 }}>
+                  {presetPreview(settings.organizationPreset, settings.downloadRoot, sep, {
+                    handle: t.exampleHandle,
+                    file: t.exampleFile
+                  })}
                 </div>
               </div>
 
@@ -1482,10 +1506,10 @@ export default function App() {
 
               <div className="field">
                 <label className="field-label">{t.collections}</label>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                <div className="collection-chips">
                   {settings.collections.map((c) => (
-                    <span key={c} className="toggle-pill on">
-                      {c}
+                    <span key={c} className="toggle-pill on collection-chip" title={c}>
+                      <span className="collection-chip-text">{c}</span>
                     </span>
                   ))}
                 </div>
@@ -1517,7 +1541,7 @@ export default function App() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 8 }}>
                   {(settings.rules || []).map((r) => (
                     <div className="rule-row" key={r.id}>
-                      <span>
+                      <span className="rule-text" title={`${r.match} → ${r.collection}`}>
                         <strong>{r.match}</strong> → {r.collection}
                       </span>
                       <button
@@ -1533,17 +1557,19 @@ export default function App() {
                     </div>
                   ))}
                 </div>
-                <div style={{ display: 'flex', gap: 8 }}>
+                {/* VC-066: wraps instead of pushing the select and Add out of the card (long collection names). */}
+                <div className="rule-add-row">
                   <input
-                    className="input input-grow"
+                    className="input rule-add-match"
                     value={ruleMatch}
                     onChange={(e) => setRuleMatch(e.target.value)}
                     maxLength={100}
                     placeholder={t.ruleMatchPlaceholder}
                   />
                   <select
-                    className="select"
+                    className="select rule-add-select"
                     value={ruleCollection}
+                    title={ruleCollection}
                     onChange={(e) => setRuleCollection(e.target.value)}
                   >
                     {settings.collections.map((col) => (
