@@ -30,6 +30,7 @@ import {
 } from './lib/harness.mjs';
 
 const CDP_PORT = 39311;
+const LONG_LIB_COLLECTION = 'Kütüphane kartı için altmış karakterlik çok uzun koleksiyon adı!!'.slice(0, 60);
 
 describe('VaultClip smoke (ağsız)', () => {
   let profile;
@@ -40,7 +41,34 @@ describe('VaultClip smoke (ağsız)', () => {
   before(async () => {
     sweepStaleRoots();
     tempBefore = tempSnapshot();
-    profile = makeTempProfile('smoke');
+    // VC-070: a library item filed in a 60-character collection (seeded like a user's earlier download).
+    profile = makeTempProfile('smoke', { collections: ['Inbox', LONG_LIB_COLLECTION] });
+    const seededFile = path.join(profile.downloadRoot, 'seed.mp4');
+    fs.writeFileSync(seededFile, Buffer.alloc(1536 * 1024));
+    fs.writeFileSync(
+      path.join(profile.userData, 'library.json'),
+      JSON.stringify([
+        {
+          id: 'seed-vc070',
+          videoKey: 'x:seed-vc070',
+          url: 'https://x.com/seed/status/1',
+          platform: 'x',
+          creatorHandle: '@seed',
+          creatorName: 'Seed',
+          title: 'Seeded item for the long collection name test',
+          collection: LONG_LIB_COLLECTION,
+          tags: [],
+          format: 'mp4',
+          filePath: seededFile,
+          fileName: 'seed.mp4',
+          fileSize: 1536 * 1024,
+          duration: 12,
+          thumbnailUrl: null,
+          downloadedAt: new Date().toISOString(),
+          source: 'app'
+        }
+      ])
+    );
     const launched = launchApp({ userData: profile.userData, cdpPort: CDP_PORT });
     appProc = launched.proc;
     appProc.on('exit', (code) => {
@@ -171,11 +199,13 @@ describe('VaultClip smoke (ağsız)', () => {
     assert.equal((jobs || []).length, 0, 'hatalı linkler iş açmamalı');
   });
 
-  test('4. Kütüphane ve Ayarlar boş/varsayılan durumda açılır', async () => {
+  // The profile is seeded with one library item (VC-070), so the Library tab shows its card here, not the empty
+  // state. Trade-off: the smoke no longer asserts the empty-library copy.
+  test('4. Kütüphane (tohumlanmış kart) ve Ayarlar varsayılan durumda açılır', async () => {
     await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[1].click()`);
     await waitFor(
-      () => cdp.evaluate(`((document.querySelector('.empty-steps-text') || {}).innerText || '').includes('Kütüphanen boş')`),
-      { timeoutMs: 5000, label: 'boş kütüphane metni' }
+      () => cdp.evaluate(`((document.querySelector('.lib-card .lib-title') || {}).innerText || '').includes('Seeded item')`),
+      { timeoutMs: 5000, label: 'tohumlanmış kütüphane kartı' }
     );
     await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[2].click()`);
     await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('.settings-grid'))`), {
@@ -305,6 +335,52 @@ describe('VaultClip smoke (ağsız)', () => {
           `${width} px: kural satırı kartın içinde olmalı ${JSON.stringify(m)}`
         );
         assert.equal(m.selectValue, 60, 'seçim kutusu uzun adı göstermeli');
+      }
+    } finally {
+      await cdp.send('Emulation.clearDeviceMetricsOverride');
+    }
+  });
+
+  // VC-070: the Library card's collection select shrank neither the card nor the page (QA 1.2.3 F1).
+  test('8b. Uzun koleksiyon adı Kütüphane kartını taşırmaz (60 karakter, 1180/1008/920 px)', async () => {
+    assert.equal(LONG_LIB_COLLECTION.length, 60);
+    await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[1].click()`);
+    await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('.lib-card .lib-footer select'))`), { timeoutMs: 8000, label: 'kütüphane kartı' });
+    const measure = () =>
+      cdp.evaluate(`(() => {
+        const card = document.querySelector('.lib-card');
+        const c = card.getBoundingClientRect();
+        const footer = card.querySelector('.lib-footer');
+        const sel = footer.querySelector('select');
+        const size = footer.querySelector('.lib-size');
+        const buttons = [...footer.querySelectorAll('button')];
+        const inside = (el) => { const r = el.getBoundingClientRect(); return r.left >= c.left - 0.5 && r.right <= c.right + 0.5 && r.width > 0; };
+        const tops = [sel, size, ...buttons].map((el) => Math.round(el.getBoundingClientRect().top));
+        const sr = size.getBoundingClientRect();
+        return {
+          select: inside(sel),
+          size: inside(size),
+          buttons: buttons.length >= 3 && buttons.every(inside),
+          sizeOneLine: sr.height < 22,
+          oneRow: Math.max(...tops) - Math.min(...tops) <= 8,
+          title: sel.title,
+          pageFits: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          selectWidth: Math.round(sel.getBoundingClientRect().width),
+          cardWidth: Math.round(c.width)
+        };
+      })()`);
+    try {
+      for (const width of [1180, 1008, 920]) {
+        await cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false });
+        await new Promise((r) => setTimeout(r, 200));
+        const m = await measure();
+        assert.deepEqual(
+          { select: m.select, size: m.size, buttons: m.buttons, sizeOneLine: m.sizeOneLine, oneRow: m.oneRow, pageFits: m.pageFits },
+          { select: true, size: true, buttons: true, sizeOneLine: true, oneRow: true, pageFits: true },
+          `${width} px: kartın alt satırı kartın içinde, tek satırda olmalı ${JSON.stringify(m)}`
+        );
+        assert.equal(m.title, LONG_LIB_COLLECTION, 'tam ad title içinde olmalı');
+        assert.ok(m.selectWidth < m.cardWidth, `seçim kutusu kısalmalı ${JSON.stringify(m)}`);
       }
     } finally {
       await cdp.send('Emulation.clearDeviceMetricsOverride');
