@@ -1,15 +1,38 @@
 # VaultClip — Durum
 
-**Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.2.1 yayında; sprint 2 PR'ları (VC-053, VC-008, VC-054) incelemede.
+**Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: sprint 3 (sertleştirme #2) bitti, v1.2.2 yayınlanıyor.
 
-## Sprint 2: PR'lar açık, yayın yok (2026-12-19)
+## Sprint 3: hardening #2 (2026-12-19)
+**Hedef:** birleşmiş main'de (VC-053 + VC-008 + VC-054) PROCESS.md §3 sertleştirmesi, sonra RELEASE.md ile v1.2.2. Dal: `hardening/sprint-3`. Yeni bulgular yalnız `docs/BACKLOG.md`'ye.
+
+- [x] Birleşmiş main regresyonu. İki temizlik ayrı klasörlerde çalışıyor (`<userData>/tmp` ve %TEMP%), aralarında çakışma yok. Bulunan VC-054 etkileşimi: Portable'da "bilgisayar açılışında başlat" %TEMP%'teki, kapanınca silinen kopyayı kaydediyordu; açılışta hiçbir şey başlamıyordu. Artık Portable exe'nin kendisi kaydediliyor (D-031). İnceleme 2. turda bulunan: seçenek kapalıyken her açılış giriş kaydını siliyordu, Setup ile Portable aynı adı paylaştığı için biri ötekininkini siliyordu; düzeltildi (D-034). Birim testleri %TEMP%'e ~900 klasör bırakıyordu; düzeltildi. CHANGELOG'daki yanlış "eski `_MEI`'ler de silinir" cümlesi düzeltildi.
+- [x] Özellik budama (D-029): Ctrl+Shift+V genel kısayolu kaldırıldı (tepside çalışırken başka programların yapıştırmasını çalıyordu; yerine pano anahtarı). Portable açılışta başlat düzeltildi. Koleksiyon silme yok → VC-060.
+- [x] Güvenlik turu (D-030): üretim bağımlılıklarında 0 uyarı, Electron 45.8.2; sır taraması (ağaç + 106 commit) temiz; köprü ve yt-dlp argümanları değişmemiş, doğru; medya çıkmıyor. Bulgu: pencere ayarlara ve kütüphaneye her şeyi yazabiliyordu (dosya yolu, indirme klasörü, çerez dosyası); artık ana süreç denetliyor, yeni yollar yalnız uygulamanın kendi iletişim kutusundan. Kalan: derleme aracı `tar` uyarısı (kullanıcıya gitmiyor) → VC-062.
+- [x] Bağımsız inceleme: Codex 2 tur. 1. tur 2Y/2O/1D, 2. tur 2Y/3O/1D; hepsi düzeltildi. Biri reddedildi (test için uygulamaya ayrı giriş adı anahtarı), biri kısmen backlog'a (D-033, D-034).
+- [ ] Sürüm v1.2.2 (D-032): PR #11, paketli regresyon ve bağımsız QA tamam; birleştirme, etiket, CI yayını ve üretim smoke aşağıda.
+- [ ] Kod imzalama (VC-001) — **Kaan gerekir** (ödeme); macOS (VC-016) — **Mac gerekir**. Bu sprintte yok.
+
+**Mikro etkileşim:** yeni arayüz yok (yalnız metin ve iki kutuda `maxLength`); yeni desen eklenmedi.
+
+**Test kanıtı (2026-12-19, baş 457691d, sürüm 1.2.2):**
+- lint ve typecheck temiz; `npm test` = vitest 95/95 + node 45/45.
+- Geliştirme: smoke 7/7 (+1 yalnız-paket testi atlandı); tam e2e 30/30 (uygulama 19, çerez paketi 1, eski motor 1, VC-053 2, Edge eklentisi 7).
+- Paket (win-unpacked): smoke 8/8; tam e2e 30/30.
+- Portable exe: smoke 8/8; uygulama e2e 23/23 (test 10 ikinci açılış devri, test 19 Run kaydı = Portable exe, VC-053 Portable'da ilk kez).
+- Her çalıştırmadan sonra %TEMP%'te yeni VaultClip klasörü yok, Run anahtarında VaultClip kaydı yok, artık süreç yok.
+- Bağımsız QA (Sonnet, `docs/qa/2026-12-19-v1.2.2.md`): P0 0, P1 0, P2 2 (eski; VC-065, VC-066), P3 7 (D-035).
+- Bir kez: uygulama e2e test 11 ilk birleşmiş main çalıştırmasında düştü, sonraki 4 çalıştırmada geçti → VC-064.
+
+**Sıradaki 3 adım:** (1) PR #11 birleştir, `v1.2.2` etiketi, CI yayını, üretim smoke; (2) sprint 4: VC-065, VC-066 (QA P2), sonra VC-055..058; (3) VC-059 (Portable açılış hızı).
+
+## Sprint 2: birleştirildi, main'de (2026-12-19)
 **Hedef:** backlog'un en üstündeki, Kaan gerektirmeyen 3 iş (D-024): VC-053 (+VC-010), VC-054, VC-008. Her biri kendi dalında; VC-008, VC-053'ün üstüne kurulu (aynı fonksiyon); belgeler ayrı PR'da (D-025). Yayın yok: Hermes birleştirir, sürümü keser. Sprint 3 = sertleştirme #2.
 
 - [x] **VC-053 + VC-010** (`fix/VC-053-ytdlp-temp`): yt-dlp artık `<userData>/tmp` ile çalışıyor, kullanıcının %TEMP%'ine hiç `_MEI*` düşmüyor. Öldürülen çalıştırmaların artıkları açılışta ve her çalıştırmadan sonra temizleniyor: yeniden adlandırma denemesi + en az yaş (D-026). `--version` 60 sn bekliyor, Ayarlar sürümü gösteriyor. Yolda bulunan: klasör adları onaltılık (`_MEI0000525c2`); yalnız rakam kabul eden desen çoğunu kaçırıyordu (kararsız bir e2e'den yakalandı).
 - [x] **VC-054** (`fix/VC-054-portable-relaunch`): Portable her açılışta kendi klasörüne açılıyor. İkinci açılış çalışan pencereye devredip 0 koduyla çıkıyor (eskiden sonsuza dek asılı kalıyordu: çalışan uygulamanın klasörünü silip üzerine yazmaya çalışıyordu). Kapanınca kalan ~250 MB, sonraki Portable açılışında siliniyor (15 sn ve 3 dk sonra) (D-027). Kabul ölçütü "5 sn'de çıkar" yerine "kendiliğinden 0 koduyla çıkar" oldu: her açılış 250 MB açıyor, 1.2.1'de de 33-38 sn. Hızlı açılış ayrı iş: VC-059.
 - [x] **VC-008** (`fix/VC-008-subtitle-retry`): altyazı dilleri `en,tr,en-orig`. Altyazı hatası bir kez altyazısız yeniden deneniyor, iş düşmüyor (D-028).
 - [x] Bağımsız inceleme: Codex, her dal için 2-3 tur (fark metni istemle verildi; Codex'in Windows kum havuzu git çalıştıramıyor). Gerçek bulgular düzeltildi, reddedilenler gerekçesiyle D-026..D-028'de. VC-008 son tur: bulgu yok.
-- [ ] PR'ları birleştirmek ve sürüm: Hermes (sıra: VC-053, VC-008, VC-054, belgeler).
+- [x] PR'ları birleştirmek: Hermes, #8 (VC-053+VC-010), #9 (VC-008), #7 (VC-054), #10 (belgeler) main'de (aa9a91f). Sürüm sprint 3 sonunda (v1.2.2).
 
 **Mikro etkileşim:** bu sprintte arayüz değişmedi (yalnız Ayarlar'daki sürüm satırı artık doluyor); yeni desen eklenmedi.
 

@@ -321,35 +321,31 @@ describe('VaultClip uygulama uçtan uca', () => {
     })()`);
   });
 
-  test('9. Çerez dosyası tesisatı', async () => {
+  // The real cookie download runs in its own suite with the path already saved ("Çerez dosyası" below):
+  // the window may only set paths that came from the app's own file dialogs (D-030).
+  test('9. Pencere iletişim kutusundan gelmeyen yolu ayarlayamaz (çerez dosyası, indirme klasörü, kütüphane yolu)', async () => {
     const cookiesPath = path.join(profile.root, 'cookies.txt');
-    fs.writeFileSync(
-      cookiesPath,
-      '# Netscape HTTP Cookie File\n.example.com\tTRUE\t/\tFALSE\t2147483647\tvc_test\t1\n',
-      'utf-8'
-    );
-    await cdp.evaluate(
-      `(async () => { await window.vaultclip.updateSettings({ cookiesFilePath: ${JSON.stringify(cookiesPath)} }); return true; })()`
-    );
-
-    try {
-      await ensureDownloadTab(cdp);
-      await typeAndSubmit(cdp, IG_COOKIE_URL);
-      const job = await waitJob(cdp, IG_COOKIE_URL, { timeoutMs: 300000 });
-      assert.equal(
-        job.status,
-        'completed',
-        `çerezli Instagram indirmesi tamamlanmadı: ${job.error || job.status}`
-      );
-      const library = await cdp.evaluate('window.vaultclip.getLibrary()');
-      const item = library.find((x) => x && x.url === IG_COOKIE_URL);
-      assert.ok(item, 'çerezli Instagram kaydı kütüphanede yok');
-      assert.ok(fs.existsSync(item.filePath), `çerezli Instagram dosyası yok: ${item.filePath}`);
-    } finally {
-      await cdp.evaluate(
-        `(async () => { await window.vaultclip.updateSettings({ cookiesFilePath: '' }); return true; })()`
-      );
-    }
+    fs.writeFileSync(cookiesPath, '# Netscape HTTP Cookie File\n.example.com\tTRUE\t/\tFALSE\t2147483647\tvc_test\t1\n', 'utf-8');
+    const result = await cdp.evaluate(`(async () => {
+      const before = await window.vaultclip.getSettings();
+      const after = await window.vaultclip.updateSettings({
+        cookiesFilePath: ${JSON.stringify(cookiesPath)},
+        downloadRoot: 'C:\\\\',
+        bridgePort: 1
+      });
+      const lib = await window.vaultclip.getLibrary();
+      let libPath = null;
+      if (lib.length > 0) {
+        const updated = await window.vaultclip.updateLibraryItem(lib[0].id, { filePath: 'C:\\\\Windows\\\\notepad.exe' });
+        libPath = { before: lib[0].filePath, after: updated && updated.filePath };
+      }
+      return { before, after, libPath };
+    })()`);
+    assert.equal(result.after.cookiesFilePath, result.before.cookiesFilePath, 'çerez dosyası yolu iletişim kutusu olmadan değişmemeli');
+    assert.equal(result.after.downloadRoot, result.before.downloadRoot, 'indirme klasörü iletişim kutusu olmadan değişmemeli');
+    assert.equal(result.after.bridgePort, result.before.bridgePort, 'köprü portu pencereden değişmemeli');
+    assert.ok(result.libPath, 'kütüphanede en az bir kayıt olmalı (testler 3-5)');
+    assert.equal(result.libPath.after, result.libPath.before, 'kütüphane kaydının dosya yolu pencereden değişmemeli');
   });
 
   const isPortable = /Portable-[^\\/]*\.exe$/i.test(process.env.VAULTCLIP_EXE || '');
@@ -821,6 +817,139 @@ describe('VaultClip uygulama uçtan uca', () => {
       await cdp.evaluate(`window.vaultclip.updateSettings({ autoWatchClipboard: false })`);
       setClipboard(' ');
     }
+  });
+
+  // Windows login entry (HKCU\...\Run). The Portable used to register its unpacked copy in %TEMP%,
+  // which is deleted when the app closes, so nothing started at login (D-031).
+  test('19. Bilgisayar açılışında başlat: giriş kaydı gerçek bir exe gösterir, kapatınca silinir', async (t) => {
+    if (process.platform !== 'win32') {
+      t.skip('yalnız Windows');
+      return;
+    }
+    const RUN = 'Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+    // .NET registry API through PowerShell: Unicode-safe (JSON as UTF-8) and a failed read throws.
+    const ps = (script, env = {}) => {
+      const res = spawnSync(
+        'powershell',
+        ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='Stop'; ${script}`],
+        { encoding: 'utf-8', windowsHide: true, env: { ...process.env, ...env } }
+      );
+      if (res.status !== 0) throw new Error(`PowerShell kayıt komutu başarısız (${res.status}): ${res.stderr}`);
+      return res.stdout;
+    };
+    const readRun = () => {
+      const out = ps(
+        `$k=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('${RUN}'); $o=@{}; if ($k) { foreach ($n in $k.GetValueNames()) { $o[$n]=[string]$k.GetValue($n) } }; ConvertTo-Json -Compress -InputObject $o`
+      );
+      return new Map(Object.entries(JSON.parse(out.trim() || '{}')));
+    };
+    // The value name goes in as data (an env var), never into the PowerShell source.
+    const deleteValue = (name) =>
+      ps(`$k=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('${RUN}', $true); $k.DeleteValue($env:VC_RUN_NAME, $false)`, {
+        VC_RUN_NAME: name
+      });
+
+    // The exe Electron registers: the Portable stub itself, else the running exe.
+    const expectedExe = path.resolve(process.env.VAULTCLIP_EXE || require('electron'));
+    const exeOf = (data) => path.resolve((data.match(/^"([^"]+)"/) || [null, data.split(' ')[0]])[1]);
+    const isExpected = (data) => exeOf(data).toLowerCase() === expectedExe.toLowerCase();
+    // Only used to refuse to run: any entry that could belong to a VaultClip or Electron copy.
+    const isOurs = (name, data) =>
+      /vaultclip|^electron\.app\./i.test(name) || /vaultclip/i.test(data) || data.toLowerCase().includes(expectedExe.toLowerCase());
+    const before = readRun();
+    const existing = [...before].filter(([name, data]) => isOurs(name, data));
+    if (existing.length > 0) {
+      // A real VaultClip install may own this entry (same AppUserModelId): never overwrite or delete it.
+      t.skip(`zaten bir VaultClip/Electron Run kaydı var, dokunulmadı: ${existing.map(([n]) => n).join(', ')}`);
+      return;
+    }
+    let created = null;
+    try {
+      await cdp.evaluate(`window.vaultclip.updateSettings({ launchAtStartup: true })`);
+      const entry = await waitFor(
+        () => {
+          // Ownership: a new value whose exe is exactly the one this app registers.
+          const hit = [...readRun()].find(([name, data]) => !before.has(name) && isExpected(data));
+          return hit || null;
+        },
+        { timeoutMs: 5000, intervalMs: 200, label: 'Run kaydı' }
+      );
+      created = entry[0];
+      const data = entry[1];
+      const exe = exeOf(data);
+      assert.ok(fs.existsSync(exe), `Run kaydındaki exe yok: ${data}`);
+      const relToTemp = path.relative(path.resolve(os.tmpdir()).toLowerCase(), exe.toLowerCase());
+      assert.ok(
+        relToTemp === '..' || relToTemp.startsWith(`..${path.sep}`) || path.isAbsolute(relToTemp),
+        `Run kaydı %TEMP% içini gösteriyor: ${data}`
+      );
+      await cdp.evaluate(`window.vaultclip.updateSettings({ launchAtStartup: false })`);
+      await waitFor(() => !readRun().has(created), { timeoutMs: 5000, intervalMs: 200, label: 'Run kaydının silinmesi' });
+    } finally {
+      await cdp.evaluate(`window.vaultclip.updateSettings({ launchAtStartup: false })`).catch(() => {});
+      // Only the value this test created, and only when it is still there.
+      const now = created ? readRun().get(created) : undefined;
+      if (now !== undefined && isExpected(now)) {
+        deleteValue(created);
+        assert.ok(!readRun().has(created), `test kendi Run kaydını silemedi: ${created}`);
+      }
+    }
+  });
+});
+
+describe('Çerez dosyası (kayıtlı ayar)', () => {
+  let profile;
+  let appProc;
+  let cdp;
+  let tempBefore;
+  let cookiesPath;
+
+  before(async () => {
+    tempBefore = tempSnapshot();
+    profile = makeTempProfile('cookies', (root) => {
+      cookiesPath = path.join(root, 'cookies.txt');
+      fs.writeFileSync(cookiesPath, '# Netscape HTTP Cookie File\n.example.com\tTRUE\t/\tFALSE\t2147483647\tvc_test\t1\n', 'utf-8');
+      return { cookiesFilePath: cookiesPath };
+    });
+    const launched = launchApp({ userData: profile.userData, cdpPort: 39306 });
+    appProc = launched.proc;
+    cdp = await Cdp.connectPage(
+      39306,
+      (target) => target.type === 'page' && typeof target.url === 'string' && target.url.includes('index.html')
+    );
+  });
+
+  after(async () => {
+    try {
+      if (cdp) cdp.close();
+    } catch {
+      // yoksay
+    }
+    try {
+      if (appProc) await stopApp(appProc);
+    } catch {
+      // yoksay
+    }
+    cleanupProfile(profile);
+    assertNoTempGrowth(tempBefore);
+  });
+
+  test('Kayıtlı cookies.txt ile Instagram indirilir; Temizle yolu siler', async () => {
+    await waitFor(
+      () => cdp.evaluate(`Boolean(document.querySelector('textarea.textarea-url'))`),
+      { timeoutMs: 15000, intervalMs: 100, label: 'indirme arayüzünün hazır olması' }
+    );
+    const settings = await cdp.evaluate('window.vaultclip.getSettings()');
+    assert.equal(settings.cookiesFilePath, cookiesPath, 'kayıtlı çerez dosyası yolu okunmalı');
+    await typeAndSubmit(cdp, IG_COOKIE_URL);
+    const job = await waitJob(cdp, IG_COOKIE_URL, { timeoutMs: 300000 });
+    assert.equal(job.status, 'completed', `çerezli Instagram indirmesi tamamlanmadı: ${job.error || job.status}`);
+    const library = await cdp.evaluate('window.vaultclip.getLibrary()');
+    const item = library.find((x) => x && x.url === IG_COOKIE_URL);
+    assert.ok(item, 'çerezli Instagram kaydı kütüphanede yok');
+    assert.ok(fs.existsSync(item.filePath), `çerezli Instagram dosyası yok: ${item.filePath}`);
+    const cleared = await cdp.evaluate(`window.vaultclip.updateSettings({ cookiesFilePath: '' })`);
+    assert.equal(cleared.cookiesFilePath, '', 'Temizle çerez dosyası yolunu silmeli');
   });
 });
 

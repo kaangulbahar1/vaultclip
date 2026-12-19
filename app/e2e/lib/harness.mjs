@@ -171,7 +171,9 @@ export function assertNoTempGrowth(before) {
   }
 }
 
-export function makeTempProfile(name) {
+// `extraSettings` seeds settings.json like a user who chose them earlier (e.g. a cookies.txt path:
+// the app only takes new paths from its own file dialogs, D-030).
+export function makeTempProfile(name, extraSettings = {}) {
   const root = path.join(os.tmpdir(), `${ROOT_PREFIX}${name}-${process.pid}-${Date.now()}`);
   const userData = path.join(root, 'ud');
   const downloadRoot = path.join(root, 'dl');
@@ -186,7 +188,8 @@ export function makeTempProfile(name) {
     downloadRoot,
     notifyOnComplete: false,
     minimizeToTray: false,
-    launchAtStartup: false
+    launchAtStartup: false,
+    ...(typeof extraSettings === 'function' ? extraSettings(root) : extraSettings)
   };
   fs.writeFileSync(path.join(userData, 'settings.json'), JSON.stringify(settings, null, 2), 'utf-8');
   return { root, userData, downloadRoot, tempDir };

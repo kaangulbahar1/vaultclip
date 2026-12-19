@@ -118,3 +118,126 @@ describe('köprü link denetimi (QA F2/F3)', () => {
     assert.equal(bridgeLanguage(['tr'], 'en'), 'en');
   });
 });
+
+describe('IPC ayar ve kütüphane yamaları (sertleştirme #2)', () => {
+  const current = {
+    downloadRoot: 'C:\\Users\\u\\Videos\\VaultClip',
+    organizationPreset: 'platform_creator_month',
+    defaultCollection: 'Inbox',
+    defaultFormat: 'mp4',
+    collections: ['Inbox'],
+    rules: [],
+    autoWatchClipboard: false,
+    autoDownloadOnPaste: true,
+    minimizeToTray: true,
+    notifyOnComplete: true,
+    launchAtStartup: false,
+    cookiesBrowser: 'none',
+    cookiesFilePath: '',
+    quality: 'best',
+    bridgePort: 47821,
+    language: 'tr'
+  };
+  const none = { folders: new Set(), cookieFiles: new Set() };
+
+  test('bilinen anahtarlar doğru türle geçer, bilinmeyen ve yanlış türde olanlar düşer', () => {
+    const out = guards.cleanSettingsPatch(
+      {
+        language: 'en',
+        quality: '720p',
+        minimizeToTray: false,
+        autoWatchClipboard: 'yes',
+        organizationPreset: 'evil',
+        bridgePort: 1,
+        cookiesBrowser: 'chrome',
+        rules: [{ id: '1', match: ' naval ', collection: 'Fikir' }],
+        collections: ['Inbox', ' Fikir ', 'Inbox'],
+        __proto__x: 1
+      },
+      current,
+      none
+    );
+    assert.deepEqual(out, {
+      language: 'en',
+      quality: '720p',
+      minimizeToTray: false,
+      cookiesBrowser: 'chrome',
+      rules: [{ id: '1', match: 'naval', collection: 'Fikir' }],
+      collections: ['Inbox', 'Fikir']
+    });
+    assert.deepEqual(guards.cleanSettingsPatch(null, current, none), {});
+    assert.deepEqual(guards.cleanSettingsPatch('x', current, none), {});
+  });
+
+  test('liste alanı ya bütün kabul edilir ya hiç: kötü bir öğe güncellemeyi reddeder, hiçbir şey kırpılmaz', () => {
+    const long = 'a'.repeat(61);
+    assert.deepEqual(guards.cleanSettingsPatch({ collections: ['Inbox', long] }, current, none), {});
+    assert.deepEqual(guards.cleanSettingsPatch({ collections: ['Inbox', 5] }, current, none), {});
+    assert.deepEqual(guards.cleanSettingsPatch({ collections: ['Inbox', '  '] }, current, none), {});
+    assert.deepEqual(guards.cleanSettingsPatch({ collections: [] }, current, none), {});
+    assert.deepEqual(
+      guards.cleanSettingsPatch({ rules: [{ id: '1', match: 'a', collection: 'Inbox' }, { id: 2, match: 'x', collection: 'y' }] }, current, none),
+      {}
+    );
+    assert.deepEqual(guards.cleanSettingsPatch({ rules: [{ id: '1', match: 'b'.repeat(101), collection: 'Inbox' }] }, current, none), {});
+    assert.deepEqual(guards.cleanSettingsPatch({ rules: [] }, current, none), { rules: [] });
+  });
+
+  test('eski sürümden kalan uzun ad ve kural sonraki düzenlemeyi engellemez, olduğu gibi kalır', () => {
+    const long = 'x'.repeat(80);
+    const oldRule = { id: 'old', match: 'm'.repeat(150), collection: long };
+    const withOld = { ...current, collections: ['Inbox', long], rules: [oldRule] };
+    assert.deepEqual(guards.cleanSettingsPatch({ collections: ['Inbox', long, 'Yeni'] }, withOld, none), {
+      collections: ['Inbox', long, 'Yeni']
+    });
+    assert.deepEqual(
+      guards.cleanSettingsPatch({ rules: [oldRule, { id: 'n', match: 'naval', collection: 'Yeni' }] }, withOld, none),
+      { rules: [oldRule, { id: 'n', match: 'naval', collection: 'Yeni' }] }
+    );
+  });
+
+  test('indirme klasörü yalnız iletişim kutusundan gelirse ya da değişmediyse kabul edilir', () => {
+    assert.deepEqual(guards.cleanSettingsPatch({ downloadRoot: 'C:\\' }, current, none), {});
+    assert.deepEqual(guards.cleanSettingsPatch({ downloadRoot: current.downloadRoot }, current, none), {
+      downloadRoot: current.downloadRoot
+    });
+    const picked = { folders: new Set(['D:\\Videos']), cookieFiles: new Set() };
+    assert.deepEqual(guards.cleanSettingsPatch({ downloadRoot: 'D:\\Videos' }, current, picked), { downloadRoot: 'D:\\Videos' });
+  });
+
+  test('uzun eski koleksiyona kural eklenebilir; sınırın üstündeki eski liste küçültülebilir', () => {
+    const long = 'y'.repeat(80);
+    const withOld = { ...current, collections: ['Inbox', long] };
+    assert.deepEqual(guards.cleanSettingsPatch({ rules: [{ id: 'r', match: 'naval', collection: long }] }, withOld, none), {
+      rules: [{ id: 'r', match: 'naval', collection: long }]
+    });
+    assert.deepEqual(guards.cleanSettingsPatch({ rules: [{ id: 'r', match: 'naval', collection: 'z'.repeat(61) }] }, withOld, none), {});
+    const many = Array.from({ length: 1005 }, (_, i) => `C${i}`);
+    const big = { ...current, collections: many };
+    assert.deepEqual(guards.cleanSettingsPatch({ collections: many.slice(0, 1004) }, big, none), { collections: many.slice(0, 1004) });
+    assert.deepEqual(guards.cleanSettingsPatch({ collections: [...many, 'yeni'] }, big, none), {});
+  });
+
+  test('çerez dosyası: boş, değişmemiş ya da iletişim kutusundan; başka her yol reddedilir', () => {
+    const picked = { folders: new Set(), cookieFiles: new Set(['C:\\picked.txt']) };
+    assert.deepEqual(guards.cleanSettingsPatch({ cookiesFilePath: 'C:\\Windows\\win.ini' }, current, picked), {});
+    assert.deepEqual(guards.cleanSettingsPatch({ cookiesFilePath: '\\\\server\\share\\cookies.txt' }, current, picked), {});
+    assert.deepEqual(guards.cleanSettingsPatch({ cookiesFilePath: '' }, current, picked), { cookiesFilePath: '' });
+    assert.deepEqual(guards.cleanSettingsPatch({ cookiesFilePath: 'C:\\picked.txt' }, current, picked), {
+      cookiesFilePath: 'C:\\picked.txt'
+    });
+    const withCookies = { ...current, cookiesFilePath: 'C:\\old\\cookies.txt' };
+    assert.deepEqual(guards.cleanSettingsPatch({ cookiesFilePath: 'C:\\old\\cookies.txt' }, withCookies, none), {
+      cookiesFilePath: 'C:\\old\\cookies.txt'
+    });
+  });
+
+  test('kütüphane yaması yalnız koleksiyonu değiştirir; dosya yolu asla', () => {
+    assert.deepEqual(guards.cleanLibraryPatch({ collection: ' Fikir ', filePath: 'C:\\Windows\\notepad.exe' }), {
+      collection: 'Fikir'
+    });
+    assert.deepEqual(guards.cleanLibraryPatch({ filePath: 'C:\\x' }), {});
+    assert.deepEqual(guards.cleanLibraryPatch({ collection: '' }), {});
+    assert.deepEqual(guards.cleanLibraryPatch(undefined), {});
+  });
+});

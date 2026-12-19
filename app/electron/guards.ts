@@ -1,7 +1,7 @@
 // Pure input guards for the IPC handlers, the local bridge and the job queue (hardening sprint 1).
 // No Electron imports, so plain-Node unit tests can load the compiled module.
 import path from 'node:path';
-import { DownloadFormat } from '../shared/types';
+import type { AppSettings, CreatorRule, DownloadFormat, LibraryItem } from '../shared/types';
 
 const FORMATS: readonly DownloadFormat[] = ['mp4', 'mp3', 'gif'];
 
@@ -101,3 +101,127 @@ export function cleanTags(value: unknown): string[] {
     .filter(Boolean)
     .slice(0, 20);
 }
+
+// Settings the renderer may change through `settings:update` (hardening sprint 3). The store used to
+// merge whatever the renderer sent, so a compromised renderer could point `downloadRoot` at C:\ (then
+// open any file through the download-root guard), point `cookiesFilePath` at any file (yt-dlp writes
+// its cookie jar back to that file at the end of a run) or overwrite `bridgePort`. Now: unknown keys
+// and wrong types are dropped, choices must be one of the known values, and the two paths are only
+// accepted when they came from the app's own file dialog this session (or are unchanged; the cookie
+// file may also be cleared).
+const PRESETS: readonly AppSettings['organizationPreset'][] = [
+  'platform_creator_month',
+  'platform_creator',
+  'collection_platform_creator',
+  'date_platform'
+];
+const QUALITIES: readonly AppSettings['quality'][] = ['best', '1080p', '720p'];
+const COOKIE_BROWSERS: readonly AppSettings['cookiesBrowser'][] = ['none', 'chrome', 'safari', 'edge', 'firefox', 'brave'];
+const LANGUAGES: readonly AppSettings['language'][] = ['tr', 'en'];
+const BOOLEAN_SETTINGS = [
+  'autoWatchClipboard',
+  'autoDownloadOnPaste',
+  'minimizeToTray',
+  'notifyOnComplete',
+  'launchAtStartup'
+] as const;
+
+export interface PickedPaths {
+  folders: ReadonlySet<string>;
+  cookieFiles: ReadonlySet<string>;
+}
+
+function oneOf<T>(value: unknown, allowed: readonly T[]): value is T {
+  return allowed.includes(value as T);
+}
+
+export const MAX_COLLECTION_NAME = 60;
+export const MAX_RULE_MATCH = 100;
+const MAX_LIST = 1000;
+
+// A list field is taken whole or not at all: one bad entry refuses the update and the stored list
+// stays as it was (nothing is silently cut or dropped). Entries already stored are accepted as they
+// are, so a long name from an older version never blocks the user's next edit.
+function cleanCollections(value: unknown, existing: readonly string[]): string[] | null {
+  // Shrinking a list is always allowed, even one stored above the limit.
+  if (!Array.isArray(value) || value.length === 0 || value.length > Math.max(MAX_LIST, existing.length)) return null;
+  const names: string[] = [];
+  for (const c of value) {
+    if (typeof c !== 'string') return null;
+    if (existing.includes(c)) {
+      names.push(c);
+      continue;
+    }
+    const name = c.trim();
+    if (!name || name.length > MAX_COLLECTION_NAME) return null;
+    names.push(name);
+  }
+  return Array.from(new Set(names));
+}
+
+function cleanRules(
+  value: unknown,
+  existing: readonly CreatorRule[],
+  collections: readonly string[]
+): CreatorRule[] | null {
+  if (!Array.isArray(value) || value.length > Math.max(MAX_LIST, existing.length)) return null;
+  const rules: CreatorRule[] = [];
+  for (const entry of value) {
+    const r = entry as Partial<CreatorRule> | null;
+    if (!r || typeof r.id !== 'string' || typeof r.match !== 'string' || typeof r.collection !== 'string') return null;
+    const stored = existing.find((x) => x.id === r.id && x.match === r.match && x.collection === r.collection);
+    if (stored) {
+      rules.push({ ...stored });
+      continue;
+    }
+    const match = r.match.trim();
+    if (!r.id || r.id.length > 40 || !match || match.length > MAX_RULE_MATCH) return null;
+    // An existing collection is accepted by its exact name, even a long one from an older version.
+    const collection = collections.includes(r.collection) ? r.collection : r.collection.trim();
+    if (!collection || (!collections.includes(collection) && collection.length > MAX_COLLECTION_NAME)) return null;
+    rules.push({ id: r.id, match, collection });
+  }
+  return rules;
+}
+
+export function cleanSettingsPatch(patch: unknown, current: AppSettings, picked: PickedPaths): Partial<AppSettings> {
+  const out: Partial<AppSettings> = {};
+  if (!patch || typeof patch !== 'object') return out;
+  const p = patch as Record<string, unknown>;
+  for (const key of BOOLEAN_SETTINGS) {
+    if (typeof p[key] === 'boolean') out[key] = p[key];
+  }
+  if (oneOf(p.organizationPreset, PRESETS)) out.organizationPreset = p.organizationPreset;
+  if (oneOf(p.quality, QUALITIES)) out.quality = p.quality;
+  if (oneOf(p.cookiesBrowser, COOKIE_BROWSERS)) out.cookiesBrowser = p.cookiesBrowser;
+  if (oneOf(p.language, LANGUAGES)) out.language = p.language;
+  if (oneOf(p.defaultFormat, FORMATS)) out.defaultFormat = p.defaultFormat;
+  if (p.defaultCollection !== undefined) {
+    const c = cleanCollection(p.defaultCollection, '');
+    if (c) out.defaultCollection = c;
+  }
+  const collections = p.collections === undefined ? null : cleanCollections(p.collections, current.collections || []);
+  if (collections) out.collections = collections;
+  const rules = p.rules === undefined ? null : cleanRules(p.rules, current.rules || [], out.collections || current.collections || []);
+  if (rules) out.rules = rules;
+  if (typeof p.downloadRoot === 'string' && (p.downloadRoot === current.downloadRoot || picked.folders.has(p.downloadRoot))) {
+    out.downloadRoot = p.downloadRoot;
+  }
+  if (
+    typeof p.cookiesFilePath === 'string' &&
+    (p.cookiesFilePath === '' || p.cookiesFilePath === current.cookiesFilePath || picked.cookieFiles.has(p.cookiesFilePath))
+  ) {
+    out.cookiesFilePath = p.cookiesFilePath;
+  }
+  return out;
+}
+
+// The renderer only changes a library item's collection (Library card select). Everything else on
+// an item (above all `filePath`, which the open/reveal/delete handlers trust) is set by the main
+// process only.
+export function cleanLibraryPatch(patch: unknown): Partial<LibraryItem> {
+  if (!patch || typeof patch !== 'object') return {};
+  const collection = cleanCollection((patch as Record<string, unknown>).collection, '');
+  return collection ? { collection } : {};
+}
+
