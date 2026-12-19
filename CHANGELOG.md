@@ -5,6 +5,12 @@ The section for a version is used as its GitHub release notes (`app/scripts/rele
 
 ## [Unreleased]
 
+### Fixed
+- VaultClip no longer fills your temporary folder: the download engine used to leave a ~30 MB folder in `%TEMP%` at almost every start and whenever a download was interrupted. It now works in VaultClip's own data folder and cleans up after itself, including what older versions left there.
+- Settings › Engine shows the engine's version again (it often said only "installed").
+- Portable version: opening VaultClip while it is already running brings the open window to the front instead of hanging in the background; reopening right after closing works; the ~250 MB that the Portable left in `%TEMP%` after closing is removed on a later start.
+- A video no longer fails because one of its subtitles could not be downloaded (seen on YouTube): VaultClip asks for fewer subtitle languages and, if a subtitle still fails, saves the video without it.
+
 ## [1.2.1] - 2026-12-18
 
 ### Fixed
