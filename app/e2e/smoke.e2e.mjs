@@ -532,7 +532,7 @@ describe('VaultClip smoke: Kütüphane kartı, uzun koleksiyon adı (VC-070)', (
 // (e2e/fixtures/portrait-270x480.mp4, generated with ffmpeg testsrc, no network). Set VAULTCLIP_SHOT_DIR to
 // also save a screenshot per viewport.
 describe('VaultClip smoke: Oynatıcı penceresi ekrana sığar (VC-072)', () => {
-  const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'portrait-270x480.mp4');
+  const FIXTURE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
   let profile;
   let appProc;
   let cdp;
@@ -541,33 +541,39 @@ describe('VaultClip smoke: Oynatıcı penceresi ekrana sığar (VC-072)', () => 
   before(async () => {
     tempBefore = tempSnapshot();
     profile = makeTempProfile('smoke');
-    const seededFile = path.join(profile.downloadRoot, 'portrait.mp4');
-    fs.copyFileSync(FIXTURE, seededFile);
-    const size = fs.statSync(seededFile).size;
+    const TRANSCRIPT =
+      'Synthetic transcript line one for the player fit test. Line two keeps going so the block wraps onto a second row. Line three makes sure it is not a one-liner.';
+    const seed = (id, fixture, fileName, format, title) => {
+      const file = path.join(profile.downloadRoot, fileName);
+      fs.copyFileSync(path.join(FIXTURE_DIR, fixture), file);
+      return {
+        id,
+        videoKey: `x:${id}`,
+        url: `https://x.com/seed/status/${id}`,
+        platform: 'x',
+        creatorHandle: '@seed',
+        creatorName: 'Seed',
+        title,
+        collection: 'Inbox',
+        tags: [],
+        format,
+        filePath: file,
+        fileName,
+        fileSize: fs.statSync(file).size,
+        duration: 2,
+        // A transcript is what pushes the video dialog past a 640 px window (a block under the trim bar).
+        transcript: TRANSCRIPT,
+        thumbnailUrl: null,
+        downloadedAt: new Date().toISOString(),
+        source: 'app'
+      };
+    };
     fs.writeFileSync(
       path.join(profile.userData, 'library.json'),
       JSON.stringify([
-        {
-          id: 'seed-vc072',
-          videoKey: 'x:seed-vc072',
-          url: 'https://x.com/seed/status/72',
-          platform: 'x',
-          creatorHandle: '@seed',
-          creatorName: 'Seed',
-          title: 'Synthetic portrait clip for the player fit test',
-          collection: 'Inbox',
-          tags: [],
-          format: 'mp4',
-          filePath: seededFile,
-          fileName: 'portrait.mp4',
-          fileSize: size,
-          duration: 2,
-          // A transcript is what pushes the dialog past a 640 px window (it adds a block under the trim bar).
-          transcript: 'Synthetic transcript line one for the player fit test. Line two keeps going so the block wraps onto a second row. Line three makes sure it is not a one-liner.',
-          thumbnailUrl: null,
-          downloadedAt: new Date().toISOString(),
-          source: 'app'
-        }
+        seed('seed-vc072', 'portrait-270x480.mp4', 'portrait.mp4', 'mp4', 'Synthetic portrait clip for the player fit test'),
+        seed('seed-vc072-audio', 'tone.mp3', 'tone.mp3', 'mp3', 'Synthetic audio clip for the player fit test'),
+        seed('seed-vc072-gif', 'tall.gif', 'tall.gif', 'gif', 'Synthetic tall gif for the player fit test')
       ])
     );
     const launched = launchApp({ userData: profile.userData, cdpPort: CDP_PORT_PLAYER });
@@ -594,11 +600,22 @@ describe('VaultClip smoke: Oynatıcı penceresi ekrana sığar (VC-072)', () => 
     assertNoTempGrowth(tempBefore);
   });
 
+  // Opens the player of the library card whose text contains `needle` (the library lists all seeded items).
+  const openPlayerFor = async (needle) => {
+    await waitFor(() => cdp.evaluate(`document.querySelectorAll('.lib-card .lib-thumb-wrap').length >= 3`), { timeoutMs: 8000, label: 'kütüphane kartları' });
+    const ok = await cdp.evaluate(`(() => {
+      const card = [...document.querySelectorAll('.lib-card')].find((c) => c.innerText.includes(${JSON.stringify(needle)}));
+      if (!card) return false;
+      card.querySelector('.lib-thumb-wrap').click();
+      return true;
+    })()`);
+    assert.equal(ok, true, `${needle} kartı bulunamadı`);
+  };
+
   test('1. Oynatıcı 920x640 ve daha geniş pencerede ekrana sığar, kontroller erişilebilir, görüntü oranı korunur', async () => {
     await waitFor(() => cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn').length >= 3`), { timeoutMs: 15000, label: 'sekmeler' });
     await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[1].click()`);
-    await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('.lib-thumb-wrap'))`), { timeoutMs: 8000, label: 'kütüphane kartı' });
-    await cdp.evaluate(`document.querySelector('.lib-thumb-wrap').click()`);
+    await openPlayerFor('portrait clip');
     await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('.modal-box video'))`), { timeoutMs: 8000, label: 'oynatıcı penceresi' });
     // The synthetic clip must really decode (its metadata gives the aspect ratio we assert on).
     const intrinsic = await waitFor(
@@ -659,4 +676,42 @@ describe('VaultClip smoke: Oynatıcı penceresi ekrana sığar (VC-072)', () => 
       await cdp.send('Emulation.clearDeviceMetricsOverride');
     }
   });
+
+  // Audio and gif dialogs share .modal-box / .modal-media; they must fit at 920x640 too (no regression from VC-072).
+  for (const [kind, needle, selector] of [['Ses', 'audio clip', 'audio'], ['GIF', 'tall gif', 'img.modal-media']]) {
+    test(`${kind === 'Ses' ? '2' : '3'}. ${kind} oynatıcısı 920x640 ve 1180x700'de ekrana sığar`, async () => {
+      await cdp.evaluate(`(() => { const b = document.querySelector('.modal-box .section-header button'); if (b) b.click(); })()`);
+      await new Promise((r) => setTimeout(r, 200));
+      await openPlayerFor(needle);
+      await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('.modal-box ${selector}'))`), { timeoutMs: 8000, label: `${kind} oynatıcı` });
+      try {
+        for (const [width, height] of [[920, 640], [1180, 700]]) {
+          await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+          await new Promise((r) => setTimeout(r, 300));
+          const m = await cdp.evaluate(`(() => {
+            const box = document.querySelector('.modal-box');
+            const b = box.getBoundingClientRect();
+            const media = box.querySelector('${selector}').getBoundingClientRect();
+            const html = document.documentElement;
+            return {
+              boxFits: b.top >= 0 && b.bottom <= window.innerHeight,
+              boxBottom: Math.round(b.bottom), boxScrolls: box.scrollHeight > box.clientHeight + 1,
+              pageFits: html.scrollWidth <= html.clientWidth && html.scrollHeight <= html.clientHeight,
+              mediaInside: media.width > 0 && media.height > 0 && media.bottom <= b.bottom + 0.5 && media.right <= b.right + 0.5,
+              mediaHeight: Math.round(media.height), mediaWidth: Math.round(media.width)
+            };
+          })()`);
+          const info = `${kind} ${width}x${height}: ${JSON.stringify(m)}`;
+          if (process.env.VAULTCLIP_SHOT_DIR) await screenshot(cdp, path.join(process.env.VAULTCLIP_SHOT_DIR, `player-${kind}-${width}x${height}.png`));
+          assert.equal(m.boxFits, true, info);
+          assert.equal(m.boxScrolls, false, info);
+          assert.equal(m.pageFits, true, info);
+          assert.equal(m.mediaInside, true, info);
+          assert.ok(m.mediaHeight >= 40, info);
+        }
+      } finally {
+        await cdp.send('Emulation.clearDeviceMetricsOverride');
+      }
+    });
+  }
 });

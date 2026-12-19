@@ -27,6 +27,10 @@ Hepsi gerçek uygulamadan (Electron, CDP) alındı; 01-09, 12-13 ve 17-21 `npm r
 
 **Cila uygulandı** (STATE.md): koyu kaydırma çubuğu (06, 09), mor motor bandı (01), görünür belirsiz ilerleme çubuğu (03), yumuşak hata kırmızısı (05, 06, 12), boş kütüphane kartı dolgusu (13), ayarlarda yt-dlp sürümü (09), eklenti penceresinde ikon aralığı (16). Eklenti metinleri henüz İngilizce.
 
-| 28-oynatici-920x640-once | VC-072: oynatıcı 920x640'ta düzeltmeden önce (alt kenar pencerenin dışında) |
-| 29-oynatici-920x640-sonra | VC-072: düzeltmeden sonra, pencerenin tamamı görünür |
-| 30-oynatici-1180x700-sonra | VC-072: daha geniş pencerede |
+| 28-oynatici-920x640-once | Eski kayıt, yanıltıcı: transkriptsiz klip, pencere sığıyor (kırpılmış DEĞİL). Yerine 31 kullanılmalı |
+| 29-oynatici-920x640-sonra | Düzeltmeden sonra, transkriptli klip (32 ile aynı kare) |
+| 30-oynatici-1180x700-sonra | Düzeltmeden sonra, daha geniş pencere (transkriptli klip) |
+| 31-oynatici-920x640-once-ayni-klip | VC-072 kırmızı: main kodu, 270x480 klip + 3 satır transkript, 920x640; alt kenar 661 px, pencerenin dışında (alt border ve altbilgi kesik) |
+| 32-oynatici-920x640-sonra-ayni-klip | VC-072 yeşil: aynı klip, transkript ve boyut, düzeltilmiş dal; pencerenin tamamı görünür |
+| 33/35 oynatici-ses 920x640 sonra/önce | Ses oynatıcı: iki kodda da sığıyor, değişiklik yok |
+| 34/36 oynatici-gif 920x640 sonra/önce | GIF oynatıcı: iki kodda da sığıyor, değişiklik yok |
