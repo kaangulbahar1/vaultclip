@@ -7,8 +7,16 @@ import { promisify } from 'node:util';
 import { effectiveCookieBrowser } from '../shared/cookies';
 import { AppSettings, DownloadFormat, EngineStatus } from '../shared/types';
 import { extractHashtags, isThumbnailFile, parseVttToText } from './parse';
+import { IN_SESSION_MIN_AGE_MS, STARTUP_MIN_AGE_MS, sweepUnpackDirs, ytDlpEnv, ytDlpTempDir } from './ytdlpTemp';
 
 const execFileAsync = promisify(execFile);
+
+// `yt-dlp --version` unpacks the whole exe first (and antivirus scans it on a fresh install), which
+// took over 4 s on the dev machine: the old 4 s timeout killed it, left its _MEI folder behind and
+// cached `null`, so Settings never showed the version (VC-053, VC-010). Now it may take a minute;
+// getStatus waits for it only briefly and reports the version on a later call.
+const VERSION_TIMEOUT_MS = 60000;
+const STATUS_VERSION_WAIT_MS = 3000;
 
 export interface VideoMetadata {
   id: string;
@@ -46,10 +54,54 @@ export class DownloadEngine {
   private installPromise: Promise<EngineStatus> | null = null;
   private lastInstallError: string | null = null;
   private updatePromise: Promise<void> | null = null;
-  private versionCache: { path: string; mtimeMs: number; size: number; version: string | null } | null = null;
+  private versionCache: { path: string; mtimeMs: number; size: number; version: string } | null = null;
+  private versionProbe: { key: string; promise: Promise<string | null> } | null = null;
+  private sweepChain: Promise<unknown> = Promise.resolve();
 
   private getBinDir(): string {
     return path.join(app.getPath('userData'), 'bin');
+  }
+
+  private getTempDir(): string {
+    return ytDlpTempDir(app.getPath('userData'));
+  }
+
+  // Environment for every yt-dlp process: its own temp dir instead of the user's %TEMP% (VC-053).
+  private ytDlpEnv(): NodeJS.ProcessEnv {
+    const dir = this.getTempDir();
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+    } catch {
+      // yt-dlp reports a temp dir it cannot use itself
+    }
+    return ytDlpEnv(dir);
+  }
+
+  // Sweeps run one after another, never two at once over the same folder.
+  private sweep(minAgeMs: number): Promise<unknown> {
+    const dir = this.getTempDir();
+    this.sweepChain = this.sweepChain.then(() => sweepUnpackDirs(dir, { minAgeMs })).catch(() => {});
+    return this.sweepChain;
+  }
+
+  // At start: removes the unpack folders that runs killed in an earlier session (a quit or crash
+  // mid-download, a timeout) left behind. Again 90 s later for those that were still too young
+  // (killed less than a minute before this start) or still locked by a process that was ending.
+  prepareTempDir(): void {
+    try {
+      fs.mkdirSync(this.getTempDir(), { recursive: true });
+    } catch {
+      return;
+    }
+    void this.sweep(STARTUP_MIN_AGE_MS);
+    setTimeout(() => void this.sweep(STARTUP_MIN_AGE_MS), 90000).unref();
+  }
+
+  // After a yt-dlp process ends: removes older leftovers that no running process uses. Windows only:
+  // elsewhere an open file does not stop a rename, so a running download could lose its folder.
+  private sweepAfterRun(): void {
+    if (process.platform !== 'win32') return;
+    void this.sweep(IN_SESSION_MIN_AGE_MS);
   }
 
   private getLocalYtDlpPath(): string {
@@ -127,20 +179,17 @@ export class DownloadEngine {
         this.versionCache.size === stat.size
       ) {
         ytDlpVersion = this.versionCache.version;
-      } else {
+      } else if (stat) {
+        let timer: ReturnType<typeof setTimeout> | null = null;
         try {
-          const { stdout } = await execFileAsync(ytDlpPath, ['--version'], { timeout: 4000 });
-          ytDlpVersion = stdout.trim() || null;
-        } catch {
-          ytDlpVersion = null;
-        }
-        if (stat) {
-          this.versionCache = {
-            path: ytDlpPath,
-            mtimeMs: stat.mtimeMs,
-            size: stat.size,
-            version: ytDlpVersion
-          };
+          ytDlpVersion = await Promise.race([
+            this.readVersion(ytDlpPath, stat),
+            new Promise<null>((resolve) => {
+              timer = setTimeout(() => resolve(null), STATUS_VERSION_WAIT_MS);
+            })
+          ]);
+        } finally {
+          if (timer) clearTimeout(timer);
         }
       }
     }
@@ -153,6 +202,34 @@ export class DownloadEngine {
       installing: this.installing,
       lastInstallError: this.lastInstallError
     };
+  }
+
+  // One `--version` run per exe file at a time; only a real version is cached, so a failed read is
+  // tried again on the next call instead of hiding the version for the whole session.
+  private readVersion(ytDlpPath: string, stat: fs.Stats): Promise<string | null> {
+    const key = `${ytDlpPath}|${stat.mtimeMs}|${stat.size}`;
+    if (this.versionProbe && this.versionProbe.key === key) return this.versionProbe.promise;
+    const promise = (async () => {
+      try {
+        const { stdout } = await execFileAsync(ytDlpPath, ['--version'], {
+          timeout: VERSION_TIMEOUT_MS,
+          windowsHide: true,
+          env: this.ytDlpEnv()
+        });
+        const version = stdout.trim() || null;
+        if (version) {
+          this.versionCache = { path: ytDlpPath, mtimeMs: stat.mtimeMs, size: stat.size, version };
+        }
+        return version;
+      } catch {
+        return null;
+      } finally {
+        if (this.versionProbe && this.versionProbe.key === key) this.versionProbe = null;
+        this.sweepAfterRun();
+      }
+    })();
+    this.versionProbe = { key, promise };
+    return promise;
   }
 
   async installYtDlp(): Promise<EngineStatus> {
@@ -263,7 +340,7 @@ export class DownloadEngine {
     if (!fs.existsSync(localPath)) return;
     let child: ReturnType<typeof spawn>;
     try {
-      child = spawn(localPath, ['-U'], { windowsHide: true, stdio: 'ignore' });
+      child = spawn(localPath, ['-U'], { windowsHide: true, stdio: 'ignore', env: this.ytDlpEnv() });
     } catch {
       return;
     }
@@ -273,6 +350,7 @@ export class DownloadEngine {
         if (settled) return;
         settled = true;
         this.updatePromise = null;
+        this.sweepAfterRun();
         resolve();
       };
       child.once('close', finish);
@@ -309,7 +387,9 @@ export class DownloadEngine {
     const runYtDlp = () =>
       execFileAsync(ytDlpPath, args, {
         timeout: 30000,
-        maxBuffer: 10 * 1024 * 1024
+        maxBuffer: 10 * 1024 * 1024,
+        windowsHide: true,
+        env: this.ytDlpEnv()
       });
 
     let stdout: string;
@@ -318,6 +398,8 @@ export class DownloadEngine {
     } catch {
       await new Promise<void>((resolve) => setTimeout(resolve, 1000));
       ({ stdout } = await runYtDlp());
+    } finally {
+      this.sweepAfterRun();
     }
 
     const data = JSON.parse(stdout) as Record<string, unknown>;
@@ -416,7 +498,7 @@ export class DownloadEngine {
     args.push('--', url);
 
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(ytDlpPath, args, { windowsHide: true });
+      const child = spawn(ytDlpPath, args, { windowsHide: true, env: this.ytDlpEnv() });
       let stderrTail = '';
 
       const handleLine = (line: string) => {
@@ -439,6 +521,7 @@ export class DownloadEngine {
 
       child.on('error', (err) => reject(err));
       child.on('close', (code) => {
+        this.sweepAfterRun();
         if (code === 0) {
           resolve();
         } else {
