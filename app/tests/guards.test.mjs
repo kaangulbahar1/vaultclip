@@ -150,8 +150,8 @@ describe('IPC ayar ve kütüphane yamaları (sertleştirme #2)', () => {
         organizationPreset: 'evil',
         bridgePort: 1,
         cookiesBrowser: 'chrome',
-        rules: [{ id: '1', match: ' naval ', collection: 'Fikir' }, { id: 2, match: 'x', collection: 'y' }, null],
-        collections: ['Inbox', ' Fikir ', '', 5, 'Inbox'],
+        rules: [{ id: '1', match: ' naval ', collection: 'Fikir' }],
+        collections: ['Inbox', ' Fikir ', 'Inbox'],
         __proto__x: 1
       },
       current,
@@ -169,6 +169,33 @@ describe('IPC ayar ve kütüphane yamaları (sertleştirme #2)', () => {
     assert.deepEqual(guards.cleanSettingsPatch('x', current, none), {});
   });
 
+  test('liste alanı ya bütün kabul edilir ya hiç: kötü bir öğe güncellemeyi reddeder, hiçbir şey kırpılmaz', () => {
+    const long = 'a'.repeat(61);
+    assert.deepEqual(guards.cleanSettingsPatch({ collections: ['Inbox', long] }, current, none), {});
+    assert.deepEqual(guards.cleanSettingsPatch({ collections: ['Inbox', 5] }, current, none), {});
+    assert.deepEqual(guards.cleanSettingsPatch({ collections: ['Inbox', '  '] }, current, none), {});
+    assert.deepEqual(guards.cleanSettingsPatch({ collections: [] }, current, none), {});
+    assert.deepEqual(
+      guards.cleanSettingsPatch({ rules: [{ id: '1', match: 'a', collection: 'Inbox' }, { id: 2, match: 'x', collection: 'y' }] }, current, none),
+      {}
+    );
+    assert.deepEqual(guards.cleanSettingsPatch({ rules: [{ id: '1', match: 'b'.repeat(101), collection: 'Inbox' }] }, current, none), {});
+    assert.deepEqual(guards.cleanSettingsPatch({ rules: [] }, current, none), { rules: [] });
+  });
+
+  test('eski sürümden kalan uzun ad ve kural sonraki düzenlemeyi engellemez, olduğu gibi kalır', () => {
+    const long = 'x'.repeat(80);
+    const oldRule = { id: 'old', match: 'm'.repeat(150), collection: long };
+    const withOld = { ...current, collections: ['Inbox', long], rules: [oldRule] };
+    assert.deepEqual(guards.cleanSettingsPatch({ collections: ['Inbox', long, 'Yeni'] }, withOld, none), {
+      collections: ['Inbox', long, 'Yeni']
+    });
+    assert.deepEqual(
+      guards.cleanSettingsPatch({ rules: [oldRule, { id: 'n', match: 'naval', collection: 'Yeni' }] }, withOld, none),
+      { rules: [oldRule, { id: 'n', match: 'naval', collection: 'Yeni' }] }
+    );
+  });
+
   test('indirme klasörü yalnız iletişim kutusundan gelirse ya da değişmediyse kabul edilir', () => {
     assert.deepEqual(guards.cleanSettingsPatch({ downloadRoot: 'C:\\' }, current, none), {});
     assert.deepEqual(guards.cleanSettingsPatch({ downloadRoot: current.downloadRoot }, current, none), {
@@ -178,24 +205,18 @@ describe('IPC ayar ve kütüphane yamaları (sertleştirme #2)', () => {
     assert.deepEqual(guards.cleanSettingsPatch({ downloadRoot: 'D:\\Videos' }, current, picked), { downloadRoot: 'D:\\Videos' });
   });
 
-  test('çerez dosyası: boş, iletişim kutusundan ya da gerçekten bir cookies.txt; başka dosya reddedilir', () => {
-    const isCookieFile = (p) => p === 'C:\\x\\cookies.txt';
-    const picked = { folders: new Set(), cookieFiles: new Set(['C:\\picked.txt']), isCookieFile };
+  test('çerez dosyası: boş, değişmemiş ya da iletişim kutusundan; başka her yol reddedilir', () => {
+    const picked = { folders: new Set(), cookieFiles: new Set(['C:\\picked.txt']) };
     assert.deepEqual(guards.cleanSettingsPatch({ cookiesFilePath: 'C:\\Windows\\win.ini' }, current, picked), {});
+    assert.deepEqual(guards.cleanSettingsPatch({ cookiesFilePath: '\\\\server\\share\\cookies.txt' }, current, picked), {});
     assert.deepEqual(guards.cleanSettingsPatch({ cookiesFilePath: '' }, current, picked), { cookiesFilePath: '' });
     assert.deepEqual(guards.cleanSettingsPatch({ cookiesFilePath: 'C:\\picked.txt' }, current, picked), {
       cookiesFilePath: 'C:\\picked.txt'
     });
-    assert.deepEqual(guards.cleanSettingsPatch({ cookiesFilePath: 'C:\\x\\cookies.txt' }, current, picked), {
-      cookiesFilePath: 'C:\\x\\cookies.txt'
+    const withCookies = { ...current, cookiesFilePath: 'C:\\old\\cookies.txt' };
+    assert.deepEqual(guards.cleanSettingsPatch({ cookiesFilePath: 'C:\\old\\cookies.txt' }, withCookies, none), {
+      cookiesFilePath: 'C:\\old\\cookies.txt'
     });
-  });
-
-  test('cookies.txt tanıma: .txt uzantısı ve Netscape başlığı (BOM olabilir)', () => {
-    assert.equal(guards.looksLikeCookieFile('a\\cookies.txt', '# Netscape HTTP Cookie File\n.x.com'), true);
-    assert.equal(guards.looksLikeCookieFile('a\\cookies.txt', '\uFEFF# HTTP Cookie File\n'), true);
-    assert.equal(guards.looksLikeCookieFile('a\\cookies.txt', '[boot loader]'), false);
-    assert.equal(guards.looksLikeCookieFile('a\\VaultClip.exe', '# Netscape HTTP Cookie File'), false);
   });
 
   test('kütüphane yaması yalnız koleksiyonu değiştirir; dosya yolu asla', () => {

@@ -21,8 +21,7 @@ import {
   cleanSettingsPatch,
   isAllowedUserFile,
   isInsideDir,
-  isSafeExternalUrl,
-  looksLikeCookieFile
+  isSafeExternalUrl
 } from './guards';
 import { LocalBridgeServer } from './bridge';
 import { DownloadManager, getUniqueFilePath, moveFileSafe } from './downloader';
@@ -243,25 +242,7 @@ function applyLoginItem(openAtLogin: boolean): void {
 function registerIpcHandlers(): void {
   ipcMain.handle('settings:get', () => store.getSettings());
   // Paths the app's own dialogs returned this session: the only new paths settings:update accepts.
-  const picked = {
-    folders: new Set<string>(),
-    cookieFiles: new Set<string>(),
-    isCookieFile: (filePath: string) => {
-      try {
-        if (!path.isAbsolute(filePath) || !fs.statSync(filePath).isFile()) return false;
-        const fd = fs.openSync(filePath, 'r');
-        try {
-          const buf = Buffer.alloc(64);
-          const n = fs.readSync(fd, buf, 0, buf.length, 0);
-          return looksLikeCookieFile(filePath, buf.subarray(0, n).toString('utf-8'));
-        } finally {
-          fs.closeSync(fd);
-        }
-      } catch {
-        return false;
-      }
-    }
-  };
+  const picked = { folders: new Set<string>(), cookieFiles: new Set<string>() };
   ipcMain.handle('settings:update', (_e, rawPatch: unknown) => {
     const patch = cleanSettingsPatch(rawPatch, store.getSettings(), picked);
     const updated = store.updateSettings(patch);

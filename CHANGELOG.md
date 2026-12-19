@@ -16,7 +16,7 @@ The section for a version is used as its GitHub release notes (`app/scripts/rele
 - The global shortcut Ctrl+Shift+V. It took that key combination away from every other program while VaultClip ran in the tray, so "paste" in Windows Terminal and "paste as plain text" in browsers, Slack, Word and VS Code stopped working. To download links without opening the window, turn on "Download copied links" at the top of the app.
 
 ### Security
-- Settings and library changes coming from the app's window are now checked in the background process: unknown or malformed values are ignored, and the download folder and cookies file can only be changed through the app's own file dialogs (or to an existing cookies.txt).
+- Settings and library changes coming from the app's window are now checked in the background process: unknown or malformed values are ignored, and the download folder and cookies file can only be changed through the app's own file dialogs.
 - Electron 45.8.2 (latest security patch of the line).
 
 ## [1.2.1] - 2026-12-18

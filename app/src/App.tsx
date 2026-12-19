@@ -1494,6 +1494,7 @@ export default function App() {
                     className="input input-grow"
                     value={newCollection}
                     onChange={(e) => setNewCollection(e.target.value)}
+                    maxLength={60}
                     placeholder={t.newCollectionPlaceholder}
                   />
                   <button
@@ -1537,6 +1538,7 @@ export default function App() {
                     className="input input-grow"
                     value={ruleMatch}
                     onChange={(e) => setRuleMatch(e.target.value)}
+                    maxLength={100}
                     placeholder={t.ruleMatchPlaceholder}
                   />
                   <select

@@ -108,7 +108,7 @@ export function cleanTags(value: unknown): string[] {
 // its cookie jar back to that file at the end of a run) or overwrite `bridgePort`. Now: unknown keys
 // and wrong types are dropped, choices must be one of the known values, and the two paths are only
 // accepted when they came from the app's own file dialog this session (or are unchanged; the cookie
-// file may also be cleared, or be any file that already is a Netscape cookie file).
+// file may also be cleared).
 const PRESETS: readonly AppSettings['organizationPreset'][] = [
   'platform_creator_month',
   'platform_creator',
@@ -129,30 +129,51 @@ const BOOLEAN_SETTINGS = [
 export interface PickedPaths {
   folders: ReadonlySet<string>;
   cookieFiles: ReadonlySet<string>;
-  /** True when the file at this path is a cookies.txt (checked by the caller, which may read files). */
-  isCookieFile?: (filePath: string) => boolean;
 }
 
 function oneOf<T>(value: unknown, allowed: readonly T[]): value is T {
   return allowed.includes(value as T);
 }
 
-function cleanCollections(value: unknown): string[] | null {
-  if (!Array.isArray(value)) return null;
-  const names = value.map((c) => cleanCollection(c, '')).filter(Boolean);
-  return Array.from(new Set(names)).slice(0, 100);
+export const MAX_COLLECTION_NAME = 60;
+export const MAX_RULE_MATCH = 100;
+const MAX_LIST = 1000;
+
+// A list field is taken whole or not at all: one bad entry refuses the update and the stored list
+// stays as it was (nothing is silently cut or dropped). Entries already stored are accepted as they
+// are, so a long name from an older version never blocks the user's next edit.
+function cleanCollections(value: unknown, existing: readonly string[]): string[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_LIST) return null;
+  const names: string[] = [];
+  for (const c of value) {
+    if (typeof c !== 'string') return null;
+    if (existing.includes(c)) {
+      names.push(c);
+      continue;
+    }
+    const name = c.trim();
+    if (!name || name.length > MAX_COLLECTION_NAME) return null;
+    names.push(name);
+  }
+  return Array.from(new Set(names));
 }
 
-function cleanRules(value: unknown): CreatorRule[] | null {
-  if (!Array.isArray(value)) return null;
+function cleanRules(value: unknown, existing: readonly CreatorRule[]): CreatorRule[] | null {
+  if (!Array.isArray(value) || value.length > MAX_LIST) return null;
   const rules: CreatorRule[] = [];
-  for (const entry of value.slice(0, 200)) {
+  for (const entry of value) {
     const r = entry as Partial<CreatorRule> | null;
-    if (!r || typeof r.id !== 'string' || typeof r.match !== 'string' || typeof r.collection !== 'string') continue;
-    const match = r.match.trim().slice(0, 100);
-    const collection = cleanCollection(r.collection, '');
-    if (!match || !collection) continue;
-    rules.push({ id: r.id.slice(0, 40), match, collection });
+    if (!r || typeof r.id !== 'string' || typeof r.match !== 'string' || typeof r.collection !== 'string') return null;
+    const stored = existing.find((x) => x.id === r.id && x.match === r.match && x.collection === r.collection);
+    if (stored) {
+      rules.push({ ...stored });
+      continue;
+    }
+    const match = r.match.trim();
+    const collection = r.collection.trim();
+    if (!r.id || r.id.length > 40 || !match || match.length > MAX_RULE_MATCH) return null;
+    if (!collection || collection.length > MAX_COLLECTION_NAME) return null;
+    rules.push({ id: r.id, match, collection });
   }
   return rules;
 }
@@ -173,19 +194,16 @@ export function cleanSettingsPatch(patch: unknown, current: AppSettings, picked:
     const c = cleanCollection(p.defaultCollection, '');
     if (c) out.defaultCollection = c;
   }
-  const collections = p.collections === undefined ? null : cleanCollections(p.collections);
-  if (collections && collections.length > 0) out.collections = collections;
-  const rules = p.rules === undefined ? null : cleanRules(p.rules);
+  const collections = p.collections === undefined ? null : cleanCollections(p.collections, current.collections || []);
+  if (collections) out.collections = collections;
+  const rules = p.rules === undefined ? null : cleanRules(p.rules, current.rules || []);
   if (rules) out.rules = rules;
   if (typeof p.downloadRoot === 'string' && (p.downloadRoot === current.downloadRoot || picked.folders.has(p.downloadRoot))) {
     out.downloadRoot = p.downloadRoot;
   }
   if (
     typeof p.cookiesFilePath === 'string' &&
-    (p.cookiesFilePath === '' ||
-      p.cookiesFilePath === current.cookiesFilePath ||
-      picked.cookieFiles.has(p.cookiesFilePath) ||
-      Boolean(picked.isCookieFile?.(p.cookiesFilePath)))
+    (p.cookiesFilePath === '' || p.cookiesFilePath === current.cookiesFilePath || picked.cookieFiles.has(p.cookiesFilePath))
   ) {
     out.cookiesFilePath = p.cookiesFilePath;
   }
@@ -201,7 +219,3 @@ export function cleanLibraryPatch(patch: unknown): Partial<LibraryItem> {
   return collection ? { collection } : {};
 }
 
-// A Netscape cookies file (what browser export extensions and yt-dlp write) starts with this header.
-export function looksLikeCookieFile(filePath: string, firstBytes: string): boolean {
-  return /\.txt$/i.test(filePath) && /^# (Netscape )?HTTP Cookie File/.test(firstBytes.replace(/^\uFEFF/, ''));
-}
