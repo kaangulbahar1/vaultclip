@@ -231,3 +231,8 @@ Round 2 confirmed H1, H2, M2, M3 and L3 fixed and accepted "Inspiration" and the
 5. **Low, fixed:** an unexpected throw before `runJob`'s own `try` left the job queued, and the queue picked it again forever. Such a rejection now marks the job failed (`unknown`, with the message as detail). Unit test added.
 6. **Low, fixed:** `/watch.php?v=`, `/?v=` and `/e/<id>` (single-video forms yt-dlp knows) were refused. They are accepted, still with exact 11-character ids and the reserved names refused.
 7. **Low, fixed:** a direct `v.redd.it/<id>/DASH_720.mp4` link was refused. `v.redd.it` now accepts `/<id>` and `/<id>/<file>`; `redd.it` stays `/<id>` only.
+
+**Round 3:** no high or medium. One low (the test proxy parsed the `CONNECT` line from the first data chunk, which could be split) was fixed: the line is buffered until its newline.
+
+## D-044 · 2026-12-19 · QA 1.2.3: no P0/P1, release goes ahead
+An independent first-time-user pass (Sonnet, TR and EN, default size and 920x640, win-unpacked and Portable; `docs/qa/2026-12-19-v1.2.3.md`) found 0 P0, 0 P1, 1 P2, 4 P3, and confirmed all sprint 4 items. The P2 (a 60-character collection name widens the Library card's select) is the same kind of bug as VC-066 but on another card and older than this release; under RELEASE.md §3 a P2 goes to the backlog, so it is VC-070 for the next sprint rather than a late change to a tested build. The P3s are VC-071 (Retry on permanent errors), VC-072 (player height at the minimum window) and existing items. Portable first window in that pass: 8.0 s.
