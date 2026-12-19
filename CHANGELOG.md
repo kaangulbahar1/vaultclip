@@ -16,7 +16,7 @@ The section for a version is used as its GitHub release notes (`app/scripts/rele
 - `example.com` and `https://example.com` now get the same answer ("not supported"). The English empty state and the Turkish folder preview use their own language's placeholders (`@account / YYYY-MM`, `@hesap / YYYY-AA`).
 
 ### Changed
-- Portable version: opens about twice as fast. On the test machine the window appears after about 7-8 s instead of about 14 s. The Portable file is larger: 168 MB instead of 118 MB.
+- Portable version: opens about twice as fast. On the test machine the window appears after about 8 s instead of 14-18 s. The Portable file is larger: 168 MB instead of 118 MB.
 
 ## [1.2.2] - 2026-12-19
 
