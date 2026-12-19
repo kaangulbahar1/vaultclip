@@ -44,3 +44,4 @@ P0 bugs after a release: hotfix branch from the tag, same checklist in short for
 |---|---|---|---|
 | 0 | Process setup + hardening #1 | 2026-12-17 | v1.2.0 |
 | 1 | VC-051, VC-004, VC-002 | 2026-12-18 | v1.2.1 |
+| 2 | VC-053 (+VC-010), VC-054, VC-008 | 2026-12-19 | PRs open (not released) |

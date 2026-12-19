@@ -1,6 +1,25 @@
 # VaultClip — Durum
 
-**Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.2.0 (güvenlik sürümü: Electron 45, sertleştirme, eklenti düzeltmeleri).
+**Hedef:** X, Instagram ve TikTok videolarını tek tıkla düzenli klasörlere indiren, Windows'ta tek tıkla kurulup çalışan uygulama. Şu an: v1.2.1 yayında; sprint 2 PR'ları (VC-053, VC-008, VC-054) incelemede.
+
+## Sprint 2: PR'lar açık, yayın yok (2026-12-19)
+**Hedef:** backlog'un en üstündeki, Kaan gerektirmeyen 3 iş (D-024): VC-053 (+VC-010), VC-054, VC-008. Her biri kendi dalında; VC-008, VC-053'ün üstüne kurulu (aynı fonksiyon); belgeler ayrı PR'da (D-025). Yayın yok: Hermes birleştirir, sürümü keser. Sprint 3 = sertleştirme #2.
+
+- [x] **VC-053 + VC-010** (`fix/VC-053-ytdlp-temp`): yt-dlp artık `<userData>/tmp` ile çalışıyor, kullanıcının %TEMP%'ine hiç `_MEI*` düşmüyor. Öldürülen çalıştırmaların artıkları açılışta ve her çalıştırmadan sonra temizleniyor: yeniden adlandırma denemesi + en az yaş (D-026). `--version` 60 sn bekliyor, Ayarlar sürümü gösteriyor. Yolda bulunan: klasör adları onaltılık (`_MEI0000525c2`); yalnız rakam kabul eden desen çoğunu kaçırıyordu (kararsız bir e2e'den yakalandı).
+- [x] **VC-054** (`fix/VC-054-portable-relaunch`): Portable her açılışta kendi klasörüne açılıyor. İkinci açılış çalışan pencereye devredip 0 koduyla çıkıyor (eskiden sonsuza dek asılı kalıyordu: çalışan uygulamanın klasörünü silip üzerine yazmaya çalışıyordu). Kapanınca kalan ~250 MB, sonraki Portable açılışında siliniyor (15 sn ve 3 dk sonra) (D-027). Kabul ölçütü "5 sn'de çıkar" yerine "kendiliğinden 0 koduyla çıkar" oldu: her açılış 250 MB açıyor, 1.2.1'de de 33-38 sn. Hızlı açılış ayrı iş: VC-059.
+- [x] **VC-008** (`fix/VC-008-subtitle-retry`): altyazı dilleri `en,tr,en-orig`. Altyazı hatası bir kez altyazısız yeniden deneniyor, iş düşmüyor (D-028).
+- [x] Bağımsız inceleme: Codex, her dal için 2-3 tur (fark metni istemle verildi; Codex'in Windows kum havuzu git çalıştıramıyor). Gerçek bulgular düzeltildi, reddedilenler gerekçesiyle D-026..D-028'de. VC-008 son tur: bulgu yok.
+- [ ] PR'ları birleştirmek ve sürüm: Hermes (sıra: VC-053, VC-008, VC-054, belgeler).
+
+**Mikro etkileşim:** bu sprintte arayüz değişmedi (yalnız Ayarlar'daki sürüm satırı artık doluyor); yeni desen eklenmedi.
+
+**Test kanıtı (2026-12-19):**
+- VC-008 dalı (VC-053 dahil): lint ve typecheck temiz; `npm test` = vitest 83/83 + node 38/38. Smoke 7/7 (+1 yalnız-paket testi atlandı). `npm run test:e2e` 28/28: uygulama 18 + eski motor 1 + VC-053 2 + Edge eklentisi 7.
+- VC-053 dalı: lint ve typecheck temiz; vitest 71/71 + node 38/38; smoke 7/7. VC-053 e2e son düzeltmeden sonra art arda 3/3. Bu e2e eski kodda düşüyor (%TEMP%'te 2 yeni `_MEI`).
+- VC-054 dalı: dev e2e 26/26 (test 10 dahil); smoke 7/7; vitest + node yeşil. Gerçek Portable exe ile uygulama e2e iki kez 19/19: test 10 artık atlanmıyor, ikinci açılış 28-35 sn'de 0 koduyla çıkıyor; test 15'in özel TEMP geçici çözümü kaldırıldı. Sonda (son baş 1647da5 ile yeniden yapılan exe): kapat, hemen aç; pencere 27 sn'de geldi, önceki açılışın artığı 3 dk taramasıyla silindi (207 sn), %TEMP% temiz. Ölçüm: 1.2.1 Portable 36-38 sn, yeni 33 sn (pencereye kadar).
+- Bir kez açıklanamayan bir vitest hatası görüldü (3 Codex süreci paralel çalışırken); sonraki 17 çalıştırmada (9'u yük altında) tekrarlanmadı.
+
+**Test edilemeyen:** ikinci Portable açılışında pencerenin öne gelmesi (ekran yok; `second-instance` → `showMainWindow` mevcut kod, dev yapıda test 10 ile aynı yol); macOS'ta temizlik (Mac yok, D-006).
 
 ## Sprint 0 brief tekrar geldi (2026-12-19)
 Sprint 0 görevi (yalnız etiketten yayın, her PR'da CI, v1.1 işleri backlog'da, uygulama ikonu) yeniden gönderildi; hepsi zaten main'de. Hiçbir şey yeniden yapılmadı, karar D-023. İkon v1.2.1 Setup, Portable ve win-unpacked exe'lerinde gömülü (çıkarılıp bakıldı). Değişmeyen ağaçta testler tekrar koşuldu: lint + typecheck temiz, `npm test` = vitest 61/61 + node 38/38, `npm run test:e2e` = uygulama 18/18 + eski motor 1/1 + Edge eklentisi 7/7.
@@ -83,7 +102,7 @@ Proje artık Tier A sürecinde: `docs/PROCESS.md` (iş akışı), `docs/BACKLOG.
 **Bilinen:** eklentinin metinleri (Save, Connected, App Offline, açılır pencere) İngilizce; uygulama Türkçe. Sonraki iş: `chrome.i18n` ile tr/en.
 
 ## Sıradaki 3 adım
-1. VC-054 (P2): Portable ikinci açılışta asılı kalıyor, kapatıp hemen açınca pencere gelmiyor; kapanınca ~250 MB açılım klasörü kalıyor (QA F4).
-2. VC-053 (P2): yt-dlp her açılışta kullanıcının %TEMP%'ine `_MEI*` bırakıyor (~30 MB); sürüm sorgusu 4 sn'de öldürülüyor, Ayarlar sürümü göstermiyor (QA F3).
-3. VC-008 (P2): altyazı hatası tüm indirmeyi düşürüyor.
+1. Hermes: sprint 2 PR'larını incele ve birleştir (VC-053 → VC-008 → VC-054 → belgeler), sonra RELEASE.md ile v1.2.2.
+2. Sprint 3 = sertleştirme #2 (PROCESS.md §3): temizlik, özellik budama, ölçüm, güvenlik; VC-059 (Portable açılışı 33-38 sn) ölçümle birlikte.
+3. Sonra: VC-055..058 (QA 1.2.1 P3'leri), VC-013 (hız ve kalan süre).
 Kaan (para): kod imzalama (VC-001) değişmedi.
