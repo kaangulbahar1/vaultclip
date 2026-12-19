@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
+import net from 'node:net';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import {
@@ -22,6 +23,7 @@ import {
   probeMedia,
   typeAndSubmit,
   waitJob,
+  ytDlpProcessesUnder,
   EXTENSION_ORIGIN_HEADERS
 } from './lib/harness.mjs';
 
@@ -1186,5 +1188,112 @@ describe('VC-053: yt-dlp %TEMP% içine iz bırakmaz', () => {
       label: 'sonraki açılışın öldürülen çalıştırmanın _MEI klasörlerini silmesi'
     });
     assert.deepEqual(newUnpackDirsInTemp(startedAt), [], '%TEMP% içinde _MEI var');
+  });
+});
+
+// VC-065: no yt-dlp outlives the app. QA 1.2.2 F1 closed the window during a metadata fetch and two
+// yt-dlp.exe kept running for 8+ minutes. Deterministic and without social-site traffic: the app runs
+// with a proxy that accepts connections and never answers, so every yt-dlp run hangs (the start-up
+// self-update and the job's metadata fetch). The window is closed like a user would; then no yt-dlp
+// whose exe is in this profile may be left.
+describe('VC-065: kapanışta yt-dlp süreci kalmaz', () => {
+  let profile;
+  let appProc = null;
+  let cdp = null;
+  let tempBefore;
+  let blackhole;
+  const held = new Set();
+
+  before(async () => {
+    tempBefore = tempSnapshot();
+    profile = makeTempProfile('quitkill');
+    const exePath = path.join(profile.userData, 'bin', 'yt-dlp.exe');
+    fs.mkdirSync(path.dirname(exePath), { recursive: true });
+    const res = await fetch('https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe', { redirect: 'follow' });
+    if (!res.ok) throw new Error(`yt-dlp indirilemedi: ${res.status} ${res.statusText}`);
+    fs.writeFileSync(exePath, Buffer.from(await res.arrayBuffer()));
+    blackhole = net.createServer((socket) => {
+      held.add(socket);
+      socket.on('error', () => {});
+      socket.on('close', () => held.delete(socket));
+    });
+    await new Promise((resolve) => blackhole.listen(0, '127.0.0.1', resolve));
+  });
+
+  after(async () => {
+    try {
+      if (cdp) cdp.close();
+    } catch {
+      // yoksay
+    }
+    try {
+      if (appProc) await stopApp(appProc);
+    } catch {
+      // yoksay
+    }
+    // If the test failed, the orphans would lock the profile: end them so cleanup can run.
+    for (const p of profile ? ytDlpProcessesUnder(path.join(profile.userData, 'bin')) : []) {
+      spawnSync('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true });
+    }
+    for (const socket of held) socket.destroy();
+    if (blackhole) await new Promise((resolve) => blackhole.close(resolve));
+    cleanupProfile(profile);
+    assertNoTempGrowth(tempBefore);
+  });
+
+  test('Bilgi alınırken pencere kapanır: 10 sn içinde profilde hiç yt-dlp kalmaz', async () => {
+    const proxy = `http://127.0.0.1:${blackhole.address().port}`;
+    const launched = launchApp({
+      userData: profile.userData,
+      cdpPort: 39306,
+      env: { HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ALL_PROXY: proxy, NO_PROXY: '' }
+    });
+    appProc = launched.proc;
+    cdp = await Cdp.connectPage(
+      39306,
+      (target) => target.type === 'page' && typeof target.url === 'string' && target.url.includes('index.html')
+    );
+    await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('textarea.textarea-url'))`), {
+      timeoutMs: 15000,
+      intervalMs: 100,
+      label: 'indirme arayüzünün hazır olması'
+    });
+    const url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+    await typeAndSubmit(cdp, url);
+
+    const bin = path.join(profile.userData, 'bin');
+    // The job waits for the start-up self-update (it hangs too, until yt-dlp's own socket timeout),
+    // then starts its metadata run. Wait until that run is alive with both of its processes.
+    let seen = [];
+    await waitFor(
+      () => {
+        seen = ytDlpProcessesUnder(bin);
+        const metadata = seen.filter((p) => p.cmd.includes('--dump-single-json'));
+        return metadata.length >= 2;
+      },
+      { timeoutMs: 150000, intervalMs: 1000, label: 'iş için çalışan yt-dlp (bilgi alma, iki süreç)' }
+    );
+    const jobs = await cdp.evaluate('window.vaultclip.getJobs()');
+    assert.equal(jobs.find((j) => j.url === url)?.status, 'fetching_info');
+    console.log(`Kapanıştan önce yt-dlp: ${seen.map((p) => `${p.pid}<-${p.ppid}`).join(', ')}`);
+
+    const stopped = await stopApp(appProc, { closeWindow: cdp });
+    cdp = null;
+    assert.equal(stopped.graceful, true, 'uygulama pencere kapanınca kendisi çıkmalı (zorla kapatma değil)');
+    appProc = null;
+
+    let left = [];
+    try {
+      await waitFor(
+        () => {
+          left = ytDlpProcessesUnder(bin);
+          return left.length === 0;
+        },
+        { timeoutMs: 10000, intervalMs: 500, label: 'kapanıştan sonra sıfır yt-dlp' }
+      );
+    } catch (err) {
+      err.message += ` | kalan: ${JSON.stringify(left)}`;
+      throw err;
+    }
   });
 });

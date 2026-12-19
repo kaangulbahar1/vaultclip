@@ -37,6 +37,7 @@ export function detectPlatform(rawUrl: string): Platform {
     if (
       host === 'reddit.com' ||
       host === 'redd.it' ||
+      host === 'v.redd.it' ||
       host === 'old.reddit.com' ||
       host.endsWith('.reddit.com')
     ) {
@@ -63,10 +64,18 @@ export function isSupportedSocialUrl(rawUrl: string): boolean {
       return /\/video\/\d+/.test(u.pathname) || u.hostname.startsWith('vm.') || u.hostname.startsWith('vt.');
     }
     if (platform === 'youtube') {
-      return /\/shorts\/[A-Za-z0-9_-]+/.test(u.pathname) || u.searchParams.has('v') || u.hostname.includes('youtu.be');
+      // One video only (VC-065): a channel, @handle, playlist or home page makes yt-dlp read the whole
+      // list. `watch?v=…&list=…` is one video (yt-dlp runs with --no-playlist).
+      const host = u.hostname.toLowerCase();
+      if (host === 'youtu.be') return /^\/[A-Za-z0-9_-]{6,}/.test(u.pathname);
+      if (u.pathname === '/watch') return /^[A-Za-z0-9_-]{6,}$/.test(u.searchParams.get('v') || '');
+      return /^\/(shorts|live|embed|v)\/[A-Za-z0-9_-]{6,}/.test(u.pathname);
     }
     if (platform === 'reddit') {
-      return /\/comments\/[A-Za-z0-9]+/.test(u.pathname) || u.hostname.includes('redd.it');
+      // A post (`/comments/<id>`, a share link `/r/<sub>/s/<id>`, a redd.it short link), not a subreddit or user page.
+      const host = u.hostname.toLowerCase();
+      if (host === 'redd.it' || host === 'v.redd.it') return /^\/[A-Za-z0-9]+/.test(u.pathname);
+      return /\/comments\/[A-Za-z0-9]+/.test(u.pathname) || /^\/r\/[A-Za-z0-9_]+\/s\/[A-Za-z0-9]+/.test(u.pathname);
     }
     return false;
   } catch {
@@ -83,6 +92,12 @@ export function normalizeLinkToken(token: string): string | null {
   if (!cleaned) return null;
   if (/^https?:\/\//i.test(cleaned)) return cleaned;
   if (/^(www\.|m\.|mobile\.|vm\.|vt\.)?(x\.com|twitter\.com|tiktok\.com|instagram\.com|youtube\.com|youtu\.be|reddit\.com)\//i.test(cleaned)) {
+    return `https://${cleaned}`;
+  }
+  // Any other bare `domain.tld[/path]` is a link too, so `example.com` and `https://example.com` get the
+  // same answer ("not supported", VC-067). The top-level part must be letters only: `v1.2.2` and
+  // `video.mp4` stay plain text; `a@b.com` has a character no host has.
+  if (/^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}(?::\d{1,5})?(?:[/?#]\S*)?$/i.test(cleaned)) {
     return `https://${cleaned}`;
   }
   return null;
@@ -109,10 +124,7 @@ export function checkLinks(text: string): { checks: LinkCheck[]; hasNonLinkText:
     let status: LinkCheck['status'];
     if (platform === 'other') {
       status = 'unsupported_site';
-    } else if (
-      (platform === 'twitter' || platform === 'instagram' || platform === 'tiktok') &&
-      !isSupportedSocialUrl(url)
-    ) {
+    } else if (!isSupportedSocialUrl(url)) {
       status = 'not_a_video';
     } else {
       status = 'ok';
@@ -131,6 +143,13 @@ export function checkLinks(text: string): { checks: LinkCheck[]; hasNonLinkText:
 export function bridgeLanguage(browserLanguage: unknown, appLanguage: 'tr' | 'en'): 'tr' | 'en' {
   if (typeof browserLanguage !== 'string' || !browserLanguage.trim()) return appLanguage;
   return /^tr(?:[-_]|$)/i.test(browserLanguage.trim()) ? 'tr' : 'en';
+}
+
+/** The reason for a link to a profile, channel, playlist or home page (app warning, bridge, enqueue). */
+export function notAVideoText(language: 'tr' | 'en'): string {
+  return language === 'tr'
+    ? 'Bu link bir videoya gitmiyor. Profil, kanal, oynatma listesi ya da ana sayfa değil, videonun kendi linkini kopyala.'
+    : "This link doesn't point to a video. Copy the video's own link, not a profile, channel, playlist or home page.";
 }
 
 /**
@@ -160,9 +179,7 @@ export function linkProblem(rawUrl: string, language: 'tr' | 'en'): string | nul
       : `This link isn't supported: ${host}. VaultClip downloads X, TikTok and Instagram videos.`;
   }
   if (status === 'not_a_video') {
-    return tr
-      ? 'Bu link bir videoya gitmiyor. Profil ya da ana sayfa değil, videonun kendi linkini kopyala.'
-      : "This link doesn't point to a video. Copy the video's own link, not a profile or home page.";
+    return notAVideoText(language);
   }
   return null;
 }

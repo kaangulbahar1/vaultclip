@@ -1,5 +1,5 @@
 import { app } from 'electron';
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,6 +9,7 @@ import { AppSettings, DownloadFormat, EngineStatus } from '../shared/types';
 import { createLineBuffer, extractHashtags, isThumbnailFile, parseVttToText } from './parse';
 import { buildDownloadArgs, isSubtitleFailureLine } from './ytdlpArgs';
 import { IN_SESSION_MIN_AGE_MS, STARTUP_MIN_AGE_MS, sweepUnpackDirs, ytDlpEnv, ytDlpTempDir } from './ytdlpTemp';
+import { AppQuittingError, YtDlpProcesses } from './ytdlpProcesses';
 
 const execFileAsync = promisify(execFile);
 
@@ -50,7 +51,12 @@ export function findChecksum(sums: string, assetName: string): string | null {
   return null;
 }
 
+// The metadata run of one link: a timeout ends the whole yt-dlp tree (VC-065).
+const METADATA_TIMEOUT_MS = 30000;
+
 export class DownloadEngine {
+  // Every yt-dlp process (version, self-update, metadata, download); main.ts ends them all at quit.
+  readonly processes = new YtDlpProcesses();
   private installing = false;
   private installPromise: Promise<EngineStatus> | null = null;
   private lastInstallError: string | null = null;
@@ -212,9 +218,8 @@ export class DownloadEngine {
     if (this.versionProbe && this.versionProbe.key === key) return this.versionProbe.promise;
     const promise = (async () => {
       try {
-        const { stdout } = await execFileAsync(ytDlpPath, ['--version'], {
-          timeout: VERSION_TIMEOUT_MS,
-          windowsHide: true,
+        const { stdout } = await this.processes.run(ytDlpPath, ['--version'], {
+          timeoutMs: VERSION_TIMEOUT_MS,
           env: this.ytDlpEnv()
         });
         const version = stdout.trim() || null;
@@ -339,9 +344,9 @@ export class DownloadEngine {
   updateYtDlpSilently(): void {
     const localPath = this.getLocalYtDlpPath();
     if (!fs.existsSync(localPath)) return;
-    let child: ReturnType<typeof spawn>;
+    let child: ReturnType<YtDlpProcesses['spawn']>;
     try {
-      child = spawn(localPath, ['-U'], { windowsHide: true, stdio: 'ignore', env: this.ytDlpEnv() });
+      child = this.processes.spawn(localPath, ['-U'], { stdio: 'ignore', env: this.ytDlpEnv() });
     } catch {
       return;
     }
@@ -386,17 +391,18 @@ export class DownloadEngine {
     ];
 
     const runYtDlp = () =>
-      execFileAsync(ytDlpPath, args, {
-        timeout: 30000,
+      this.processes.run(ytDlpPath, args, {
+        timeoutMs: METADATA_TIMEOUT_MS,
         maxBuffer: 10 * 1024 * 1024,
-        windowsHide: true,
         env: this.ytDlpEnv()
       });
 
     let stdout: string;
     try {
       ({ stdout } = await runYtDlp());
-    } catch {
+    } catch (err) {
+      // No second try while the app quits: it would start a process the quit no longer sees.
+      if (err instanceof AppQuittingError || this.processes.isStopping) throw err;
       await new Promise<void>((resolve) => setTimeout(resolve, 1000));
       ({ stdout } = await runYtDlp());
     } finally {
@@ -480,7 +486,13 @@ export class DownloadEngine {
     let subtitleFailure = false;
     const run = (args: string[]) =>
       new Promise<void>((resolve, reject) => {
-        const child = spawn(ytDlpPath, args, { windowsHide: true, env: this.ytDlpEnv() });
+        let child: ReturnType<YtDlpProcesses['spawn']>;
+        try {
+          child = this.processes.spawn(ytDlpPath, args, { env: this.ytDlpEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+        } catch (e) {
+          reject(e);
+          return;
+        }
         let stderrTail = '';
         subtitleFailure = false;
 
@@ -498,9 +510,9 @@ export class DownloadEngine {
           if (isSubtitleFailureLine(line)) subtitleFailure = true;
         });
 
-        child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
+        child.stdout?.on('data', (chunk: Buffer) => out.push(chunk));
 
-        child.stderr.on('data', (chunk: Buffer) => {
+        child.stderr?.on('data', (chunk: Buffer) => {
           stderrTail = (stderrTail + chunk.toString('utf-8')).slice(-2000);
           err.push(chunk);
         });
@@ -512,6 +524,8 @@ export class DownloadEngine {
           this.sweepAfterRun();
           if (code === 0) {
             resolve();
+          } else if (this.processes.isStopping) {
+            reject(new AppQuittingError());
           } else {
             const cleanErr = stderrTail.trim() || `yt-dlp exited with code ${code}`;
             reject(new Error(cleanErr));
@@ -522,7 +536,7 @@ export class DownloadEngine {
     try {
       await run(argsFor(true));
     } catch (err) {
-      if (!subtitleFailure) throw err;
+      if (!subtitleFailure || this.processes.isStopping) throw err;
       // A subtitle failed (VC-008): the video matters, the transcript does not. One more run without
       // subtitles. Start clean so no half-written file of the first run is taken for the result;
       // the staging dir is this job's own (<downloadRoot>/.tmp/<jobId>, downloader.ts).

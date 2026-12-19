@@ -260,6 +260,28 @@ export function launchApp({ userData, cdpPort, env } = {}) {
   return spawnLogged(exe, args, env);
 }
 
+// yt-dlp.exe processes whose exe lives under `dir` (a test profile's bin folder): [{ pid, ppid, cmd }].
+// Each run is two of them (PyInstaller: the started exe and the program it unpacked; VC-065).
+export function ytDlpProcessesUnder(dir) {
+  const res = spawnSync(
+    'powershell',
+    [
+      '-NoProfile',
+      '-Command',
+      "[Console]::OutputEncoding = [Text.Encoding]::UTF8; @(Get-CimInstance Win32_Process -Filter \"Name='yt-dlp.exe'\" | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine) | ConvertTo-Json -Compress"
+    ],
+    { encoding: 'utf-8', windowsHide: true }
+  );
+  if (res.status !== 0) throw new Error(`süreç listesi okunamadı: ${res.stderr}`);
+  const text = (res.stdout || '').trim();
+  if (!text) return [];
+  const list = [JSON.parse(text)].flat().filter(Boolean);
+  const root = path.resolve(dir).toLowerCase() + path.sep;
+  return list
+    .filter((p) => typeof p.ExecutablePath === 'string' && path.resolve(p.ExecutablePath).toLowerCase().startsWith(root))
+    .map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, cmd: p.CommandLine || '' }));
+}
+
 // Stops a process and everything it started. On Windows the whole tree is killed while the parent
 // is still alive: killing only the parent (the old proc.kill()) left yt-dlp running as an orphan
 // that held its files open, and with the Portable exe the parent is only the self-extracting stub.

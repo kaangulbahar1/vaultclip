@@ -69,3 +69,27 @@ export function createLineBuffer(onLine: (line: string) => void): { push(chunk: 
     }
   };
 }
+
+/**
+ * Turns yt-dlp's per-file percentages into one bar that never goes back (VC-058). yt-dlp restarts at
+ * 0 % for every file of a job (video stream, then audio stream; a subtitle; the VC-008 re-run), so a
+ * drop means the next file started. The first file fills up to 75 % of the bar, every later file
+ * 75 % of what is left, so the bar keeps moving and never passes 100. Returns 0-100.
+ */
+export function createProgressTracker(): (percent: number) => number {
+  const SHARE = 0.75;
+  let base = 0;
+  let span = 100 * SHARE;
+  let lastRaw = 0;
+  let shown = 0;
+  return (percent: number) => {
+    const raw = Math.min(100, Math.max(0, Number.isFinite(percent) ? percent : 0));
+    if (raw < lastRaw) {
+      base = shown;
+      span = (100 - base) * SHARE;
+    }
+    lastRaw = raw;
+    shown = Math.max(shown, Math.min(100, base + (span * raw) / 100));
+    return shown;
+  };
+}

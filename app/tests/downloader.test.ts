@@ -291,4 +291,47 @@ describe('DownloadManager', () => {
     expect(engine.extractFrame.mock.calls[0][1]).toBe(expectedThumb);
     expect(item.thumbnailPath).toBe(expectedThumb);
   });
+
+  it('refuses a YouTube channel or playlist link without starting yt-dlp (VC-065)', () => {
+    const store = createFakeStore(tmpDir);
+    const engine = createFakeEngine(makeMeta('1'), false);
+    const manager = new DownloadManager(store, engine as unknown as DownloadEngine, path.join(tmpDir, 'thumbs'));
+
+    for (const url of ['https://www.youtube.com/@mkbhd', 'https://www.youtube.com/playlist?list=PL1', 'https://www.reddit.com/r/videos/']) {
+      const job = manager.enqueue({ url, source: 'clipboard' });
+      expect(job.status).toBe('failed');
+      expect(job.errorCode).toBe('not_a_video');
+      expect(job.error).toMatch(/videoya gitmiyor/);
+    }
+    const other = manager.enqueue({ url: 'https://example.com/a', source: 'app' });
+    expect(other.errorCode).toBe('unsupported_site');
+    const bad = manager.enqueue({ url: 'ftp://example.com/a', source: 'app' });
+    expect(bad.errorCode).toBe('invalid_url');
+    expect(engine.downloadToDir).not.toHaveBeenCalled();
+  });
+
+  it('progress never goes back while yt-dlp restarts per stream, and a failure keeps its code (VC-058, VC-068)', async () => {
+    const store = createFakeStore(tmpDir);
+    const engine = createFakeEngine(makeMeta('2000'), false);
+    const seen: number[] = [];
+    engine.downloadToDir.mockImplementationOnce(
+      async (_u: string, _d: string, _f: string, _s: unknown, onProgress: (p: number) => void) => {
+        for (const p of [10, 41, 100, 0, 30, 100]) onProgress(p);
+        throw new Error('ERROR: [twitter] 1: No video could be found in this tweet');
+      }
+    );
+    const manager = new DownloadManager(store, engine as unknown as DownloadEngine, path.join(tmpDir, 'thumbs'));
+    manager.subscribe(() => {
+      const j = manager.getJobs()[0];
+      if (j && j.status === 'downloading') seen.push(j.progress);
+    });
+    const queued = manager.enqueue({ url: 'https://x.com/a/status/2000', source: 'app' });
+    const job = await waitForJob(manager, queued.id);
+
+    expect(seen.length).toBeGreaterThan(3);
+    expect(seen.every((v, i) => i === 0 || v >= seen[i - 1])).toBe(true);
+    expect(job.status).toBe('failed');
+    expect(job.errorCode).toBe('no_video');
+    expect(job.error).toBe('Bu gönderide video yok.');
+  });
 });

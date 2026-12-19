@@ -114,6 +114,14 @@ describe('VaultClip smoke (ağsız)', () => {
     });
     assert.equal(profile.status, 400);
     assert.match((await profile.json()).error, /videoya gitmiyor/);
+    // VC-065: a YouTube channel would make yt-dlp read the whole channel.
+    const channel = await fetch(`${base}/download`, {
+      method: 'POST',
+      headers: { 'Sec-Fetch-Site': 'none', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://www.youtube.com/@mkbhd', lang: 'en-US' })
+    });
+    assert.equal(channel.status, 400);
+    assert.match((await channel.json()).error, /channel/);
     const popupUrl = await fetch(`${base}/download`, {
       method: 'POST',
       headers: { 'Sec-Fetch-Site': 'none', 'Content-Type': 'application/json' },
@@ -142,7 +150,13 @@ describe('VaultClip smoke (ağsız)', () => {
       cdp.evaluate(`(() => { const el = document.querySelector('.input-error'); return el ? el.innerText : ''; })()`);
     const cases = [
       ['https://example.com/foo', 'desteklenmiyor'],
+      // VC-067: the same site without https gets the same answer.
+      ['example.com', 'desteklenmiyor: example.com'],
       ['https://x.com/naval', 'videoya gitmiyor'],
+      // VC-065: YouTube channel, @handle and playlist links are refused like profiles.
+      ['https://www.youtube.com/@mkbhd', 'kanal, oynatma listesi'],
+      ['https://www.youtube.com/channel/UCBJycsmduvYEL83R_U4JriQ', 'videoya gitmiyor'],
+      ['https://www.youtube.com/playlist?list=PL590L5WQmH8fJ54F369BLDSqIwcs-TCfs', 'videoya gitmiyor'],
       ['merhaba dünya', 'link değil']
     ];
     for (const [text, expected] of cases) {
@@ -234,10 +248,123 @@ describe('VaultClip smoke (ağsız)', () => {
     await waitFor(async () => /Kütüphane/.test(await tabsText()), { timeoutMs: 15000, label: 'Türkçe sekmeler' });
   });
 
+  // VC-066: a long collection name pushed the rule row's select and Add button out of the card
+  // (QA 1.2.2 F2). Geometry at the default size, the size QA saw (1008) and the minimum (920).
+  test('8. Uzun koleksiyon adı Ayarlar kartını taşırmaz (60 karakter, 1180/1008/920 px)', async () => {
+    await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[2].click()`);
+    await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('.rule-add-row'))`), { timeoutMs: 5000, label: 'kural satırı' });
+    const longNames = ['A'.repeat(60), 'Çok uzun bir koleksiyon adı, tam altmış karakter olsun diye!!'.slice(0, 60)];
+    for (const name of longNames) {
+      assert.equal(name.length, 60);
+      await cdp.evaluate(`(() => {
+        const field = [...document.querySelectorAll('.field')].find((f) => f.querySelector('.collection-chips'));
+        const input = field.querySelector('input');
+        input.focus();
+        input.select();
+        return true;
+      })()`);
+      await cdp.send('Input.insertText', { text: name });
+      await cdp.evaluate(`[...document.querySelectorAll('.field')].find((f) => f.querySelector('.collection-chips')).querySelector('button').click()`);
+      await waitFor(() => cdp.evaluate(`[...document.querySelectorAll('.rule-add-select option')].some((o) => o.value === ${JSON.stringify(name)})`), {
+        timeoutMs: 5000,
+        label: `koleksiyon eklendi: ${name.slice(0, 10)}…`
+      });
+    }
+    // The rule select shows the longest name (the worst case).
+    await cdp.evaluate(`(() => {
+      const sel = document.querySelector('.rule-add-select');
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+      setter.call(sel, ${JSON.stringify(longNames[0])});
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`);
+    const measure = () =>
+      cdp.evaluate(`(() => {
+        const row = document.querySelector('.rule-add-row');
+        const card = row.closest('.card');
+        const c = card.getBoundingClientRect();
+        const inside = (el) => { const r = el.getBoundingClientRect(); return r.left >= c.left - 0.5 && r.right <= c.right + 0.5 && r.width > 0; };
+        const chips = [...document.querySelectorAll('.collection-chip')];
+        return {
+          select: inside(row.querySelector('select')),
+          add: inside(row.querySelector('button')),
+          input: inside(row.querySelector('input')),
+          chips: chips.every(inside),
+          pageFits: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          selectValue: row.querySelector('select').value.length
+        };
+      })()`);
+    try {
+      for (const width of [1180, 1008, 920]) {
+        await cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false });
+        await new Promise((r) => setTimeout(r, 150));
+        const m = await measure();
+        assert.deepEqual(
+          { select: m.select, add: m.add, input: m.input, chips: m.chips, pageFits: m.pageFits },
+          { select: true, add: true, input: true, chips: true, pageFits: true },
+          `${width} px: kural satırı kartın içinde olmalı ${JSON.stringify(m)}`
+        );
+        assert.equal(m.selectValue, 60, 'seçim kutusu uzun adı göstermeli');
+      }
+    } finally {
+      await cdp.send('Emulation.clearDeviceMetricsOverride');
+    }
+  });
+
+  // VC-068: a failed row follows a language switch made in Settings (no reload). VC-067: the empty-state
+  // example path and the preset preview use the UI language's words.
+  test('9. Dil değişince hatalı satır ve örnek yollar yeni dilde (yeniden yüklemeden)', async () => {
+    const setLanguage = async (lang) => {
+      await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[2].click()`);
+      await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('.settings-grid'))`), { timeoutMs: 5000, label: 'ayarlar' });
+      await cdp.evaluate(`(() => {
+        const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'en') && [...s.options].some((o) => o.value === 'tr'));
+        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+        setter.call(sel, ${JSON.stringify(lang)});
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      })()`);
+      await waitFor(async () => (await cdp.evaluate('window.vaultclip.getSettings()')).language === lang, { timeoutMs: 5000, label: `dil ${lang}` });
+    };
+    const previewText = () => cdp.evaluate(`document.querySelector('.settings-grid').innerText`);
+    const downloadTab = async () => {
+      await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[0].click()`);
+      await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('textarea.textarea-url'))`), { timeoutMs: 5000, label: 'indir sekmesi' });
+    };
+
+    // Empty state first (no job rows yet in this profile).
+    await setLanguage('en');
+    assert.match(await previewText(), /@account/, 'EN önizleme @account göstermeli');
+    await downloadTab();
+    const enEmpty = await cdp.evaluate(`(document.querySelector('.empty-steps') || {}).innerText || ''`);
+    assert.match(enEmpty, /@account › YYYY-MM/, `EN boş durum örneği: ${enEmpty}`);
+    assert.doesNotMatch(enEmpty, /@hesap|YYYY-AA/);
+    await setLanguage('tr');
+    assert.match(await previewText(), /@hesap/, 'TR önizleme @hesap göstermeli');
+    assert.doesNotMatch(await previewText(), /@creator/);
+    await downloadTab();
+    const trEmpty = await cdp.evaluate(`(document.querySelector('.empty-steps') || {}).innerText || ''`);
+    assert.match(trEmpty, /@hesap › YYYY-AA/, `TR boş durum örneği: ${trEmpty}`);
+
+    // A failed job without any network: the main process refuses a channel link itself (last gate).
+    const job = await cdp.evaluate(`window.vaultclip.enqueue({ url: 'https://www.youtube.com/@mkbhd', source: 'app' })`);
+    assert.equal(job.status, 'failed');
+    assert.equal(job.errorCode, 'not_a_video');
+    const rowError = () => cdp.evaluate(`(document.querySelector('.job-row[data-status="failed"] .job-error') || {}).innerText || ''`);
+    await waitFor(async () => /videoya gitmiyor/.test(await rowError()), { timeoutMs: 5000, label: 'TR hata satırı' });
+    await setLanguage('en');
+    await downloadTab();
+    await waitFor(async () => /doesn't point to a video/.test(await rowError()), { timeoutMs: 5000, label: 'EN hata satırı (yeniden yüklemeden)' });
+    await setLanguage('tr');
+    await downloadTab();
+    await waitFor(async () => /videoya gitmiyor/.test(await rowError()), { timeoutMs: 5000, label: 'TR hata satırı geri' });
+    await cdp.evaluate('window.vaultclip.clearFinishedJobs()');
+  });
+
   // VC-004: the Portable exe unpacks resources into a temp dir and deletes it when the app closes, so the
   // extension the user loaded from resources/extension vanished. Packaged builds keep a copy in userData.
   test(
-    '8. Paket: eklenti klasörü userData içinde, uygulama kapanınca da kalır ve Edge yükler',
+    '10. Paket: eklenti klasörü userData içinde, uygulama kapanınca da kalır ve Edge yükler',
     { skip: process.env.VAULTCLIP_EXE ? undefined : 'yalnız paketlenmiş uygulamada (VAULTCLIP_EXE)' },
     async () => {
       const extDir = path.join(profile.userData, 'extension');
