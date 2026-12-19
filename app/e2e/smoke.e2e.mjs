@@ -354,6 +354,12 @@ describe('VaultClip smoke (ağsız)', () => {
     assert.equal(job.errorCode, 'not_a_video');
     const rowError = () => cdp.evaluate(`(document.querySelector('.job-row[data-status="failed"] .job-error') || {}).innerText || ''`);
     await waitFor(async () => /videoya gitmiyor/.test(await rowError()), { timeoutMs: 5000, label: 'TR hata satırı' });
+    // VC-071: a refused link can never succeed, so the failed row offers Remove only (no Retry).
+    const rowButtons = () =>
+      cdp.evaluate(`Array.from(document.querySelectorAll('.job-row[data-status="failed"] .job-actions button')).map((b) => b.innerText.trim())`);
+    const permanentButtons = await rowButtons();
+    assert.equal(permanentButtons.length, 1, `kalıcı hatada yalnız Kaldır olmalı: ${JSON.stringify(permanentButtons)}`);
+    assert.doesNotMatch(permanentButtons[0], /Tekrar dene/);
     await setLanguage('en');
     await downloadTab();
     await waitFor(async () => /doesn't point to a video/.test(await rowError()), { timeoutMs: 5000, label: 'EN hata satırı (yeniden yüklemeden)' });

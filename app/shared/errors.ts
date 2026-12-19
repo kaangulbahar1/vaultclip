@@ -38,6 +38,14 @@ export function isJobErrorCode(value: unknown): value is JobErrorCode {
   return typeof value === 'string' && (JOB_ERROR_CODES as readonly string[]).includes(value);
 }
 
+/** Codes where pressing Retry can never succeed (refused link, post without video); Remove stays. */
+const PERMANENT_ERROR_CODES: readonly JobErrorCode[] = ['no_video', 'unsupported_site', 'not_a_video', 'invalid_url'];
+
+/** True when a failed row should offer Retry. Decided by the stable code, never by the localized text. */
+export function canRetryJob(errorCode: unknown): boolean {
+  return !(isJobErrorCode(errorCode) && PERMANENT_ERROR_CODES.includes(errorCode));
+}
+
 /** Sorts raw yt-dlp/engine output into one of the codes above (rules in order, first match wins). */
 export function classifyError(raw: string): JobErrorCode {
   const lower = raw.toLowerCase();
