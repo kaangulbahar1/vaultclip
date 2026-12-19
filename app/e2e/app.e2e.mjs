@@ -352,10 +352,12 @@ describe('VaultClip uygulama uçtan uca', () => {
     }
   });
 
-  // VC-054: a second Portable launch never exits (pre-existing, same on v1.2.0), so the single-instance
-  // handoff cannot be checked with the Portable exe; it runs on the dev build and win-unpacked (D-021).
   const isPortable = /Portable-[^\\/]*\.exe$/i.test(process.env.VAULTCLIP_EXE || '');
-  test('10. Tek kopya', { skip: isPortable ? 'Portable exe: VC-054' : undefined }, async () => {
+  // The Portable exe unpacks the whole app (~250 MB) on every launch before the app starts and hands
+  // over to the running instance (measured 33-38 s on the dev machine, the same as 1.2.1), so it gets
+  // longer. Up to 1.2.1 this second launch never exited (VC-054).
+  const secondExitMs = isPortable ? 120000 : 20000;
+  test('10. Tek kopya', async () => {
     const launched = launchApp({ userData: profile.userData });
     secondProc = launched.proc;
     const exited = await new Promise((resolve) => {
@@ -366,16 +368,18 @@ describe('VaultClip uygulama uçtan uca', () => {
         clearTimeout(timer);
         resolve(value);
       };
-      const timer = setTimeout(() => finish(false), 20000);
+      const timer = setTimeout(() => finish(false), secondExitMs);
       secondProc.once('exit', () => finish(true));
       secondProc.once('error', () => finish(false));
       if (secondProc.exitCode !== null) finish(true);
     });
+    // A launch that hands over quits normally (exit code 0, also through the Portable stub).
+    if (exited) assert.equal(secondProc.exitCode, 0, `ikinci kopyanın çıkış kodu: ${secondProc.exitCode}`);
 
     if (!exited) {
       await stopApp(secondProc);
       throw new Error(
-        `İkinci kopya 20 sn içinde kendiliğinden çıkmadı. Loglar: ${launched.logs.join('')}`
+        `İkinci kopya ${secondExitMs / 1000} sn içinde kendiliğinden çıkmadı. Loglar: ${launched.logs.join('')}`
       );
     }
 
@@ -633,10 +637,7 @@ describe('VaultClip uygulama uçtan uca', () => {
       env: {
         HTTPS_PROXY: 'http://127.0.0.1:9',
         HTTP_PROXY: 'http://127.0.0.1:9',
-        ALL_PROXY: 'http://127.0.0.1:9',
-        // Two Portable instances at once share one unpack dir in TEMP and the second hangs (VC-054);
-        // this second, concurrent instance unpacks into its own profile instead.
-        ...(isPortable ? { TEMP: offlineProfile.tempDir, TMP: offlineProfile.tempDir } : {})
+        ALL_PROXY: 'http://127.0.0.1:9'
       }
     });
     const offlineProc = launched.proc;
