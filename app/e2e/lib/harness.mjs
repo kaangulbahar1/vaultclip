@@ -270,9 +270,9 @@ export function ytDlpProcessesUnder(dir) {
       '-Command',
       "[Console]::OutputEncoding = [Text.Encoding]::UTF8; @(Get-CimInstance Win32_Process -Filter \"Name='yt-dlp.exe'\" | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine) | ConvertTo-Json -Compress"
     ],
-    { encoding: 'utf-8', windowsHide: true }
+    { encoding: 'utf-8', windowsHide: true, timeout: 30000 }
   );
-  if (res.status !== 0) throw new Error(`süreç listesi okunamadı: ${res.stderr}`);
+  if (res.status !== 0) throw new Error(`süreç listesi okunamadı: ${res.error ? res.error.message : res.stderr}`);
   const text = (res.stdout || '').trim();
   if (!text) return [];
   const list = [JSON.parse(text)].flat().filter(Boolean);

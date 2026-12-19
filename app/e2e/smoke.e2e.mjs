@@ -326,7 +326,7 @@ describe('VaultClip smoke (ağsız)', () => {
       })()`);
       await waitFor(async () => (await cdp.evaluate('window.vaultclip.getSettings()')).language === lang, { timeoutMs: 5000, label: `dil ${lang}` });
     };
-    const previewText = () => cdp.evaluate(`document.querySelector('.settings-grid').innerText`);
+    const previewText = () => cdp.evaluate(`document.querySelector('.preset-preview').innerText`);
     const downloadTab = async () => {
       await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[0].click()`);
       await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('textarea.textarea-url'))`), { timeoutMs: 5000, label: 'indir sekmesi' });

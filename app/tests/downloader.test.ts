@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppSettings, DownloadJob, LibraryItem } from '../shared/types';
 import type { DownloadEngine, VideoMetadata } from '../electron/engine';
 import { DownloadManager, findExistingDownload } from '../electron/downloader';
+import { AppQuittingError } from '../electron/ytdlpProcesses';
 import type { AppStore } from '../electron/store';
 
 interface FakeStore extends AppStore {
@@ -333,5 +334,32 @@ describe('DownloadManager', () => {
     expect(job.status).toBe('failed');
     expect(job.errorCode).toBe('no_video');
     expect(job.error).toBe('Bu gönderide video yok.');
+  });
+
+  it('at quit: no direct-download fallback and no queued job starts (VC-065)', async () => {
+    const store = createFakeStore(tmpDir);
+    const engine = createFakeEngine(makeMeta('3000'), false);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const fetchMetadata = vi.fn(async () => {
+      await gate;
+      throw new AppQuittingError();
+    });
+    (engine as unknown as { fetchMetadata: typeof fetchMetadata }).fetchMetadata = fetchMetadata;
+    const manager = new DownloadManager(store, engine as unknown as DownloadEngine, path.join(tmpDir, 'thumbs'));
+    const a = manager.enqueue({ url: 'https://x.com/a/status/3001', source: 'app' });
+    const b = manager.enqueue({ url: 'https://x.com/a/status/3002', source: 'app' });
+    const c = manager.enqueue({ url: 'https://x.com/a/status/3003', source: 'app' });
+    expect(fetchMetadata).toHaveBeenCalledTimes(2);
+
+    manager.stop();
+    release();
+    await waitForJob(manager, a.id);
+    await waitForJob(manager, b.id);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(engine.downloadToDir).not.toHaveBeenCalled();
+    expect(fetchMetadata).toHaveBeenCalledTimes(2);
+    expect(manager.getJobs().find((j) => j.id === c.id)?.status).toBe('queued');
   });
 });

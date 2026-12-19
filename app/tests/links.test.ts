@@ -16,6 +16,9 @@ describe('YouTube and Reddit links (VC-065)', () => {
     'https://www.youtube.com/embed/dQw4w9WgXcQ',
     'https://youtu.be/dQw4w9WgXcQ',
     'https://youtu.be/dQw4w9WgXcQ?si=abc',
+    'https://www.youtube.com/watch/?v=dQw4w9WgXcQ',
+    'https://www.youtube.com/watch_popup?v=dQw4w9WgXcQ',
+    'https://www.reddit.com/user/someone/comments/1abcde/title/',
     'youtube.com/watch?v=dQw4w9WgXcQ',
     'https://www.reddit.com/r/videos/comments/1abcde/some_title/',
     'https://old.reddit.com/r/videos/comments/1abcde/',
@@ -42,6 +45,12 @@ describe('YouTube and Reddit links (VC-065)', () => {
     'https://www.reddit.com/user/spez',
     'https://www.reddit.com/',
     'https://redd.it/',
+    'https://www.youtube.com/embed/videoseries?list=PL123456789',
+    'https://www.youtube.com/embed/live_stream?channel=UC123456789',
+    'https://www.youtube.com/shorts/',
+    'https://www.youtube.com/watch?v=short',
+    'https://www.reddit.com/r/comments/hot',
+    'https://www.reddit.com/user/comments/submitted',
     'https://x.com/naval'
   ])('refuses a channel, playlist, profile or home page: %s', (url) => {
     expect(status(url)).toEqual(['not_a_video']);
@@ -75,7 +84,18 @@ describe('bare domains (VC-067)', () => {
     expect(linkProblem('https://example.com/a', 'tr')).toMatch(/desteklenmiyor: example\.com/);
   });
 
-  it.each(['merhaba dünya', 'a@b.com', 'video.mp4', 'v1.2.2', 'e.g', 'chrome-extension://abc/popup.html', 'ftp://example.com/a'])(
+  it.each([
+    'merhaba dünya',
+    'a@b.com',
+    'video.mp4',
+    'v1.2.2',
+    'e.g',
+    'notes.txt',
+    'report.pdf',
+    'clip.mov',
+    'chrome-extension://abc/popup.html',
+    'ftp://example.com/a'
+  ])(
     'keeps plain text plain: %s',
     (text) => {
       const { checks, hasNonLinkText } = checkLinks(text);

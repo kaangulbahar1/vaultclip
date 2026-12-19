@@ -16,7 +16,8 @@ export interface DownloadArgsInput {
 }
 
 export function buildDownloadArgs(input: DownloadArgsInput): string[] {
-  const args = [...input.commonArgs, '--newline', '--progress'];
+  // One video even when the link also names a playlist (`watch?v=…&list=…`, VC-065).
+  const args = [...input.commonArgs, '--no-playlist', '--newline', '--progress'];
   if (input.subtitles) {
     args.push('--write-subs', '--write-auto-subs', '--sub-langs', SUBTITLE_LANGS, '--sub-format', 'vtt');
   }

@@ -8,6 +8,7 @@ import type { DownloadEngine, VideoMetadata } from './engine';
 import { buildOrganizedPath, detectPlatform, extractVideoKey, isSupportedSocialUrl } from './organizer';
 import { createProgressTracker, matchThumbnail } from './parse';
 import type { AppStore } from './store';
+import { AppQuittingError } from './ytdlpProcesses';
 import { thumbPathFor } from './thumbs';
 
 type Listener = () => void;
@@ -124,6 +125,7 @@ export class DownloadManager {
   private readonly maxConcurrency = 2;
   private listeners = new Set<Listener>();
   private completeListeners = new Set<CompleteListener>();
+  private stopped = false;
 
   constructor(
     private readonly store: AppStore,
@@ -149,6 +151,11 @@ export class DownloadManager {
     for (const listener of this.listeners) {
       listener();
     }
+  }
+
+  /** At quit (VC-065): no queued job starts any more. */
+  stop(): void {
+    this.stopped = true;
   }
 
   getJobs(): DownloadJob[] {
@@ -291,15 +298,17 @@ export class DownloadManager {
   }
 
   private processQueue(): void {
-    if (this.activeCount >= this.maxConcurrency) return;
+    if (this.stopped || this.activeCount >= this.maxConcurrency) return;
     const nextJob = [...this.jobs].reverse().find((j) => j.status === 'queued');
     if (!nextJob) return;
 
     this.activeCount += 1;
-    void this.runJob(nextJob).finally(() => {
-      this.activeCount -= 1;
-      this.processQueue();
-    });
+    void this.runJob(nextJob)
+      .catch(() => {})
+      .finally(() => {
+        this.activeCount -= 1;
+        this.processQueue();
+      });
   }
 
   private async runJob(job: DownloadJob): Promise<void> {
@@ -316,7 +325,9 @@ export class DownloadManager {
           title: meta.title,
           creatorHandle: meta.creatorHandle
         });
-      } catch {
+      } catch (err) {
+        // The app is quitting: no direct-download fallback (VC-065).
+        if (err instanceof AppQuittingError || this.stopped) throw err;
         // Fallback to direct download if metadata pre-fetch fails
       }
 

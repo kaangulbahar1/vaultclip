@@ -66,22 +66,34 @@ export function isSupportedSocialUrl(rawUrl: string): boolean {
     if (platform === 'youtube') {
       // One video only (VC-065): a channel, @handle, playlist or home page makes yt-dlp read the whole
       // list. `watch?v=…&list=…` is one video (yt-dlp runs with --no-playlist).
-      const host = u.hostname.toLowerCase();
-      if (host === 'youtu.be') return /^\/[A-Za-z0-9_-]{6,}/.test(u.pathname);
-      if (u.pathname === '/watch') return /^[A-Za-z0-9_-]{6,}$/.test(u.searchParams.get('v') || '');
-      return /^\/(shorts|live|embed|v)\/[A-Za-z0-9_-]{6,}/.test(u.pathname);
+      // Video ids are 11 characters; `videoseries` and `live_stream` are 11 too but name a playlist
+      // and a channel's stream (`/embed/videoseries?list=…`), so they are refused by name.
+      const host = u.hostname.toLowerCase().replace(/^www\./, '');
+      const isVideoId = (id: string) => /^[A-Za-z0-9_-]{11}$/.test(id) && id !== 'videoseries' && id !== 'live_stream';
+      if (host === 'youtu.be') return isVideoId(u.pathname.split('/')[1] || '');
+      if (/^\/(watch|watch_popup)\/?$/.test(u.pathname)) return isVideoId(u.searchParams.get('v') || '');
+      const m = /^\/(?:shorts|live|embed|v)\/([^/?#]+)\/?$/.exec(u.pathname);
+      return Boolean(m && isVideoId(m[1]));
     }
     if (platform === 'reddit') {
       // A post (`/comments/<id>`, a share link `/r/<sub>/s/<id>`, a redd.it short link), not a subreddit or user page.
-      const host = u.hostname.toLowerCase();
-      if (host === 'redd.it' || host === 'v.redd.it') return /^\/[A-Za-z0-9]+/.test(u.pathname);
-      return /\/comments\/[A-Za-z0-9]+/.test(u.pathname) || /^\/r\/[A-Za-z0-9_]+\/s\/[A-Za-z0-9]+/.test(u.pathname);
+      const host = u.hostname.toLowerCase().replace(/^www\./, '');
+      if (host === 'redd.it' || host === 'v.redd.it') return /^\/[A-Za-z0-9]+\/?$/.test(u.pathname);
+      return (
+        /^\/(?:(?:r|u|user)\/[A-Za-z0-9_-]+\/)?comments\/[a-z0-9]{3,}(?:\/|$)/i.test(u.pathname) ||
+        /^\/r\/[A-Za-z0-9_]+\/s\/[A-Za-z0-9]+\/?$/.test(u.pathname)
+      );
     }
     return false;
   } catch {
     return false;
   }
 }
+
+const BARE_DOMAIN_TLDS = new Set([
+  'com', 'net', 'org', 'io', 'co', 'tr', 'de', 'uk', 'us', 'eu', 'fr', 'nl', 'it', 'es', 'ru', 'me', 'tv', 'app',
+  'dev', 'info', 'biz', 'ly', 'gg', 'be', 'ca', 'au', 'jp', 'in', 'br', 'xyz', 'site', 'online', 'live', 'social'
+]);
 
 export function normalizeLinkToken(token: string): string | null {
   // Baştaki/sondaki boşluk, tırnak/parantez ve sondaki noktalama işaretlerini kırpar.
@@ -94,10 +106,12 @@ export function normalizeLinkToken(token: string): string | null {
   if (/^(www\.|m\.|mobile\.|vm\.|vt\.)?(x\.com|twitter\.com|tiktok\.com|instagram\.com|youtube\.com|youtu\.be|reddit\.com)\//i.test(cleaned)) {
     return `https://${cleaned}`;
   }
-  // Any other bare `domain.tld[/path]` is a link too, so `example.com` and `https://example.com` get the
+  // Any other bare `domain.tld/path` is a link too, so `example.com/a` and `https://example.com/a` get the
   // same answer ("not supported", VC-067). The top-level part must be letters only: `v1.2.2` and
-  // `video.mp4` stay plain text; `a@b.com` has a character no host has.
-  if (/^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}(?::\d{1,5})?(?:[/?#]\S*)?$/i.test(cleaned)) {
+  // `video.mp4` stay plain text; `a@b.com` has a character no host has. Without a path only common
+  // top-level domains count, so a file name (`notes.txt`, `report.pdf`, `clip.mov`) stays plain text.
+  const bare = /^((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+([a-z]{2,24}))(?::\d{1,5})?([/?#]\S*)?$/i.exec(cleaned);
+  if (bare && (bare[3] || BARE_DOMAIN_TLDS.has(bare[2].toLowerCase()))) {
     return `https://${cleaned}`;
   }
   return null;

@@ -33,7 +33,7 @@ import type {
   VideoQuality
 } from '../shared/types';
 import { cookieBrowsersFor } from '../shared/cookies';
-import { errorText } from '../shared/errors';
+import { errorText, isJobErrorCode } from '../shared/errors';
 import { checkLinks } from '../shared/links';
 
 type Tab = 'download' | 'library' | 'settings';
@@ -1175,7 +1175,7 @@ export default function App() {
                         {job.status === 'failed' && (
                           <>
                             {(job.errorCode || job.error) && (
-                              <div className="job-error">{job.errorCode ? errorText(job.errorCode, lang) : job.error}</div>
+                              <div className="job-error">{isJobErrorCode(job.errorCode) ? errorText(job.errorCode, lang) : job.error}</div>
                             )}
                             <div className="job-actions">
                               <button
@@ -1435,7 +1435,7 @@ export default function App() {
                   <option value="collection_platform_creator">{t.orgPresetCollection}</option>
                   <option value="date_platform">{t.orgPresetDatePlatform}</option>
                 </select>
-                <div className="lib-path" style={{ marginTop: 6 }}>
+                <div className="lib-path preset-preview" style={{ marginTop: 6 }}>
                   {presetPreview(settings.organizationPreset, settings.downloadRoot, sep, {
                     handle: t.exampleHandle,
                     file: t.exampleFile

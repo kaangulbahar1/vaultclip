@@ -6,23 +6,29 @@
 // while the first process is still alive (its children are found through it).
 import { ChildProcess, execFile, execFileSync, spawn, SpawnOptions } from 'node:child_process';
 
-export type KillTree = (pid: number) => void;
+// Ends a tree and calls back with false when that failed (taskkill missing, refused or hung).
+export type KillTree = (pid: number, done: (ok: boolean) => void) => void;
 export type KillTreeSync = (pids: number[]) => void;
 
 const taskkillArgs = (pids: number[]): string[] => ['/T', '/F', ...pids.flatMap((pid) => ['/PID', String(pid)])];
 
-export const defaultKillTree: KillTree = (pid) => {
+export const defaultKillTree: KillTree = (pid, done) => {
   if (process.platform === 'win32') {
-    execFile('taskkill', taskkillArgs([pid]), { windowsHide: true }, () => {});
+    execFile('taskkill', taskkillArgs([pid]), { windowsHide: true, timeout: 10000 }, (err) => done(!err));
     return;
   }
   // Elsewhere the PyInstaller bootloader passes SIGTERM on to the program it started.
   try {
     process.kill(pid, 'SIGTERM');
+    done(true);
   } catch {
-    // already gone
+    done(false);
   }
 };
+
+// How long run() waits for the process to close after a timeout kill before it gives up waiting
+// (the process stays tracked, so the quit still ends it).
+const CLOSE_AFTER_KILL_MS = 15000;
 
 export const defaultKillTreeSync: KillTreeSync = (pids) => {
   if (pids.length === 0) return;
@@ -56,6 +62,7 @@ export interface RunResult {
 
 export class YtDlpProcesses {
   private readonly live = new Set<ChildProcess>();
+  private readonly killing = new WeakSet<ChildProcess>();
   private stopping = false;
 
   constructor(
@@ -84,10 +91,23 @@ export class YtDlpProcesses {
     return child;
   }
 
-  /** Ends a tracked process and everything it started (no-op when it has already exited). */
+  /**
+   * Ends a tracked process and everything it started. Once per process (a flood of output past the
+   * buffer limit must not start a taskkill per chunk); no-op when it has already exited. If the tree
+   * kill fails, the first process is killed directly so at least the run ends.
+   */
   kill(child: ChildProcess): void {
     if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
-    this.killTree(child.pid);
+    if (this.killing.has(child)) return;
+    this.killing.add(child);
+    this.killTree(child.pid, (ok) => {
+      if (ok || child.exitCode !== null || child.signalCode !== null) return;
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // already gone
+      }
+    });
   }
 
   /**
@@ -111,15 +131,29 @@ export class YtDlpProcesses {
       let outBytes = 0;
       let errTail = '';
       let failure: Error | null = null;
-      const timer = setTimeout(() => {
-        failure = new Error(`yt-dlp timed out after ${Math.round(timeoutMs / 1000)} s`);
+      let settled = false;
+      let giveUp: ReturnType<typeof setTimeout> | null = null;
+      const settle = (fn: () => void) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (giveUp) clearTimeout(giveUp);
+        fn();
+      };
+      // Ends the run with `err`: kill the tree, and if it still has not closed after a while, reject anyway.
+      const abort = (err: Error) => {
+        if (failure) return;
+        failure = err;
         this.kill(child);
-      }, timeoutMs);
+        giveUp = setTimeout(() => settle(() => reject(err)), CLOSE_AFTER_KILL_MS);
+        giveUp.unref?.();
+      };
+      const timer = setTimeout(() => abort(new Error(`yt-dlp timed out after ${Math.round(timeoutMs / 1000)} s`)), timeoutMs);
       child.stdout?.on('data', (chunk: Buffer) => {
+        if (failure) return;
         outBytes += chunk.length;
         if (outBytes > maxBuffer) {
-          if (!failure) failure = new Error('yt-dlp output too large');
-          this.kill(child);
+          abort(new Error('yt-dlp output too large'));
           return;
         }
         out.push(chunk);
@@ -127,21 +161,19 @@ export class YtDlpProcesses {
       child.stderr?.on('data', (chunk: Buffer) => {
         errTail = (errTail + chunk.toString('utf-8')).slice(-2000);
       });
-      child.once('error', (err) => {
-        clearTimeout(timer);
-        reject(err);
-      });
+      child.once('error', (err) => settle(() => reject(err)));
       child.once('close', (code) => {
-        clearTimeout(timer);
-        if (failure) {
-          reject(failure);
-        } else if (this.stopping && code !== 0) {
-          reject(new AppQuittingError());
-        } else if (code !== 0) {
-          reject(new Error(errTail.trim() || `yt-dlp exited with code ${code}`));
-        } else {
-          resolve({ stdout: Buffer.concat(out).toString('utf-8') });
-        }
+        settle(() => {
+          if (failure) {
+            reject(failure);
+          } else if (this.stopping && code !== 0) {
+            reject(new AppQuittingError());
+          } else if (code !== 0) {
+            reject(new Error(errTail.trim() || `yt-dlp exited with code ${code}`));
+          } else {
+            resolve({ stdout: Buffer.concat(out).toString('utf-8') });
+          }
+        });
       });
     });
   }
@@ -152,10 +184,17 @@ export class YtDlpProcesses {
    */
   stopAll(): void {
     this.stopping = true;
-    const pids: number[] = [];
-    for (const child of this.live) {
-      if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) pids.push(child.pid);
+    const running = [...this.live].filter((c) => c.pid !== undefined && c.exitCode === null && c.signalCode === null);
+    this.killTreeSync(running.map((c) => c.pid as number));
+    // If the tree kill failed for one, at least its first process goes (its child may then survive,
+    // but this is the last thing the app can do before it exits).
+    for (const child of running) {
+      if (child.exitCode !== null || child.signalCode !== null) continue;
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // already gone
+      }
     }
-    this.killTreeSync(pids);
   }
 }

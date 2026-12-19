@@ -71,16 +71,17 @@ describe('YtDlpProcesses (VC-065)', () => {
     vi.useFakeTimers();
     try {
       const { fn, children } = makeSpawn();
-      const killTree = vi.fn((pid: number) => {
+      const killTree = vi.fn((pid: number, done: (ok: boolean) => void) => {
         const child = children.find((c) => c.pid === pid);
         child?.finish(1);
+        done(true);
       });
       const procs = new YtDlpProcesses(killTree, vi.fn(), fn);
       const running = procs.run('yt-dlp.exe', ['--dump-single-json'], { timeoutMs: 30000 });
       const settled = expect(running).rejects.toThrow(/timed out/);
       await vi.advanceTimersByTimeAsync(30000);
       await settled;
-      expect(killTree).toHaveBeenCalledWith(1000);
+      expect(killTree).toHaveBeenCalledWith(1000, expect.any(Function));
     } finally {
       vi.useRealTimers();
     }
@@ -103,5 +104,45 @@ describe('YtDlpProcesses (VC-065)', () => {
     children[0].finish(0);
     procs.kill(child);
     expect(killTree).not.toHaveBeenCalled();
+  });
+
+  it('a flood of output past the limit asks for one tree kill only', async () => {
+    const { fn, children } = makeSpawn();
+    const killTree = vi.fn();
+    const procs = new YtDlpProcesses(killTree, vi.fn(), fn);
+    const running = procs.run('yt-dlp.exe', ['--dump-single-json'], { timeoutMs: 30000, maxBuffer: 10 });
+    for (let i = 0; i < 20; i++) children[0].stdout.emit('data', Buffer.from('0123456789abcdef'));
+    expect(killTree).toHaveBeenCalledTimes(1);
+    children[0].finish(1);
+    await expect(running).rejects.toThrow(/too large/);
+  });
+
+  it('a tree kill that fails falls back to killing the first process', () => {
+    const { fn, children } = makeSpawn();
+    const procs = new YtDlpProcesses((_pid, done) => done(false), vi.fn(), fn);
+    const child = procs.spawn('yt-dlp.exe', [], {});
+    const kill = vi.fn();
+    (child as unknown as { kill: typeof kill }).kill = kill;
+    procs.kill(child);
+    expect(kill).toHaveBeenCalledWith('SIGKILL');
+    expect(children).toHaveLength(1);
+  });
+
+  it('run settles even if the killed tree never closes, and the quit still sees the process', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fn } = makeSpawn();
+      const killSync = vi.fn();
+      const procs = new YtDlpProcesses(vi.fn(), killSync, fn);
+      const running = procs.run('yt-dlp.exe', ['--dump-single-json'], { timeoutMs: 1000 });
+      const settled = expect(running).rejects.toThrow(/timed out/);
+      await vi.advanceTimersByTimeAsync(1000 + 15000);
+      await settled;
+      expect(procs.count).toBe(1);
+      procs.stopAll();
+      expect(killSync).toHaveBeenCalledWith([1000]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

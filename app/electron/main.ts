@@ -546,6 +546,7 @@ app.on('before-quit', () => {
   bridge?.stop();
   // No yt-dlp may outlive the app (VC-065): end every tree now, and refuse new ones (a job that fails
   // because of this must not start the next queued job's yt-dlp).
+  downloader?.stop();
   engine?.processes.stopAll();
 });
 
