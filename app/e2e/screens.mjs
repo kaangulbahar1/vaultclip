@@ -1,5 +1,5 @@
 // Pictures of the app with a made-up archive, for the docs, the site and the stores:
-//   node e2e/screens.mjs <folder> [--lang tr,en] [--theme light,dark] [--size 1240x820] [--only archive,clip] [--scale 2]
+//   node e2e/screens.mjs <folder> [--lang tr,en] [--theme light,dark] [--size 1240x820] [--only archive,search,clip,trim,follow,phone,mobile] [--scale 2]
 // The clips are drawn by tools/demo-clips.cjs, so no picture shows anyone's real video.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -75,10 +75,21 @@ for (const lang of option('lang', 'tr').split(',')) {
         console.log(file);
       };
       await shot('archive');
+      if (wanted('search')) {
+        await ui.fill('#omnibox', lang === 'en' ? 'water' : 'suya');
+        await shot('search');
+        await ui.fill('#omnibox', '');
+      }
       await ui.click('$clip[data-id=demo-sea] .clip-open');
       await pause(1500);
       await shot('clip');
       await ui.click('$trim');
+      // Store pictures for Windows are taken on a Mac too; the one label that differs is set by hand.
+      if (args.includes('--windows')) {
+        await ui.run((label) => {
+          for (const el of document.querySelectorAll('button span')) if (el.textContent.includes('Finder')) el.textContent = label;
+        }, lang === 'en' ? 'Show in folder' : 'Klasörde göster');
+      }
       await shot('trim');
       await ui.click('$clip-close');
       for (const view of ['downloads', 'browse', 'follow', 'phone', 'settings']) {

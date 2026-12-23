@@ -561,6 +561,23 @@ input::placeholder {
   white-space: nowrap;
 }
 
+.clip-found {
+  display: -webkit-box;
+  max-height: 51px;
+  padding: 0 1px;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 17px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.clip-found mark {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--brass) 45%, transparent);
+  color: inherit;
+}
+
 .clip-more {
   display: grid;
   place-items: center;

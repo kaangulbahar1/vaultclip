@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppSettings, LibraryItem } from '../shared/types';
-import { fold, matches } from '../shared/search';
+import { fold, matches, spokenMatch } from '../shared/search';
 import { moveToCollection, removeItems, trimItem } from '../electron/library';
 import { AppStore } from '../electron/store';
 import { justify, ratioOf } from '../src/lib/justify';
@@ -114,6 +114,38 @@ describe('search', () => {
     const clip = item('1', { title: 'Şehrin IŞIKLARI', tags: ['gece'], transcript: 'Önce suyu kaynat', platform: 'youtube' });
     for (const yes of ['ışık', 'isik', 'SEHRIN', 'gece şehrin', 'kaynat onc', '@KAHVECİ', 'youtube', '  ']) expect(matches(clip, yes), yes).toBe(true);
     for (const no of ['ışıkk', 'gece deniz']) expect(matches(clip, no), no).toBe(false);
+  });
+});
+
+describe('why a clip was found', () => {
+  const said = 'Önce suyu ILIK tut. Sonra çayı ekle, üç dakika bekle ve bardağı kendine doğru eğ, köpüğü en son koy ki dağılmasın.';
+  const clip = () => item('a', { title: 'Çay', transcript: said });
+
+  it('shows the sentence with the words as they were said', () => {
+    const [before, hit, after] = spokenMatch(clip(), 'ılık')!;
+    expect(hit).toBe('ILIK');
+    expect(before).toBe('Önce suyu ');
+    expect(after.startsWith(' tut. Sonra')).toBe(true);
+    expect(spokenMatch(clip(), 'CAYI')![1]).toBe('çayı');
+  });
+
+  it('cuts long text at whole words and marks the cut', () => {
+    const [before, hit, after] = spokenMatch(clip(), 'bardagi')!;
+    expect([before, hit]).toEqual(['…dakika bekle ve ', 'bardağı']);
+    expect(after.endsWith('…') || said.endsWith(after)).toBe(true);
+    expect(said).toContain(after.replace('…', ''));
+  });
+
+  it('counts combined letters and emoji correctly', () => {
+    const odd = item('b', { transcript: 'I\u0307stanbul 👩‍🍳 cafe\u0301 I\u0307zmir' });
+    expect(spokenMatch(odd, 'izmir')![1]).toBe('I\u0307zmir');
+    expect(spokenMatch(odd, 'cafe')![1].normalize('NFC').slice(0, 3)).toBe('caf');
+  });
+
+  it('is silent when the title answered or there is no spoken text', () => {
+    expect(spokenMatch(clip(), 'zürafa')).toBeNull();
+    expect(spokenMatch(item('c', { title: 'Ilık' }), 'ilik')).toBeNull();
+    expect(spokenMatch(clip(), '   ')).toBeNull();
   });
 });
 

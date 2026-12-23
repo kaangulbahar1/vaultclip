@@ -226,7 +226,7 @@ const tr = {
     platform_creator_month: 'Site, hesap, ay',
     platform_creator: 'Site, hesap',
     collection_platform_creator: 'Koleksiyon, site, hesap',
-    date_platform: 'Gün, site'
+    date_platform: 'Ay, site'
   },
   quality: 'Kalite',
   qualityBest: 'En iyi',
@@ -495,7 +495,7 @@ const en: Strings = {
     platform_creator_month: 'Site, creator, month',
     platform_creator: 'Site, creator',
     collection_platform_creator: 'Collection, site, creator',
-    date_platform: 'Day, site'
+    date_platform: 'Month, site'
   },
   quality: 'Quality',
   qualityBest: 'Best',

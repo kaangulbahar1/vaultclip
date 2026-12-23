@@ -190,6 +190,11 @@ describe('Arşiv', () => {
     for (const [query, expected] of [['kumul', ['a']], ['kahveci', ['b', 'f']], ['suyu kaynat', ['b']], ['ŞEHRİN', ['c']]]) {
       await ui.fill('#omnibox', query);
       await waitFor(async () => (await ids()).join() === expected.join(), { label: `"${query}" sonuçları` });
+      if (query === 'suyu kaynat') {
+        assert.equal(await ui.text('$clip-found mark'), 'suyu kaynat');
+        assert.equal(await ui.text('$clip-found'), 'önce suyu kaynat sonra bekle');
+      }
+      if (query === 'kahveci') assert.equal(await ui.text('$clip-found'), 'Sütü tek seferde dök');
     }
     await ui.fill('#omnibox', 'olmayan bir şey');
     await ui.waitText('$empty', 'Bunu bulamadım');

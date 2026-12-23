@@ -10,6 +10,7 @@
     "test": "npm run build && vitest run && node --test tests/unit.test.mjs tests/guards.test.mjs tests/extension-poll.test.mjs tests/e2e-harness.test.mjs tests/extension-i18n.test.mjs",
     "test:smoke": "npm run build && node --test --test-concurrency=1 --test-timeout=300000 e2e/smoke.e2e.mjs e2e/phone.e2e.mjs",
     "lint": "cd .. && node app/node_modules/eslint/bin/eslint.js .",
+    "test:site": "npm run build && node --test --test-concurrency=1 --test-timeout=300000 e2e/site.e2e.mjs",
     "test:extension": "npm run build && node --test --test-concurrency=1 --test-timeout=300000 e2e/extension.e2e.mjs",
     "test:e2e": "npm run build && node --test --test-concurrency=1 --test-timeout=900000 e2e/app.e2e.mjs e2e/extension.e2e.mjs e2e/windows.e2e.mjs",
     "screens": "npm run build && node e2e/screens.mjs",

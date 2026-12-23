@@ -20,22 +20,28 @@ export default tseslint.config(
       'app/release/**',
       'app/build/**',
       'app/electron/iconData.ts',
+      'site/public/**',
+      'mobile/**/build/**',
       '.claude/**'
     ]
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ['app/electron/**/*.ts', 'app/shared/**/*.ts', 'app/scripts/**', 'app/tests/**', 'app/e2e/**', 'app/*.config.ts', 'tools/**', '*.mjs'],
+    files: ['app/electron/**/*.ts', 'app/shared/**/*.ts', 'app/scripts/**', 'app/tests/**', 'app/e2e/**', 'app/*.config.ts', 'tools/**', 'site/**/*.mjs', 'mobile/e2e/**', '*.mjs'],
     languageOptions: { globals: { ...globals.node } }
   },
   {
     // Functions handed to a page through CDP run there, not in Node.
-    files: ['app/e2e/**/*.mjs'],
+    files: ['app/e2e/**/*.mjs', 'mobile/e2e/**'],
     languageOptions: { globals: { ...globals.node, ...globals.browser, chrome: 'readonly' } }
   },
   {
-    files: ['app/src/**/*.{ts,tsx}'],
+    files: ['site/src/site.js'],
+    languageOptions: { sourceType: 'script', globals: { ...globals.browser } }
+  },
+  {
+    files: ['app/src/**/*.{ts,tsx}', 'app/phone/**/*.{ts,tsx}'],
     languageOptions: { globals: { ...globals.browser } },
     plugins: { 'react-hooks': reactHooks },
     rules: {

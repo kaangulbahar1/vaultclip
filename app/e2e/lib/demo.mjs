@@ -2,6 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { strings } from '../../../site/src/strings.mjs';
 import { appDir } from './harness.mjs';
 
 // The same people, named for an English audience.
@@ -15,16 +16,16 @@ const CLIPS = [
   ['dunes', 'tiktok', '@colyuruyus', 'Sabah altıda kumulların üstünde', 'Six in the morning on the dunes', 'Gezi', 1, true],
   ['coffee', 'instagram', '@kahveci.mert', 'Sütü tek seferde dök, bardağı çevir', 'Pour the milk once and turn the cup', 'Tarifler', 1, false],
   ['stairs', 'instagram', '@duvarlar', 'Öğle güneşi merdivende', 'Noon light on the stairs', 'Işık', 2, false],
-  ['peaks', 'youtube', '@zirvenotlari', 'Dört günde Kaçkar geçişi', 'Crossing the Kaçkars in four days', 'Gezi', 3, false],
+  ['peaks', 'twitter', '@zirvenotlari', 'Dört günde Kaçkar geçişi', 'Crossing the Kaçkars in four days', 'Gezi', 3, false],
   ['pool', 'tiktok', '@mavisu', 'Havuz dibindeki ışığı böyle çektim', 'How I shot the light on a pool floor', 'Işık', 4, true],
   ['night', 'twitter', '@geceisi', 'Şehrin ışıkları on ikide', 'City lights at midnight', 'Işık', 6, false],
   ['sea', 'instagram', '@kiyida', 'Bugünün son dakikası', 'The last minute of today', 'Gezi', 8, true],
   ['disc', 'tiktok', '@plakodasi', 'Yan B, üçüncü parça', 'Side B, track three', 'Inbox', 9, false],
-  ['field', 'youtube', '@tarladan', 'Gelincik zamanı', 'Poppy season', 'Gezi', 12, false],
+  ['field', 'instagram', '@tarladan', 'Gelincik zamanı', 'Poppy season', 'Gezi', 12, false],
   ['lamp', 'twitter', '@yavasseyler', 'On dakika hiçbir şey yapma', 'Do nothing for ten minutes', 'Inbox', 15, false],
   ['leaf', 'instagram', '@balkonda', 'Yaprağı ne zaman sulamalı', 'When to water the leaf', 'Bitkiler', 26, false],
   ['snow', 'tiktok', '@kuzeyde', 'İlk kar, telefonu cebine koy', 'First snow, put the phone away', 'Gezi', 30, true],
-  ['aurora', 'youtube', '@kuzeyde', 'Bir saatlik gökyüzü', 'One hour of sky', 'Işık', 33, false],
+  ['aurora', 'twitter', '@kuzeyde', 'Bir saatlik gökyüzü', 'One hour of sky', 'Işık', 33, false],
   ['ink', 'instagram', '@murekkep', 'Suda iki renk', 'Two colours in water', 'Işık', 37, false]
 ];
 
@@ -60,6 +61,7 @@ export function seedDemo(profile, clipsDir, { lang = 'tr', now = Date.now() } = 
       title,
       collection: collection(where),
       tags: [],
+      transcript: strings[lang].clips[scene][2] || undefined,
       format: 'mp4',
       filePath: file,
       fileName: path.basename(file),
@@ -79,7 +81,7 @@ export function seedDemo(profile, clipsDir, { lang = 'tr', now = Date.now() } = 
   fs.writeFileSync(settingsFile, JSON.stringify(settings));
   const creators = [
     ['@kuzeyde', 'tiktok', collection('Gezi'), 12],
-    ['@zirvenotlari', 'youtube', collection('Gezi'), 4],
+    ['@zirvenotlari', 'tiktok', collection('Gezi'), 4],
     ['@mavisu', 'tiktok', collection('Işık'), 7]
   ].map(([name, platform, where, saved], i) => [person(name), platform, where, saved, i]).map(([handle, platform, where, saved, i]) => ({
     id: `creator-${i}`,

@@ -1,7 +1,7 @@
 import { ArrowDownToLine, Check, Compass, Copy, Ellipsis, FolderInput, FolderOpen, Heart, Link2, ListChecks, Music2, X } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryItem, Platform } from '../../shared/types';
-import { matches } from '../../shared/search';
+import { matches, spokenMatch } from '../../shared/search';
 import { clock, monthKey, monthName, PLATFORM_NAMES } from '../lib/format';
 import { startDrag } from '../lib/drag';
 import { justify, type Row } from '../lib/justify';
@@ -16,6 +16,8 @@ type Block = { key: string; y: number; height: number } & ({ head: string } | { 
 
 const GAP = 10;
 const CAPTION = 26;
+/** Three lines under a search result: the sentence it was found in, or its title. */
+const FOUND = 54;
 const HEAD = 52;
 const ROW = 246;
 const OVERSCAN = 900;
@@ -166,7 +168,8 @@ const SKELETON = Array.from({ length: 14 }, (_, i) => ({ id: String(i), ratio: i
 
 /** The clips in rows. Only rows near the visible part exist in the page, so size does not matter. */
 function Wall({ items, sort, picked, selecting, pick, open }: { items: LibraryItem[] | null; sort: Sort; picked?: ReadonlySet<string>; selecting?: boolean; pick?: (id: string, range: boolean) => void; open?: (clip: OpenClip) => void }) {
-  const { lang } = useVault();
+  const { lang, query } = useVault();
+  const searching = Boolean(query.trim());
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [range, setRange] = useState({ top: 0, bottom: 2000 });
@@ -210,14 +213,15 @@ function Wall({ items, sort, picked, selecting, pick, open }: { items: LibraryIt
     for (const [key, group] of groups) {
       out.push({ key: `h:${key}`, y, height: HEAD, head: sort === 'creator' ? key : monthName(key, lang) });
       y += HEAD;
+      const caption = searching ? CAPTION + FOUND : CAPTION;
       for (const row of justify(group, (item) => ({ width: item.thumbWidth, height: item.thumbHeight }), width, ROW, GAP)) {
-        out.push({ key: `r:${row.cells[0].item.id}`, y, height: row.height + CAPTION, row });
-        y += row.height + CAPTION + GAP;
+        out.push({ key: `r:${row.cells[0].item.id}`, y, height: row.height + caption, row });
+        y += row.height + caption + GAP;
       }
       y += 14;
     }
     return { blocks: out, height: y };
-  }, [items, width, sort, lang]);
+  }, [items, width, sort, lang, searching]);
 
   if (!items) {
     const rows = justify(SKELETON, (x) => ({ width: x.ratio * 100, height: 100 }), width, ROW, GAP);
@@ -267,12 +271,13 @@ interface ClipProps {
 }
 
 const Clip = memo(function Clip({ item, width, height, picked, selecting, picks, pick, open }: ClipProps) {
-  const { t, thumb, media, removeItems, moveItems, collectionName, settings, toast } = useVault();
+  const { t, thumb, media, removeItems, moveItems, collectionName, settings, toast, query } = useVault();
   const [loaded, setLoaded] = useState(false);
   const [preview, setPreview] = useState(false);
   const timer = useRef(0);
   const frame = useRef<HTMLDivElement>(null);
   const src = thumb(item);
+  const spoken = useMemo(() => (query.trim() ? spokenMatch(item, query) : null), [item, query]);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const hover = (on: boolean) => {
@@ -356,6 +361,19 @@ const Clip = memo(function Clip({ item, width, height, picked, selecting, picks,
           )}
         />
       </div>
+      {query.trim() && (
+        <p className="clip-found" data-testid="clip-found">
+          {spoken ? (
+            <>
+              {spoken[0]}
+              <mark>{spoken[1]}</mark>
+              {spoken[2]}
+            </>
+          ) : (
+            item.title
+          )}
+        </p>
+      )}
     </article>
   );
 });
