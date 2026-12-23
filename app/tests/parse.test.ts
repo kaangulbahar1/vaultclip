@@ -7,7 +7,8 @@ import {
   extractHashtags,
   isThumbnailFile,
   matchThumbnail,
-  parseVttToText
+  parseVttToText,
+  parseProgressLine
 } from '../electron/parse';
 
 describe('parseVttToText', () => {
@@ -158,5 +159,15 @@ describe('createProgressTracker (VC-058)', () => {
     expect(track(Number.NaN)).toBe(0);
     expect(track(-5)).toBe(0);
     expect(track(500)).toBe(75);
+  });
+});
+
+describe('parseProgressLine', () => {
+  it('reads percent, speed and time left', () => {
+    expect(parseProgressLine('[download]  42.3% of   10.00MiB at    2.50MiB/s ETA 00:09')).toEqual({ percent: 42.3, speed: 2621440, eta: 9 });
+    expect(parseProgressLine('[download]   1.0% of ~ 1.20GiB at  900.00KiB/s ETA 01:02:03 (frag 1/90)')).toEqual({ percent: 1, speed: 921600, eta: 3723 });
+    expect(parseProgressLine('[download] 100% of 10.00MiB in 00:00:04 at 2.4MiB/s')).toMatchObject({ percent: 100 });
+    expect(parseProgressLine('[download]   0.0% of 10.00MiB at Unknown B/s ETA Unknown')).toEqual({ percent: 0 });
+    expect(parseProgressLine('[Merger] Merging formats 50%')).toBeNull();
   });
 });

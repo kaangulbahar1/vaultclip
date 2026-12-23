@@ -23,6 +23,7 @@ import {
 } from './guards';
 import { WINDOW_ICON_256 } from './iconData';
 import { moveToCollection, removeItems, trimItem } from './library';
+import { testHook } from './testHooks';
 import type { License } from './license';
 import type { PhoneServer } from './phone';
 import type { AppStore } from './store';
@@ -50,7 +51,7 @@ export interface Services {
 
 // Unpackaged test runs put "deleted" files in a folder of their own instead of the user's trash.
 async function toTrash(file: string): Promise<void> {
-  const testTrash = app.isPackaged ? undefined : process.env.VAULTCLIP_TEST_TRASH;
+  const testTrash = testHook('TRASH');
   if (!testTrash) return shell.trashItem(file);
   fs.mkdirSync(testTrash, { recursive: true });
   fs.renameSync(file, path.join(testTrash, path.basename(file)));

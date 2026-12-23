@@ -1,4 +1,4 @@
-import type { DownloadJob, LibraryItem, Platform } from '../../shared/types';
+import type { DownloadJob, Platform } from '../../shared/types';
 
 export type Lang = 'tr' | 'en';
 
@@ -58,14 +58,6 @@ export function ago(iso: string, lang: Lang, now = Date.now()): string {
   if (minutes > -60 * 24) return rtf.format(Math.round(minutes / 60), 'hour');
   if (minutes > -60 * 24 * 7) return rtf.format(Math.round(minutes / 1440), 'day');
   return longDate(iso, lang);
-}
-
-/** The words of a search match in any order, in titles, creators, tags and spoken text. */
-export function matches(item: LibraryItem, query: string): boolean {
-  const words = query.toLocaleLowerCase('tr').split(/\s+/).filter(Boolean);
-  if (words.length === 0) return true;
-  const text = `${item.title} ${item.creatorHandle} ${item.creatorName} ${item.collection} ${PLATFORM_NAMES[item.platform]} ${item.tags.join(' ')} ${item.transcript ?? ''}`.toLocaleLowerCase('tr');
-  return words.every((w) => text.includes(w));
 }
 
 export const isActive = (job: DownloadJob): boolean =>

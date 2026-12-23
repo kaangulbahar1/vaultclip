@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AppSettings, DownloadJob, EnqueueRequest, LibraryItem, PhoneClip, PhoneDevice, PhoneJob, PhoneState } from '../shared/types';
 import { linkProblem, normalizeLinkToken } from '../shared/links';
+import { matches } from '../shared/search';
 import { cleanCollection, RateLimiter } from './guards';
 import { mimeOf, sendFile } from './serveFile';
 
@@ -387,22 +388,20 @@ export class PhoneServer {
   }
 
   private library(res: http.ServerResponse, url: URL): void {
-    const words = (url.searchParams.get('q') ?? '').toLocaleLowerCase('tr').split(/\s+/).filter(Boolean).slice(0, 8);
+    const query = url.searchParams.get('q') ?? '';
     const collection = url.searchParams.get('collection');
     const favorites = url.searchParams.get('favorites') === '1';
     const from = Math.max(0, Number.parseInt(url.searchParams.get('from') ?? '0', 10) || 0);
-    const matches = this.archive.getLibrary().filter((item) => {
+    const found = this.archive.getLibrary().filter((item) => {
       if (collection && item.collection !== collection) return false;
       if (favorites && !item.favorite) return false;
-      if (words.length === 0) return true;
-      const text = `${item.title} ${item.creatorHandle} ${item.creatorName} ${item.tags.join(' ')} ${item.transcript ?? ''}`.toLocaleLowerCase('tr');
-      return words.every((w) => text.includes(w));
+      return matches(item, query);
     });
     this.json(res, 200, {
       ok: true,
-      total: matches.length,
-      items: matches.slice(from, from + PAGE).map(toPhoneClip),
-      next: from + PAGE < matches.length ? from + PAGE : null
+      total: found.length,
+      items: found.slice(from, from + PAGE).map(toPhoneClip),
+      next: from + PAGE < found.length ? from + PAGE : null
     });
   }
 

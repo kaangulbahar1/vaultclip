@@ -173,7 +173,7 @@ describe('downloader', () => {
       {
         raw: 'ERROR: login required to view this post',
         tr: 'yalnız giriş yapınca',
-        en: 'only visible when logged in'
+        en: 'only visible when signed in'
       },
       {
         raw: 'ERROR: The video is not available in your country',

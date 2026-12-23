@@ -1,7 +1,8 @@
 import { ArrowDownToLine, Check, Compass, Copy, Ellipsis, FolderInput, FolderOpen, Heart, Link2, ListChecks, Music2, X } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryItem, Platform } from '../../shared/types';
-import { clock, matches, monthKey, monthName, PLATFORM_NAMES } from '../lib/format';
+import { matches } from '../../shared/search';
+import { clock, monthKey, monthName, PLATFORM_NAMES } from '../lib/format';
 import { startDrag } from '../lib/drag';
 import { justify, type Row } from '../lib/justify';
 import { api, isMac, useVault, type OpenClip } from '../state';

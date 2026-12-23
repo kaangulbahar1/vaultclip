@@ -26,8 +26,13 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ['app/electron/**/*.ts', 'app/shared/**/*.ts', 'app/scripts/**', 'app/tests/**', 'app/e2e/**', 'app/*.config.ts', '*.mjs'],
+    files: ['app/electron/**/*.ts', 'app/shared/**/*.ts', 'app/scripts/**', 'app/tests/**', 'app/e2e/**', 'app/*.config.ts', 'tools/**', '*.mjs'],
     languageOptions: { globals: { ...globals.node } }
+  },
+  {
+    // Functions handed to a page through CDP run there, not in Node.
+    files: ['app/e2e/**/*.mjs'],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } }
   },
   {
     files: ['app/src/**/*.{ts,tsx}'],

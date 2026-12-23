@@ -11,13 +11,14 @@ import { DownloadEngine } from './engine';
 import { syncExtensionFolder } from './extension-copy';
 import { isSafeExternalUrl } from './guards';
 import { registerIpc } from './ipc';
-import { License, SALES_OPEN } from './license';
+import { License, PUBLIC_KEY, SALES_OPEN } from './license';
 import { loginItemOptions } from './loginItem';
 import { isSupportedSocialUrl } from './organizer';
 import { PhoneServer } from './phone';
 import { sweepPortableLeftovers } from './portableCleanup';
 import { applyMenu, applyTheme, createTray, newWindow, repaintFrame, updateTrayMenu, type TrayActions } from './shell';
 import { AppStore, type RecoveryEvent } from './store';
+import { testHook } from './testHooks';
 import { backfillThumbnails, missingThumbSizes } from './thumbs';
 import { UpdateCheck } from './updates';
 
@@ -266,7 +267,7 @@ function start(): void {
   browse = new BrowseManager(store, downloader, browseCookieDir(), (state) => send('browse:changed', state), openItem);
   bridge = new LocalBridgeServer(store, engine, downloader, openItem);
   // Unpackaged runs can open sales to test the licence screens.
-  const license = new License(store, SALES_OPEN || (!app.isPackaged && process.env.VAULTCLIP_TEST_SALES === '1'));
+  const license = new License(store, SALES_OPEN || testHook('SALES') === '1', testHook('PUBLIC_KEY') ?? PUBLIC_KEY);
   creators = new CreatorService(store, engine, (req) => downloader.enqueue(req), hasRoomForMore, () => license.state().limits.creators);
   phone = new PhoneServer(store, downloader, {
     stateFile: path.join(app.getPath('userData'), 'phones.json'),

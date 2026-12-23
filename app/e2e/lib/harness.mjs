@@ -260,12 +260,16 @@ function ensureElectronBinary() {
   return exe;
 }
 
-export function launchApp({ userData, cdpPort, env } = {}) {
+// offline: the app's windows reach nothing but this machine, so a test can never touch a real site.
+export function launchApp({ userData, cdpPort, env, offline = false } = {}) {
   const packagedExe = process.env.VAULTCLIP_EXE;
   const exe = packagedExe ? packagedExe : ensureElectronBinary();
   const args = packagedExe ? [] : [appDir];
   if (userData) args.push(`--user-data-dir=${userData}`);
   if (cdpPort !== undefined && cdpPort !== null) args.push(`--remote-debugging-port=${cdpPort}`);
+  // Another window in front of the test's must not slow its animations and timers down.
+  args.push('--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling');
+  if (offline) args.push('--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost');
   return spawnLogged(exe, args, env);
 }
 
@@ -620,48 +624,6 @@ export function probeMedia(file) {
     audio: raw.includes('Audio:'),
     raw
   };
-}
-
-export async function typeAndSubmit(cdp, url) {
-  await cdp.evaluate(`(() => {
-    const el = document.querySelector('textarea.textarea-url');
-    if (!el) throw new Error('textarea.textarea-url bulunamadı');
-    el.focus();
-    el.select();
-    return true;
-  })()`);
-  await cdp.send('Input.insertText', { text: url });
-  await waitFor(
-    async () => {
-      const enabled = await cdp.evaluate(`(() => {
-        const btn = document.querySelector('form.paste-box button[type=submit]');
-        return Boolean(btn && !btn.disabled);
-      })()`);
-      return enabled === true;
-    },
-    { timeoutMs: 5000, intervalMs: 100, label: 'indirme butonunun etkinleşmesi' }
-  );
-  await cdp.evaluate(`(() => {
-    const btn = document.querySelector('form.paste-box button[type=submit]');
-    if (!btn) throw new Error('form.paste-box button[type=submit] bulunamadı');
-    btn.click();
-    return true;
-  })()`);
-}
-
-export async function clickButtonByText(cdp, rootSelector, text) {
-  const clicked = await cdp.evaluate(`(() => {
-    const root = document.querySelector(${JSON.stringify(rootSelector)});
-    if (!root) return false;
-    const buttons = Array.from(root.querySelectorAll('button'));
-    const target = buttons.find((btn) => (btn.innerText || '').trim().startsWith(${JSON.stringify(text)}));
-    if (!target) return false;
-    target.click();
-    return true;
-  })()`);
-  if (clicked !== true) {
-    throw new Error(`Düğme bulunamadı: ${rootSelector} içinde "${text}"`);
-  }
 }
 
 export async function screenshot(cdp, filePath) {

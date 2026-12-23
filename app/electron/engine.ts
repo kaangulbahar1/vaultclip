@@ -1,5 +1,5 @@
 import { app } from 'electron';
-import { execFile } from 'node:child_process';
+import { execFile, spawn, type SpawnOptions } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,10 +9,14 @@ import { classifyError } from '../shared/errors';
 import { AppSettings, DownloadFormat, EngineStatus } from '../shared/types';
 import { createLineBuffer, extractHashtags, isThumbnailFile, parseProgressLine, parseVttToText, ProgressLine } from './parse';
 import { buildDownloadArgs, isSubtitleFailureLine } from './ytdlpArgs';
+import { testHook } from './testHooks';
 import { IN_SESSION_MIN_AGE_MS, STARTUP_MIN_AGE_MS, sweepUnpackDirs, ytDlpEnv, ytDlpTempDir } from './ytdlpTemp';
 import { AppQuittingError, YtDlpProcesses } from './ytdlpProcesses';
 
 const execFileAsync = promisify(execFile);
+
+/** Automated tests replace yt-dlp with a script, so they need no network. */
+const TEST_ENGINE = testHook('ENGINE');
 
 // `yt-dlp --version` unpacks the whole exe first (and antivirus scans it on a fresh install), which
 // took over 4 s on the dev machine: the old 4 s timeout killed it, left its _MEI folder behind and
@@ -112,7 +116,10 @@ const LISTING_TIMEOUT_MS = 90000;
 
 export class DownloadEngine {
   // Every yt-dlp process (version, self-update, metadata, download); main.ts ends them all at quit.
-  readonly processes = new YtDlpProcesses();
+  readonly processes = TEST_ENGINE
+    ? new YtDlpProcesses(undefined, undefined, ((command: string, args: string[], options: SpawnOptions) =>
+        spawn(process.execPath, [command, ...args], { ...options, env: { ...options.env, ELECTRON_RUN_AS_NODE: '1' } })) as typeof spawn)
+    : new YtDlpProcesses();
   private installing = false;
   private installPromise: Promise<EngineStatus> | null = null;
   private lastInstallError: string | null = null;
@@ -193,6 +200,7 @@ export class DownloadEngine {
   }
 
   async findYtDlp(): Promise<string | null> {
+    if (TEST_ENGINE) return TEST_ENGINE;
     const localPath = this.getLocalYtDlpPath();
     const candidates = [localPath];
     if (process.platform === 'darwin') {

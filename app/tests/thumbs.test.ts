@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryItem } from '../shared/types';
-import { backfillThumbnails, needsThumbnail, thumbPathFor } from '../electron/thumbs';
+import { backfillThumbnails, needsThumbnail, thumbPathFor, jpegSize } from '../electron/thumbs';
 import type { FrameExtractor, ThumbStore } from '../electron/thumbs';
 
 function makeItem(overrides: Partial<LibraryItem>): LibraryItem {
@@ -161,5 +161,19 @@ describe('backfillThumbnails', () => {
       failed: 0
     });
     expect(extractor.extractFrame).not.toHaveBeenCalled();
+  });
+});
+
+describe('jpegSize', () => {
+  const jpeg = (width: number, height: number, before = Buffer.alloc(0), sof = 0xc0) =>
+    Buffer.concat([Buffer.from([0xff, 0xd8]), before, Buffer.from([0xff, sof, 0, 11, 8, height >> 8, height & 255, width >> 8, width & 255, 1, 0, 0])]);
+  it('finds the frame size behind other segments', () => {
+    const exif = Buffer.concat([Buffer.from([0xff, 0xe1, 0, 20]), Buffer.alloc(18, 0xff)]);
+    const huffman = Buffer.from([0xff, 0xc4, 0, 4, 1, 2]);
+    expect(jpegSize(jpeg(1080, 1920))).toEqual({ width: 1080, height: 1920 });
+    expect(jpegSize(jpeg(640, 360, Buffer.concat([exif, huffman, Buffer.from([0xff])]), 0xc2))).toEqual({ width: 640, height: 360 });
+  });
+  it('gives nothing for other or broken files', () => {
+    for (const bad of [Buffer.alloc(0), Buffer.from('GIF89a........'), jpeg(0, 10), jpeg(10, 10).subarray(0, 8)]) expect(jpegSize(bad)).toBeNull();
   });
 });

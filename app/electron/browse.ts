@@ -26,6 +26,8 @@ export class BrowseManager {
   private error: string | null = null;
   private site: BrowseSite | null = null;
   private readonly lastUrl = new Map<BrowseSite, string>();
+  /** Asked for but not shown yet: until then the old page is still there and must not count. */
+  private pending: string | null = null;
   private readonly css: string;
   private readonly saves = new RateLimiter(30, 60_000);
 
@@ -124,7 +126,7 @@ export class BrowseManager {
     const changed = () => {
       const url = wc.getURL();
       const site = siteOf(url);
-      if (site) {
+      if (site && !this.pending) {
         this.site = site;
         this.lastUrl.set(site, url);
       }
@@ -135,7 +137,10 @@ export class BrowseManager {
       this.emit();
     });
     wc.on('did-stop-loading', changed);
-    wc.on('did-navigate', changed);
+    wc.on('did-navigate', () => {
+      this.pending = null;
+      changed();
+    });
     wc.on('did-navigate-in-page', changed);
     wc.on('page-title-updated', changed);
     wc.on('did-fail-load', (_e, code, description, _url, isMainFrame) => {
@@ -158,7 +163,11 @@ export class BrowseManager {
     this.site = site;
     this.error = null;
     const target = url && siteOf(url) === site ? url : (this.lastUrl.get(site) ?? SITE_HOME[site]);
-    if (view.webContents.getURL() !== target) void view.webContents.loadURL(target).catch(() => {});
+    if (view.webContents.getURL() === target) this.pending = null;
+    else {
+      this.pending = target;
+      void view.webContents.loadURL(target).catch(() => {});
+    }
     this.apply();
     this.emit();
   }
@@ -192,7 +201,8 @@ export class BrowseManager {
   }
 
   reload(): void {
-    this.view?.webContents.reload();
+    if (this.pending) void this.view?.webContents.loadURL(this.pending).catch(() => {});
+    else this.view?.webContents.reload();
   }
 
   /** Deletes one site's cookies and stored data, or everything. */
