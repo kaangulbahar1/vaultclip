@@ -153,7 +153,7 @@ export interface Creator {
   checking?: boolean;
 }
 
-export type ProfileProblem = 'not_a_profile' | 'unsupported_x' | 'unsupported_instagram' | 'unsupported_site' | 'already_followed';
+export type ProfileProblem = 'not_a_profile' | 'unsupported_x' | 'unsupported_instagram' | 'unsupported_site' | 'already_followed' | 'limit_reached';
 
 export type AddCreatorResult = { ok: true; creator: Creator } | { ok: false; problem: ProfileProblem };
 
@@ -189,4 +189,57 @@ export interface PhoneState {
   pairExpiresAt: string | null;
   devices: PhoneDevice[];
   error: string | null;
+}
+
+/** A library item as a phone sees it: no file paths, no internal keys. */
+export interface PhoneClip {
+  id: string;
+  url: string;
+  title: string;
+  creatorHandle: string;
+  platform: Platform;
+  collection: string;
+  format: DownloadFormat;
+  duration: number | null;
+  downloadedAt: string;
+  favorite: boolean;
+  thumb: boolean;
+  thumbWidth?: number;
+  thumbHeight?: number;
+}
+
+export type PhoneJob = Pick<
+  DownloadJob,
+  'id' | 'url' | 'title' | 'creatorHandle' | 'platform' | 'status' | 'progress' | 'error' | 'itemId'
+>;
+
+export interface LicenseState {
+  /** False while VaultClip is in early access: everything is open and nothing is sold (D-051). */
+  salesOpen: boolean;
+  pro: boolean;
+  /** Who the licence was issued to, as written on the receipt. */
+  owner: string | null;
+  limits: { creators: number; phone: boolean };
+}
+
+export type ActivateResult = { ok: true; state: LicenseState } | { ok: false; reason: 'invalid' | 'other_product' };
+
+/** What the menu, tray or a notification asks the window to show. */
+export type AppCommand = 'archive' | 'downloads' | 'browse' | 'follow' | 'phone' | 'settings' | 'search';
+
+export interface UpdateInfo {
+  version: string;
+  url: string;
+}
+
+export interface AppInfo {
+  version: string;
+  mediaBase: string;
+  mediaToken: string;
+  update: UpdateInfo | null;
+}
+
+export interface StorageInfo {
+  freeBytes: number | null;
+  archiveBytes: number;
 }

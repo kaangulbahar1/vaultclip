@@ -80,6 +80,7 @@ export class AppStore {
   private library: LibraryItem[];
   private readonly creatorsPath: string;
   private readonly queuePath: string;
+  private readonly licensePath: string;
   private creators: StoredCreator[];
 
   constructor() {
@@ -91,6 +92,7 @@ export class AppStore {
     this.library = this.loadLibrary();
     this.creatorsPath = path.join(userData, 'creators.json');
     this.queuePath = path.join(userData, 'queue.json');
+    this.licensePath = path.join(userData, 'license.txt');
     const saved = this.readJsonWithRecovery(this.creatorsPath, (value) => Array.isArray(value)).data;
     this.creators = Array.isArray(saved) ? (saved as StoredCreator[]).filter((c) => c && typeof c.id === 'string') : [];
   }
@@ -318,6 +320,19 @@ export class AppStore {
     } catch {
       // the queue file only saves a restart; a full disk must not stop the download itself
     }
+  }
+
+  readLicenseKey(): string {
+    try {
+      return fs.readFileSync(this.licensePath, 'utf-8').trim();
+    } catch {
+      return '';
+    }
+  }
+
+  writeLicenseKey(key: string): void {
+    if (key) fs.writeFileSync(this.licensePath, `${key}\n`, 'utf-8');
+    else fs.rmSync(this.licensePath, { force: true });
   }
 
   /** Renames or removes a collection everywhere it is used. `to` null = move its clips to Inbox. */

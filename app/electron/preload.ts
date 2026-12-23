@@ -1,70 +1,115 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { AppSettings, DownloadJob, EngineStatus, EnqueueRequest, LibraryItem } from '../shared/types';
+import type {
+  ActivateResult,
+  AddCreatorResult,
+  AppCommand,
+  AppInfo,
+  AppSettings,
+  BrowseSite,
+  BrowseState,
+  Creator,
+  DownloadJob,
+  EngineStatus,
+  EnqueueRequest,
+  LibraryItem,
+  LicenseState,
+  PhoneState,
+  StorageInfo,
+  UpdateInfo
+} from '../shared/types';
 
-export interface VaultClipAPI {
-  getSettings: () => Promise<AppSettings>;
-  updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
-  getLibrary: () => Promise<LibraryItem[]>;
-  updateLibraryItem: (id: string, patch: Partial<LibraryItem>) => Promise<LibraryItem | null>;
-  removeLibraryItem: (id: string, deleteFile?: boolean) => Promise<LibraryItem[]>;
-  trimLibraryItem: (id: string, startSec: number, endSec: number) => Promise<LibraryItem>;
-  getJobs: () => Promise<DownloadJob[]>;
-  enqueue: (req: EnqueueRequest) => Promise<DownloadJob>;
-  clearFinishedJobs: () => Promise<void>;
-  retryJob: (id: string) => Promise<DownloadJob | null>;
-  removeJob: (id: string) => Promise<void>;
-  getEngineStatus: () => Promise<EngineStatus>;
-  getMediaToken: () => Promise<string>;
-  installEngine: () => Promise<EngineStatus>;
-  selectFolder: () => Promise<string | null>;
-  selectCookiesFile: () => Promise<string | null>;
-  openFolder: (folderPath: string) => Promise<void>;
-  revealFile: (filePath: string) => Promise<void>;
-  openFile: (filePath: string) => Promise<void>;
-  openExtensionFolder: () => Promise<string | null>;
-  copyFileToClipboard: (filePath: string) => Promise<void>;
-  openExternal: (url: string) => Promise<void>;
-  getBridgePort: () => Promise<number | null>;
-  platform: NodeJS.Platform;
-  onJobsChanged: (cb: (jobs: DownloadJob[]) => void) => () => void;
-  onLibraryChanged: (cb: (items: LibraryItem[]) => void) => () => void;
+type Off = () => void;
+
+function on<T extends unknown[]>(channel: string) {
+  return (cb: (...args: T) => void): Off => {
+    const handler = (_event: Electron.IpcRendererEvent, ...args: unknown[]) => cb(...(args as T));
+    ipcRenderer.on(channel, handler);
+    return () => ipcRenderer.removeListener(channel, handler);
+  };
 }
 
-const api: VaultClipAPI = {
-  getSettings: () => ipcRenderer.invoke('settings:get'),
-  updateSettings: (patch) => ipcRenderer.invoke('settings:update', patch),
-  getLibrary: () => ipcRenderer.invoke('library:get'),
-  updateLibraryItem: (id, patch) => ipcRenderer.invoke('library:updateItem', id, patch),
-  removeLibraryItem: (id, deleteFile = false) => ipcRenderer.invoke('library:removeItem', id, deleteFile),
-  trimLibraryItem: (id, startSec, endSec) => ipcRenderer.invoke('library:trimItem', id, startSec, endSec),
-  getJobs: () => ipcRenderer.invoke('jobs:get'),
-  enqueue: (req) => ipcRenderer.invoke('jobs:enqueue', req),
-  clearFinishedJobs: () => ipcRenderer.invoke('jobs:clearFinished'),
-  retryJob: (id) => ipcRenderer.invoke('jobs:retry', id),
-  removeJob: (id) => ipcRenderer.invoke('jobs:remove', id),
-  getEngineStatus: () => ipcRenderer.invoke('engine:status'),
-  getMediaToken: () => ipcRenderer.invoke('bridge:getMediaToken'),
-  installEngine: () => ipcRenderer.invoke('engine:install'),
-  selectFolder: () => ipcRenderer.invoke('shell:selectFolder'),
-  selectCookiesFile: () => ipcRenderer.invoke('shell:selectCookiesFile'),
-  openFolder: (folderPath) => ipcRenderer.invoke('shell:openFolder', folderPath),
-  revealFile: (filePath) => ipcRenderer.invoke('shell:revealFile', filePath),
-  openFile: (filePath) => ipcRenderer.invoke('shell:openFile', filePath),
-  openExtensionFolder: () => ipcRenderer.invoke('shell:openExtensionFolder'),
-  copyFileToClipboard: (filePath) => ipcRenderer.invoke('shell:copyFileToClipboard', filePath),
-  openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
-  getBridgePort: () => ipcRenderer.invoke('bridge:port'),
+const call =
+  <A extends unknown[], R>(channel: string) =>
+  (...args: A): Promise<R> =>
+    ipcRenderer.invoke(channel, ...args) as Promise<R>;
+
+const api = {
   platform: process.platform,
-  onJobsChanged: (cb) => {
-    const handler = (_event: Electron.IpcRendererEvent, jobs: DownloadJob[]) => cb(jobs);
-    ipcRenderer.on('jobs:changed', handler);
-    return () => ipcRenderer.removeListener('jobs:changed', handler);
+  getInfo: call<[], AppInfo>('app:info'),
+  getStorage: call<[], StorageInfo>('app:storage'),
+  getSettings: call<[], AppSettings>('settings:get'),
+  updateSettings: call<[patch: Partial<AppSettings>], AppSettings>('settings:update'),
+
+  getLibrary: call<[], LibraryItem[]>('library:get'),
+  updateItems: call<[ids: string[], patch: { collection?: string; favorite?: boolean }], void>('library:update'),
+  /** Returns the ids that could not be removed. */
+  removeItems: call<[ids: string[], deleteFiles: boolean], string[]>('library:remove'),
+  trimItem: call<[id: string, start: number, end: number], LibraryItem>('library:trim'),
+  dragItems: (ids: string[]): void => ipcRenderer.send('library:drag', ids),
+  renameCollection: call<[from: string, to: string], boolean>('collections:rename'),
+  removeCollection: call<[name: string], boolean>('collections:remove'),
+
+  getJobs: call<[], DownloadJob[]>('jobs:get'),
+  enqueue: call<[req: EnqueueRequest], DownloadJob>('jobs:enqueue'),
+  clearFinishedJobs: call<[], void>('jobs:clearFinished'),
+  retryJob: call<[id: string], DownloadJob | null>('jobs:retry'),
+  cancelJob: call<[id: string], void>('jobs:cancel'),
+  removeJob: call<[id: string], void>('jobs:remove'),
+  getEngineStatus: call<[], EngineStatus>('engine:status'),
+  installEngine: call<[], EngineStatus>('engine:install'),
+
+  getCreators: call<[], Creator[]>('creators:list'),
+  addCreator: call<[input: string, options: { collection?: string; backfill?: number }], AddCreatorResult>('creators:add'),
+  updateCreator: call<[id: string, patch: { enabled?: boolean; collection?: string }], void>('creators:update'),
+  removeCreator: call<[id: string], void>('creators:remove'),
+  checkCreator: call<[id: string], number>('creators:check'),
+  checkAllCreators: call<[], void>('creators:checkAll'),
+
+  browse: {
+    state: call<[], BrowseState>('browse:state'),
+    open: call<[site: BrowseSite], void>('browse:open'),
+    place: (visible: boolean, bounds?: { x: number; y: number; width: number; height: number }): void =>
+      ipcRenderer.send('browse:place', visible, bounds),
+    back: call<[], void>('browse:back'),
+    forward: call<[], void>('browse:forward'),
+    reload: call<[], void>('browse:reload'),
+    signOut: call<[site: BrowseSite], void>('browse:signOut')
   },
-  onLibraryChanged: (cb) => {
-    const handler = (_event: Electron.IpcRendererEvent, items: LibraryItem[]) => cb(items);
-    ipcRenderer.on('library:changed', handler);
-    return () => ipcRenderer.removeListener('library:changed', handler);
-  }
+
+  phone: {
+    state: call<[], PhoneState>('phone:state'),
+    enable: call<[on: boolean], PhoneState>('phone:enable'),
+    newCode: call<[], PhoneState>('phone:newCode'),
+    dropCode: call<[], void>('phone:dropCode'),
+    forget: call<[id: string], PhoneState>('phone:forget')
+  },
+
+  license: {
+    state: call<[], LicenseState>('license:state'),
+    activate: call<[key: string], ActivateResult>('license:activate'),
+    remove: call<[], LicenseState>('license:remove')
+  },
+
+  selectFolder: call<[], string | null>('shell:selectFolder'),
+  selectCookiesFile: call<[], string | null>('shell:selectCookiesFile'),
+  openFolder: call<[folderPath: string], void>('shell:openFolder'),
+  revealFile: call<[filePath: string], void>('shell:revealFile'),
+  openFile: call<[filePath: string], void>('shell:openFile'),
+  openExtensionFolder: call<[], string | null>('shell:openExtensionFolder'),
+  copyFileToClipboard: call<[filePath: string], void>('shell:copyFileToClipboard'),
+  openExternal: call<[url: string], void>('shell:openExternal'),
+
+  onSettings: on<[AppSettings]>('settings:changed'),
+  onLibrary: on<[LibraryItem[]]>('library:changed'),
+  onJobs: on<[DownloadJob[]]>('jobs:changed'),
+  onCreators: on<[Creator[]]>('creators:changed'),
+  onBrowse: on<[BrowseState]>('browse:changed'),
+  onPhone: on<[PhoneState]>('phone:changed'),
+  onUpdate: on<[UpdateInfo]>('app:update'),
+  onCommand: on<[AppCommand]>('app:command'),
+  onOpenItem: on<[string]>('app:openItem')
 };
+
+export type VaultClipAPI = typeof api;
 
 contextBridge.exposeInMainWorld('vaultclip', api);

@@ -1,7 +1,5 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import http from 'node:http';
-import path from 'node:path';
 import { DownloadFormat } from '../shared/types';
 import { readAppVersion } from './appVersion';
 import { DownloadManager, findExistingDownload } from './downloader';
@@ -9,6 +7,7 @@ import { DownloadEngine } from './engine';
 import { bridgeLanguage, linkProblem, normalizeLinkToken } from '../shared/links';
 import { cleanFormat, isLoopbackHost, RateLimiter } from './guards';
 import { detectPlatform, extractVideoKey } from './organizer';
+import { mimeOf, sendFile } from './serveFile';
 import { AppStore } from './store';
 
 export const BRIDGE_PORTS = [47821, 38421, 29421];
@@ -38,42 +37,6 @@ function tokensMatch(expected: string, actual: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
-function parseRange(header: string, total: number): { start: number; end: number } | null {
-  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
-  if (!match) return null;
-  const [, rawStart, rawEnd] = match;
-  if (rawStart === '' && rawEnd === '') return null;
-  if (total <= 0) return null;
-
-  let start: number;
-  let end: number;
-
-  if (rawStart === '') {
-    const suffix = Number(rawEnd);
-    if (!Number.isFinite(suffix) || suffix <= 0 || !Number.isInteger(suffix)) return null;
-    start = Math.max(0, total - suffix);
-    end = total - 1;
-  } else {
-    start = Number(rawStart);
-    end = rawEnd === '' ? total - 1 : Number(rawEnd);
-    if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isInteger(start) || !Number.isInteger(end)) {
-      return null;
-    }
-    if (end > total - 1) end = total - 1;
-  }
-
-  if (start < 0 || start >= total || start > end) return null;
-  return { start, end };
-}
-
-function getMimeType(filePath: string): string {
-  const ext = path.extname(filePath).toLowerCase();
-  if (ext === '.mp3') return 'audio/mpeg';
-  if (ext === '.gif') return 'image/gif';
-  if (ext === '.webm') return 'video/webm';
-  return 'video/mp4';
-}
-
 export class LocalBridgeServer {
   private server: http.Server | null = null;
   private readonly mediaToken = crypto.randomBytes(32).toString('hex');
@@ -84,7 +47,8 @@ export class LocalBridgeServer {
   constructor(
     private readonly store: AppStore,
     private readonly engine: DownloadEngine,
-    private readonly downloader: DownloadManager
+    private readonly downloader: DownloadManager,
+    private readonly onOpenItem: (itemId: string) => void = () => {}
   ) {}
 
   getMediaToken(): string {
@@ -175,75 +139,41 @@ export class LocalBridgeServer {
 
       if (req.method === 'GET' && reqUrl.pathname === '/check') {
         const targetUrl = reqUrl.searchParams.get('url') || '';
-        const format = cleanFormat(reqUrl.searchParams.get('format'), 'mp4');
+        const format = cleanFormat(reqUrl.searchParams.get('format'), this.store.getSettings().defaultFormat);
         const platform = detectPlatform(targetUrl);
         const baseKey = extractVideoKey(targetUrl, platform);
         const existing = findExistingDownload(this.store, baseKey, format);
         this.sendJson(res, 200, {
           ok: true,
           exists: Boolean(existing),
+          itemId: existing?.id ?? null,
           item: existing || null
         });
         return;
       }
 
-      if (req.method === 'GET' && reqUrl.pathname === '/media') {
+      if (req.method === 'GET' && (reqUrl.pathname === '/media' || reqUrl.pathname === '/thumb')) {
         const id = reqUrl.searchParams.get('id') || '';
         const item = this.store.getLibrary().find((x) => x.id === id);
-        if (!item || !fs.existsSync(item.filePath)) {
+        const file = reqUrl.pathname === '/media' ? item?.filePath : item?.thumbnailPath;
+        if (!file) {
           res.writeHead(404);
           res.end('Not found');
-          return;
-        }
-        const stat = fs.statSync(item.filePath);
-        const total = stat.size;
-        const mime = getMimeType(item.filePath);
-        const range = req.headers.range;
-
-        if (range) {
-          const parsed = parseRange(range, total);
-          if (!parsed) {
-            res.writeHead(416, {
-              'Content-Range': `bytes */${total}`,
-              'Accept-Ranges': 'bytes'
-            });
-            res.end();
-            return;
-          }
-          const { start, end } = parsed;
-          res.writeHead(206, {
-            'Content-Range': `bytes ${start}-${end}/${total}`,
-            'Accept-Ranges': 'bytes',
-            'Content-Length': end - start + 1,
-            'Content-Type': mime
-          });
-          fs.createReadStream(item.filePath, { start, end }).pipe(res);
+        } else if (reqUrl.pathname === '/media') {
+          sendFile(req, res, file, {}, mimeOf(file, 'video/mp4'));
         } else {
-          res.writeHead(200, {
-            'Content-Length': total,
-            'Content-Type': mime,
-            'Accept-Ranges': 'bytes'
-          });
-          fs.createReadStream(item.filePath).pipe(res);
+          sendFile(req, res, file, { 'Cache-Control': 'private, max-age=3600' }, 'image/jpeg');
         }
         return;
       }
 
-      if (req.method === 'GET' && reqUrl.pathname === '/thumb') {
-        const id = reqUrl.searchParams.get('id') || '';
-        const item = this.store.getLibrary().find((x) => x.id === id);
-        if (!item || !item.thumbnailPath || !fs.existsSync(item.thumbnailPath)) {
-          res.writeHead(404);
-          res.end('Not found');
-          return;
-        }
-        const size = fs.statSync(item.thumbnailPath).size;
-        res.writeHead(200, {
-          'Content-Type': 'image/jpeg',
-          'Content-Length': size,
-          'Cache-Control': 'private, max-age=3600'
+      if (req.method === 'POST' && reqUrl.pathname === '/open') {
+        this.readJson(req, res, (body) => {
+          const id = (body as { itemId?: unknown }).itemId;
+          const known = typeof id === 'string' && this.store.getLibrary().some((x) => x.id === id);
+          if (known) this.onOpenItem(id);
+          this.sendJson(res, known ? 200 : 404, { ok: known });
         });
-        fs.createReadStream(item.thumbnailPath).pipe(res);
         return;
       }
 
@@ -252,51 +182,39 @@ export class LocalBridgeServer {
           this.sendJson(res, 429, { ok: false, error: 'Too many requests' });
           return;
         }
-        let body = '';
-        req.on('data', (chunk: Buffer) => {
-          body += chunk.toString('utf-8');
-          if (body.length > 64 * 1024) {
-            req.destroy();
+        this.readJson(req, res, (body) => {
+          const parsed = body as {
+            url?: string;
+            collection?: string;
+            format?: DownloadFormat;
+            tags?: string[];
+            force?: boolean;
+            lang?: string;
+          };
+          if (!parsed.url || typeof parsed.url !== 'string') {
+            this.sendJson(res, 400, { ok: false, error: 'Missing url' });
+            return;
           }
-        });
-        req.on('end', () => {
-          try {
-            const parsed = JSON.parse(body || '{}') as {
-              url?: string;
-              collection?: string;
-              format?: DownloadFormat;
-              tags?: string[];
-              force?: boolean;
-              lang?: string;
-            };
-            if (!parsed.url || typeof parsed.url !== 'string') {
-              this.sendJson(res, 400, { ok: false, error: 'Missing url' });
-              return;
-            }
-            // The popup shows this reason next to its own texts, so it follows the browser language (QA 1.2.1 F1).
-            const problem = linkProblem(parsed.url, bridgeLanguage(parsed.lang, this.store.getSettings().language));
-            if (problem) {
-              this.sendJson(res, 400, { ok: false, error: problem });
-              return;
-            }
-            const job = this.downloader.enqueue({
-              // Same normalization the check used, so `x.com/u/status/1` (no scheme) is queued, not failed.
-              url: normalizeLinkToken(parsed.url) ?? parsed.url,
-              collection: parsed.collection,
-              format: parsed.format,
-              tags: parsed.tags,
-              force: Boolean(parsed.force),
-              source: 'extension'
-            });
-            if (job.status === 'failed') {
-              this.sendJson(res, 400, { ok: false, error: job.error || 'Invalid url' });
-              return;
-            }
-            this.sendJson(res, 200, { ok: true, job });
-          } catch (err: unknown) {
-            const msg = err instanceof Error ? err.message : 'Invalid JSON';
-            this.sendJson(res, 400, { ok: false, error: msg });
+          // The popup shows this reason next to its own texts, so it follows the browser language (QA 1.2.1 F1).
+          const problem = linkProblem(parsed.url, bridgeLanguage(parsed.lang, this.store.getSettings().language));
+          if (problem) {
+            this.sendJson(res, 400, { ok: false, error: problem });
+            return;
           }
+          const job = this.downloader.enqueue({
+            // Same normalization the check used, so `x.com/u/status/1` (no scheme) is queued, not failed.
+            url: normalizeLinkToken(parsed.url) ?? parsed.url,
+            collection: parsed.collection,
+            format: parsed.format,
+            tags: parsed.tags,
+            force: Boolean(parsed.force),
+            source: 'extension'
+          });
+          if (job.status === 'failed') {
+            this.sendJson(res, 400, { ok: false, error: job.error || 'Invalid url' });
+            return;
+          }
+          this.sendJson(res, 200, { ok: true, job });
         });
         return;
       }
@@ -336,6 +254,23 @@ export class LocalBridgeServer {
       this.server = null;
     }
     this.activePort = null;
+  }
+
+  private readJson(req: http.IncomingMessage, res: http.ServerResponse, done: (body: unknown) => void): void {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (chunk: Buffer) => {
+      chunks.push(chunk);
+      size += chunk.length;
+      if (size > 64 * 1024) req.destroy();
+    });
+    req.on('end', () => {
+      try {
+        done(JSON.parse(Buffer.concat(chunks).toString('utf-8') || '{}') ?? {});
+      } catch (err: unknown) {
+        this.sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : 'Invalid JSON' });
+      }
+    });
   }
 
   private sendJson(res: http.ServerResponse, status: number, payload: unknown): void {

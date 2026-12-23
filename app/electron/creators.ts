@@ -15,7 +15,7 @@ export const COOLDOWN_MS = 2 * 60 * 60 * 1000;
 export const TICK_MS = 5 * 60 * 1000;
 /** A check that failed is not repeated on its own before this. */
 export const RETRY_MS = 60 * 60 * 1000;
-export const INTERVAL_CHOICES = [3, 6, 12, 24] as const;
+export const INTERVAL_CHOICES = [6, 12, 24] as const;
 export const BACKFILL_CHOICES = [0, 10, 30] as const;
 
 export interface CreatorStore {
@@ -85,7 +85,8 @@ export class CreatorService {
     private readonly lister: ProfileLister,
     private readonly enqueue: Enqueue,
     /** False pauses the automatic checks (disk almost full). Checks the user starts still run. */
-    private readonly canRun: () => boolean = () => true
+    private readonly canRun: () => boolean = () => true,
+    private readonly limit: () => number = () => Infinity
   ) {}
 
   list(): Creator[] {
@@ -126,6 +127,7 @@ export class CreatorService {
     const { platform, handle, profileUrl } = parsed.profile;
     const all = this.store.getCreators();
     if (all.some((c) => c.profileUrl.toLowerCase() === profileUrl.toLowerCase())) return { ok: false, problem: 'already_followed' };
+    if (all.length >= this.limit()) return { ok: false, problem: 'limit_reached' };
     const settings = this.store.getSettings();
     const collection = options.collection && settings.collections.includes(options.collection) ? options.collection : settings.defaultCollection;
     const creator: StoredCreator = {

@@ -37,7 +37,9 @@
         "*://*.tiktok.com/*"
       ],
       "js": [
+        "host.js",
         "poll.js",
+        "sites.js",
         "content.js"
       ],
       "css": [

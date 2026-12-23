@@ -118,9 +118,12 @@ const PRESETS: readonly AppSettings['organizationPreset'][] = [
 const QUALITIES: readonly AppSettings['quality'][] = ['best', '1080p', '720p'];
 const COOKIE_BROWSERS: readonly AppSettings['cookiesBrowser'][] = ['none', 'chrome', 'safari', 'edge', 'firefox', 'brave'];
 const LANGUAGES: readonly AppSettings['language'][] = ['tr', 'en'];
+const THEMES: readonly AppSettings['theme'][] = ['system', 'light', 'dark'];
+const SYNC_HOURS: readonly number[] = [6, 12, 24];
 const BOOLEAN_SETTINGS = [
   'autoWatchClipboard',
   'autoDownloadOnPaste',
+  'syncEnabled',
   'minimizeToTray',
   'notifyOnComplete',
   'launchAtStartup'
@@ -195,6 +198,8 @@ export function cleanSettingsPatch(patch: unknown, current: AppSettings, picked:
   if (oneOf(p.quality, QUALITIES)) out.quality = p.quality;
   if (oneOf(p.cookiesBrowser, COOKIE_BROWSERS)) out.cookiesBrowser = p.cookiesBrowser;
   if (oneOf(p.language, LANGUAGES)) out.language = p.language;
+  if (oneOf(p.theme, THEMES)) out.theme = p.theme;
+  if (oneOf(p.syncIntervalHours, SYNC_HOURS)) out.syncIntervalHours = p.syncIntervalHours;
   if (oneOf(p.defaultFormat, FORMATS)) out.defaultFormat = p.defaultFormat;
   if (p.defaultCollection !== undefined) {
     const c = cleanCollection(p.defaultCollection, '');
@@ -216,12 +221,24 @@ export function cleanSettingsPatch(patch: unknown, current: AppSettings, picked:
   return out;
 }
 
-// The renderer only changes a library item's collection (Library card select). Everything else on
-// an item (above all `filePath`, which the open/reveal/delete handlers trust) is set by the main
-// process only.
-export function cleanLibraryPatch(patch: unknown): Partial<LibraryItem> {
+// The window changes an item's collection and its favourite mark, nothing else. Everything else on an
+// item (above all `filePath`, which the open/reveal/delete handlers trust) is set by the main process.
+export function cleanLibraryPatch(patch: unknown): Partial<Pick<LibraryItem, 'collection' | 'favorite'>> {
   if (!patch || typeof patch !== 'object') return {};
-  const collection = cleanCollection((patch as Record<string, unknown>).collection, '');
-  return collection ? { collection } : {};
+  const { collection: rawCollection, favorite } = patch as Record<string, unknown>;
+  const collection = cleanCollection(rawCollection, '');
+  return { ...(collection ? { collection } : {}), ...(typeof favorite === 'boolean' ? { favorite } : {}) };
 }
 
+export function cleanIds(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((x): x is string => typeof x === 'string').slice(0, 10_000) : [];
+}
+
+export function cleanBounds(value: unknown): { x: number; y: number; width: number; height: number } | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const { x, y, width, height } = value as Record<string, unknown>;
+  const all = [x, y, width, height];
+  if (!all.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n < 20_000)) return undefined;
+  const [a, b, c, d] = (all as number[]).map(Math.round);
+  return { x: a, y: b, width: c, height: d };
+}
