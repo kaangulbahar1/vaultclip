@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
+import android.view.accessibility.AccessibilityManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -32,7 +33,7 @@ class ShareActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        card = LinearLayout(this).apply {
+        card = look.Column().apply {
             gravity = Gravity.CENTER_VERTICAL
             background = look.box(R.color.background, 24)
             elevation = look.dp(12).toFloat()
@@ -46,8 +47,7 @@ class ShareActivity : Activity() {
             contentDescription = getString(R.string.close)
             setOnClickListener { finish() }
             val side = look.dp(12)
-            val width = minOf(resources.displayMetrics.widthPixels - 2 * side, look.dp(480))
-            addView(card, FrameLayout.LayoutParams(width, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = side })
+            addView(card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { setMargins(side, side, side, side) })
             setOnApplyWindowInsetsListener { view, insets ->
                 @Suppress("DEPRECATION")
                 val bottom = if (Build.VERSION.SDK_INT >= 30) insets.getInsets(WindowInsets.Type.systemBars()).bottom else insets.systemWindowInsetBottom
@@ -63,7 +63,8 @@ class ShareActivity : Activity() {
             card.animate().translationY(0f).setDuration(300).setInterpolator(DecelerateInterpolator(2f)).start()
         }
         say(R.string.sending)
-        send(intent.getStringExtra(Intent.EXTRA_TEXT))
+        // Some apps share styled text. The computer reads the first 4000 letters; links come early.
+        send(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(4000))
     }
 
     override fun onDestroy() {
@@ -81,20 +82,23 @@ class ShareActivity : Activity() {
         if (text.isNullOrBlank()) return end(R.string.not_sent, getString(R.string.no_link))
         val store = Store(applicationContext)
         val computer = store.computer ?: return end(R.string.not_connected, getString(R.string.not_connected_text))
+        // Kept first: closing the card early may end this app, and the link must not end with it.
+        store.keep(text)
         work.execute {
             val result = runCatching {
                 val (host, _) = Client.find(computer)
                 Client.send(text, host, computer.token)
             }
             val problem = result.exceptionOrNull()
-            // Written before the card says so, also when the card is already gone.
-            if (problem is ComputerException.Unreachable && text !in store.outbox) store.outbox = store.outbox + text
+            if (problem == null || problem is ComputerException.Said) store.drop(text)
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 when (problem) {
                     null -> {
                         end(R.string.sent, null)
-                        card.postDelayed({ finish() }, 1600)
+                        // Longer for people who asked their phone for more time to read.
+                        val time = getSystemService(AccessibilityManager::class.java).getRecommendedTimeoutMillis(1600, AccessibilityManager.FLAG_CONTENT_TEXT)
+                        card.postDelayed({ finish() }, time.toLong())
                     }
                     is ComputerException.Said -> end(R.string.not_sent, problem.words.ifEmpty { getString(R.string.no_link) })
                     is ComputerException.NotPaired -> end(R.string.not_connected, getString(R.string.not_connected_text))

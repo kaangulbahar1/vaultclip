@@ -21,7 +21,7 @@ export class NotPaired extends Error {}
 async function ask<T>(path: string, init?: RequestInit): Promise<{ status: number; body: T }> {
   let res: Response;
   try {
-    res = await fetch(path, { ...init, signal: AbortSignal.timeout(12_000) });
+    res = await fetch(path, { signal: AbortSignal.timeout(12_000), ...init });
   } catch {
     throw new Unreachable();
   }
@@ -52,7 +52,12 @@ export function library(query: { q?: string; collection?: string; favorites?: bo
 export const jobs = () => ask<{ jobs: PhoneJob[] }>('/api/jobs').then((r) => r.body.jobs ?? []);
 export const send = (url: string, collection?: string) => post<{ ok: boolean; error?: string; job?: PhoneJob }>('/api/send', { url, collection }).then((r) => r.body);
 export const favorite = (id: string, on: boolean) => post<{ ok: boolean }>('/api/favorite', { id, favorite: on }).then((r) => r.body.ok);
-export const leave = () => post<{ ok: boolean }>('/api/leave', {});
+/** The phone apps close this page as soon as it says it has left, so the computer is told first; a computer that is away is not waited for. */
+export const leave = () =>
+  ask('/api/leave', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(2500) }).then(
+    () => {},
+    () => {}
+  );
 
 export const thumbUrl = (id: string) => `/api/thumb/${id}`;
 export const mediaUrl = (id: string) => `/api/media/${id}`;

@@ -2,12 +2,11 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The share sheet's VaultClip: takes the link, sends it to the computer, says how it went, closes.
+/// iOS shows it as a page over the other app, so it fills that page.
 final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .clear
-        let card = UIHostingController(rootView: ShareCard(link: sharedText, close: { [weak self] in self?.extensionContext?.completeRequest(returningItems: nil) }))
-        card.view.backgroundColor = .clear
+        let card = UIHostingController(rootView: ShareCard(link: { [weak self] in await self?.sharedText() }, close: { [weak self] in self?.extensionContext?.completeRequest(returningItems: nil) }))
         addChild(card)
         card.view.frame = view.bounds
         card.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -37,62 +36,51 @@ private struct ShareCard: View {
     }
 
     @State private var phase = Phase.sending
-    @State private var shown = false
-    @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            Color.black.opacity(shown ? 0.28 : 0)
-                .ignoresSafeArea()
-                .onTapGesture(perform: finish)
-                .accessibilityHidden(true)
-            HStack(alignment: .center, spacing: 16) {
-                icon.frame(width: 44, height: 44)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(Look.bold(18)).foregroundStyle(Look.ink)
-                    if let detail { Text(detail).font(Look.text(15)).foregroundStyle(Look.quiet).fixedSize(horizontal: false, vertical: true) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("result")
-                Button(action: finish) {
-                    Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).frame(width: 44, height: 44)
-                }
-                .foregroundStyle(Look.quiet)
-                .accessibilityLabel("Close")
+        VStack(spacing: 20) {
+            icon.frame(height: 84)
+            VStack(spacing: 8) {
+                Text(title).font(Look.bold(24, relativeTo: .title2)).foregroundStyle(Look.ink)
+                if let detail { Text(detail).font(Look.text(17)).foregroundStyle(Look.quiet) }
             }
-            .padding(.vertical, 18)
-            .padding(.leading, 20)
-            .padding(.trailing, 8)
-            .frame(maxWidth: 480)
-            .background(Look.background, in: .rect(cornerRadius: 24))
-            .padding(12)
-            .offset(y: shown || calm ? 0 : 220)
-            .opacity(shown ? 1 : 0)
+            .multilineTextAlignment(.center)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("result")
         }
-        .animation(.spring(duration: 0.4, bounce: 0.2), value: shown)
+        .frame(maxWidth: 360)
+        .padding(.horizontal, 28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom) {
+            Button("Close", action: close)
+                .buttonStyle(MainButton(on: phase != .sending))
+                .frame(maxWidth: 360)
+                .padding(.horizontal, 28)
+                .padding(.bottom, 20)
+        }
+        .background(Look.background.ignoresSafeArea())
         .animation(.easeOut(duration: 0.2), value: phase)
         .task {
-            shown = true
             phase = await send()
+            AccessibilityNotification.Announcement([String(localized: title), detail].compactMap { $0 }.joined(separator: ". ")).post()
             if phase == .sent {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-                try? await Task.sleep(for: .seconds(1.4))
-                finish()
+                try? await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 4 : 2))
+                close()
             }
         }
     }
 
     @ViewBuilder private var icon: some View {
         switch phase {
-        case .sending: ProgressView().tint(Look.accent)
-        case .sent: Mark(size: 40)
-        case .later: Image(systemName: "clock").font(.system(size: 25)).foregroundStyle(Look.accent)
-        case .notConnected, .failed: Image(systemName: "exclamationmark.triangle").font(.system(size: 24)).foregroundStyle(Look.danger)
+        case .sending: ProgressView().controlSize(.large).tint(Look.accent)
+        case .sent: Mark(size: 88)
+        case .later: Image(systemName: "clock").font(.system(size: 52, weight: .light)).foregroundStyle(Look.accent)
+        case .notConnected, .failed: Image(systemName: "exclamationmark.triangle").font(.system(size: 50, weight: .light)).foregroundStyle(Look.danger)
         }
     }
 
-    private var title: LocalizedStringKey {
+    private var title: LocalizedStringResource {
         switch phase {
         case .sending: "Sending to your computer"
         case .sent: "Sent to your computer"
@@ -102,37 +90,33 @@ private struct ShareCard: View {
         }
     }
 
-    private var detail: LocalizedStringKey? {
+    private var detail: String? {
         switch phase {
         case .sending, .sent: nil
-        case .later: "The link is kept. It goes out when you open VaultClip near your computer."
-        case .notConnected: "Open VaultClip once and scan the code on your computer."
-        case .failed(let words): words.isEmpty ? "There’s no video link in it." : "\(words)"
+        case .later: String(localized: "The link is kept. It goes out when you open VaultClip near your computer.")
+        case .notConnected: String(localized: "Open VaultClip once and scan the code on your computer.")
+        case .failed(let words): words.isEmpty ? String(localized: "There’s no video link in it.") : words
         }
     }
 
     private func send() async -> Phase {
-        guard let text = await link() else { return .failed("") }
+        // The computer reads as much of a shared text; links come early in it.
+        guard let text = await link().map({ String($0.prefix(4000)) }) else { return .failed("") }
         guard let computer = ComputerStore.load() else { return .notConnected }
+        // Kept first: closing the sheet early ends this extension, and the link must not end with it.
+        Outbox.keep(text)
         do {
             let found = try await ComputerClient.find(computer)
             try await ComputerClient.send(text, to: found.host, token: computer.token)
+            Outbox.remove(text)
             return .sent
         } catch ComputerError.said(let words) {
+            Outbox.remove(text)
             return .failed(words)
         } catch ComputerError.notPaired {
             return .notConnected
         } catch {
-            if !Outbox.links.contains(text) { Outbox.links.append(text) }
             return .later
-        }
-    }
-
-    private func finish() {
-        shown = false
-        Task {
-            try? await Task.sleep(for: .milliseconds(calm ? 0 : 260))
-            close()
         }
     }
 }

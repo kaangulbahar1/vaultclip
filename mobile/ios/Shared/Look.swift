@@ -27,6 +27,19 @@ extension UIColor {
     }
 }
 
+struct MainButton: ButtonStyle {
+    let on: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Look.bold(17))
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .foregroundStyle(on ? Look.onAccent : Look.quiet)
+            .background(on ? Look.accent : Look.sunk, in: .rect(cornerRadius: 14))
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.spring(duration: 0.25, bounce: 0.4), value: configuration.isPressed)
+    }
+}
+
 /// The V and the clip that falls into it, on the same 92 × 80 grid as app/src/ui/Mark.tsx.
 struct Mark: View {
     var size: CGFloat = 64
@@ -52,6 +65,6 @@ struct Mark: View {
             p.addLines(points.map { CGPoint(x: ($0.0 - 4) * unit, y: ($0.1 - 12) * unit) })
             p.closeSubpath()
         }
-        return path.fill(color).overlay(path.stroke(color, style: StrokeStyle(lineWidth: width * unit, lineJoin: .round)))
+        return path.fill(color).overlay(path.stroke(color, style: StrokeStyle(lineWidth: width * unit, lineJoin: .round))).compositingGroup()
     }
 }

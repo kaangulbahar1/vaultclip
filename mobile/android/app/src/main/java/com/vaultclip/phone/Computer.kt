@@ -7,11 +7,18 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
-/** The computer this phone is connected to: where it can be ("192.168.1.4:47830", likeliest first), and its token. */
+/**
+ * The computer this phone is connected to: where it can be ("192.168.1.4:47830", likeliest first), and its token.
+ * Its `.local` name is among them; Android looks such names up from version 12 on, before that the numbers have to do.
+ */
 data class Computer(val hosts: List<String>, val token: String)
 
 /** What the code on the computer's screen says: an address in this network and a one-time code. */
@@ -69,6 +76,9 @@ class Store(context: Context) {
     var outbox: List<String>
         get() = JSONArray(prefs.getString("outbox", "[]")).let { list -> List(list.length()) { list.getString(it) } }
         set(value) = prefs.edit().putString("outbox", JSONArray(value.takeLast(100)).toString()).apply()
+
+    fun keep(link: String) = synchronized(Store::class.java) { if (link !in outbox) outbox = outbox + link }
+    fun drop(link: String) = synchronized(Store::class.java) { outbox = outbox - link }
 }
 
 sealed class ComputerException : IOException() {
@@ -92,7 +102,9 @@ object Client {
         return connection
     }
 
-    private fun ask(host: String, path: String, token: String? = null, body: JSONObject? = null, timeoutMs: Int = 8000): JSONObject {
+    private class Answer(val status: Int, val json: JSONObject)
+
+    private fun ask(host: String, path: String, token: String? = null, body: JSONObject? = null, timeoutMs: Int = 8000): Answer {
         var connection: HttpURLConnection? = null
         try {
             connection = open(host, path, token, timeoutMs)
@@ -105,7 +117,7 @@ object Client {
             val status = connection.responseCode
             if (status == 401) throw ComputerException.NotPaired()
             val stream = if (status < 400) connection.inputStream else connection.errorStream
-            return JSONObject(stream?.use { it.readBytes().decodeToString() } ?: "{}")
+            return Answer(status, JSONObject(stream?.use { it.readBytes().decodeToString() } ?: "{}"))
         } catch (e: ComputerException) {
             throw e
         } catch (_: Exception) {
@@ -122,13 +134,30 @@ object Client {
     }
 
     fun pair(code: PairingCode, name: String): Computer {
-        val answer = ask(code.host, "/api/pair", body = JSONObject().put("code", code.code).put("name", name))
-        if (answer.optBoolean("ok")) return Computer(hostsOf(answer, code.host), answer.getString("token"))
+        val answer = ask(code.host, "/api/pair", body = JSONObject().put("code", code.code).put("name", name)).json
+        val token = answer.optString("token")
+        if (answer.optBoolean("ok") && token.isNotEmpty()) return Computer(hostsOf(answer, code.host), token)
         throw when (answer.optString("reason")) {
             "expired" -> ComputerException.Expired()
             "slow_down" -> ComputerException.SlowDown()
             else -> ComputerException.WrongCode()
         }
+    }
+
+    /**
+     * Our computer, or something else that has its address on this network? It signs our question with what only
+     * it knows about our token, so the token itself is never shown to a stranger.
+     */
+    private fun recognise(host: String, token: String) {
+        fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
+        fun sha256(text: String) = hex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))
+        val hash = sha256(token)
+        val nonce = hex(ByteArray(16).also { SecureRandom().nextBytes(it) })
+        val answer = ask(host, "/api/hello?id=${sha256(hash).take(16)}&nonce=$nonce", timeoutMs = 5000)
+        if (answer.status != 200 || answer.json.optString("app") != "VaultClip") throw ComputerException.Unreachable()
+        if (!answer.json.optBoolean("known")) throw ComputerException.NotPaired()
+        val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(hash.toByteArray(), "HmacSHA256")) }
+        if (answer.json.optString("proof") != hex(mac.doFinal(nonce.toByteArray()))) throw ComputerException.Unreachable()
     }
 
     /** Asks all known addresses at once; the first that knows this phone is the computer. */
@@ -138,10 +167,15 @@ object Client {
         val pool = Executors.newFixedThreadPool(hosts.size)
         try {
             val race = ExecutorCompletionService<Pair<String, Result<JSONObject>>>(pool)
-            for (host in hosts) race.submit { host to runCatching { ask(host, "/api/me", computer.token, timeoutMs = 5000) } }
+            for (host in hosts) race.submit {
+                host to runCatching {
+                    recognise(host, computer.token)
+                    ask(host, "/api/me", computer.token, timeoutMs = 5000).json
+                }
+            }
             var refused = false
             repeat(hosts.size) {
-                val (host, result) = race.poll(12, TimeUnit.SECONDS)?.get() ?: throw ComputerException.Unreachable()
+                val (host, result) = race.poll(24, TimeUnit.SECONDS)?.get() ?: throw ComputerException.Unreachable()
                 result.onSuccess { return host to Computer(hostsOf(it, host, computer.hosts), computer.token) }
                 if (result.exceptionOrNull() is ComputerException.NotPaired) refused = true
             }
@@ -153,7 +187,10 @@ object Client {
 
     fun send(link: String, host: String, token: String) {
         val answer = ask(host, "/api/send", token, JSONObject().put("url", link), 12_000)
-        if (!answer.optBoolean("ok")) throw ComputerException.Said(answer.optString("error"))
+        if (answer.json.optBoolean("ok")) return
+        // Too many at once, or trouble on the computer: the link is fine and can go later.
+        if (answer.status == 429 || answer.status >= 500) throw ComputerException.Unreachable()
+        throw ComputerException.Said(answer.json.optString("error"))
     }
 
     /** The clip's file as a stream; the caller closes it. */
@@ -175,7 +212,7 @@ object Client {
             } catch (_: ComputerException) {
                 return
             }
-            store.outbox = store.outbox - link
+            store.drop(link)
         }
     }
 }

@@ -52,7 +52,8 @@ final class Model {
                 screen = .archive(host: found.host, token: computer.token)
                 await Self.emptyOutbox(host: found.host, token: computer.token)
             } catch ComputerError.notPaired {
-                forget()
+                // Said by whoever is at the address now, so the computer is kept: at home it may answer again.
+                if !Task.isCancelled { screen = .connect }
             } catch {
                 if !Task.isCancelled { screen = .off }
             }
@@ -60,7 +61,16 @@ final class Model {
     }
 
     func pair(_ code: PairingCode) async throws {
-        ComputerStore.save(try await ComputerClient.pair(code, name: UIDevice.current.name))
+        let name = UIDevice.current.name
+        let started = ContinuousClock.now
+        do {
+            ComputerStore.save(try await ComputerClient.pair(code, name: name))
+        } catch ComputerError.unreachable where started.duration(to: .now) < .seconds(4) {
+            // The first time, iOS asks for the local network and fails the request behind the question.
+            try await Task.sleep(for: .seconds(1))
+            for _ in 0..<120 where UIApplication.shared.applicationState != .active { try await Task.sleep(for: .seconds(0.5)) }
+            ComputerStore.save(try await ComputerClient.pair(code, name: name))
+        }
         look()
     }
 
@@ -71,6 +81,7 @@ final class Model {
     }
 
     func forget() {
+        search?.cancel()
         ComputerStore.clear()
         screen = .connect
     }
@@ -92,7 +103,7 @@ final class Model {
             } catch {
                 return
             }
-            Outbox.links.removeAll { $0 == link }
+            Outbox.remove(link)
         }
     }
 }

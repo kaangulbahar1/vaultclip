@@ -133,12 +133,14 @@ class MainActivity : Activity() {
                     if (found != computer) store.computer = found
                     showArchive(at, found.token)
                     work.execute { Client.emptyOutbox(store, at, found.token) }
-                }.onFailure { if (it is ComputerException.NotPaired) forget() else showOff() }
+                    // "Not paired" is said by whoever is at the address now, so the computer is kept: at home it may answer again.
+                }.onFailure { if (it is ComputerException.NotPaired) showConnect() else showOff() }
             }
         }
     }
 
     private fun forget() {
+        search += 1
         store.computer = null
         CookieManager.getInstance().removeAllCookies(null)
         web?.clearCache(true)
@@ -154,15 +156,14 @@ class MainActivity : Activity() {
     }
 
     private fun page(fill: LinearLayout.() -> Unit): View {
-        val column = LinearLayout(this).apply {
+        val column = look.Column().apply {
             orientation = LinearLayout.VERTICAL
             setPadding(look.dp(24), look.dp(56), look.dp(24), look.dp(24))
             fill()
         }
-        val width = minOf(resources.displayMetrics.widthPixels, look.dp(480))
         return ScrollView(this).apply {
             isFillViewport = true
-            addView(column, FrameLayout.LayoutParams(width, WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
+            addView(column, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
         }
     }
 
@@ -180,8 +181,8 @@ class MainActivity : Activity() {
         }
         val scan = look.Main(R.string.scan)
         val connect = look.Main(R.string.connect).apply { isEnabled = false }
-        val address = look.field(R.string.address, "192.168.1.4:47830", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
-        val code = look.field(R.string.code, "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS)
+        val address = look.field("192.168.1.4:47830", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        val code = look.field("", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS)
         code.filters = arrayOf(InputFilter.AllCaps(), InputFilter.LengthFilter(8))
         code.imeOptions = EditorInfo.IME_ACTION_GO
         address.imeOptions = EditorInfo.IME_ACTION_NEXT
@@ -192,18 +193,18 @@ class MainActivity : Activity() {
         }
         fun typed() = PairingCode.typed(address.text.toString(), code.text.toString())
         fun pair(found: PairingCode, button: Look.Main) {
-            if (button.busy) return
+            if (button.busy || isDestroyed) return
             say(null)
             button.busy = true
             getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
             work.execute {
                 val result = runCatching { Client.pair(found, deviceName()) }
+                // Kept before anything else: the code is used up, also when this screen is already gone.
+                result.onSuccess { store.computer = it }
                 runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
                     button.busy = false
-                    result.onSuccess {
-                        store.computer = it
-                        lookForComputer()
-                    }.onFailure {
+                    result.onSuccess { lookForComputer() }.onFailure {
                         say(
                             when (it) {
                                 is ComputerException.WrongCode -> R.string.wrong_code
@@ -234,9 +235,9 @@ class MainActivity : Activity() {
         val fields = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            put(look.text(R.string.address, 15f, tint = R.color.quiet), 0)
+            put(look.text(R.string.address, 15f, tint = R.color.quiet).apply { labelFor = address.id }, 0)
             put(address, 6)
-            put(look.text(R.string.code, 15f, tint = R.color.quiet), 16)
+            put(look.text(R.string.code, 15f, tint = R.color.quiet).apply { labelFor = code.id }, 16)
             put(code, 6)
             put(connect, 18)
         }
@@ -305,7 +306,8 @@ class MainActivity : Activity() {
             allowFileAccess = false
             allowContentAccess = false
             setSupportZoom(false)
-            textZoom = 100
+            // The system's text size, as far as the page has room for it.
+            textZoom = (resources.configuration.fontScale * 100).toInt().coerceIn(85, 150)
         }
         page.overScrollMode = View.OVER_SCROLL_NEVER
         page.isVerticalScrollBarEnabled = false

@@ -277,3 +277,10 @@ While searching, each result shows the spoken sentence it was found in, or its t
 
 ## D-057 · 2026-12-23 · The Mac package is built and tested here, still not published
 VC-016's test on a real Mac is done for the first time (this work was done on one). Publishing waits for Apple signing (VC-017): since macOS 15 an unsigned app needs a trip to System Settings, which is not something to ask from a first-time user. The website says "A Mac version is on its way".
+
+## D-058 · 2026-12-23 · Independent review of 2.0: 54 findings, all handled
+Three fresh reviewers read the main process, the interface and the phone apps separately. The findings that could lose something for the user came first: a clip whose file is gone is only replaced once the new file is there, a rule made from a move matches that account only, a link shared on the phone is kept before anything is sent. **Why three:** one reviewer over a change of this size skims; each part has its own rules (Electron, React, SwiftUI/Android).
+The first runs of the phone apps found two more, now fixed: the page's title was covered on phones with a notch, and a phone that disconnected closed the page before the computer had heard of it.
+
+## D-059 · 2026-12-23 · The iPhone share extension fills its page
+It was a small card over a dimmed background. iOS shows a share extension as a page of its own, so the card floated in an empty grey sheet. It now says the same thing in the middle of that page, with one button to close it.

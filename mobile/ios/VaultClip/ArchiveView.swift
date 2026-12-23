@@ -77,15 +77,16 @@ struct ArchiveView: UIViewRepresentable {
             case "save":
                 guard let id = body["id"] as? String, id.wholeMatch(of: /[\w-]{1,80}/) != nil, let format = body["format"] as? String, format.wholeMatch(of: /[a-z0-9]{2,5}/) != nil else { return }
                 Task {
-                    let ok = await save(id: id, name: body["name"] as? String ?? "", format: format)
-                    _ = try? await view?.evaluateJavaScript("window.vaultclipShell?.saved('\(id)', \(ok))")
+                    let saved = await save(id: id, name: body["name"] as? String ?? "", format: format)
+                    _ = try? await view?.evaluateJavaScript("window.vaultclipShell?.saved('\(id)', \(saved.map { "\($0)" } ?? "null"))")
                 }
             default:
                 break
             }
         }
 
-        private func save(id: String, name: String, format: String) async -> Bool {
+        /// `nil`: the person closed the sheet without choosing a place.
+        private func save(id: String, name: String, format: String) async -> Bool? {
             guard let file = try? await ComputerClient.download(id, name: name, ext: format, from: parent.host, token: parent.token) else { return false }
             if format != "mp3", await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized {
                 let saved = await Self.addToPhotos(file, isImage: format == "gif")
@@ -109,16 +110,16 @@ struct ArchiveView: UIViewRepresentable {
             }
         }
 
-        private func offer(_ file: URL) async -> Bool {
+        private func offer(_ file: URL) async -> Bool? {
             guard var top = view?.window?.rootViewController else { return false }
             while let next = top.presentedViewController { top = next }
             return await withCheckedContinuation { done in
                 let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
                 sheet.popoverPresentationController?.sourceView = view
                 sheet.popoverPresentationController?.sourceRect = CGRect(x: view?.bounds.maxX ?? 0, y: view?.bounds.midY ?? 0, width: 1, height: 1)
-                sheet.completionWithItemsHandler = { _, completed, _, _ in
+                sheet.completionWithItemsHandler = { _, completed, _, error in
                     try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
-                    done.resume(returning: completed)
+                    done.resume(returning: completed ? true : error == nil ? nil : false)
                 }
                 top.present(sheet, animated: true)
             }

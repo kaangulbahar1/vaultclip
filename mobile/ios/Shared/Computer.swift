@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -84,6 +85,14 @@ enum Outbox {
         get { defaults?.stringArray(forKey: key) ?? [] }
         set { defaults?.set(Array(newValue.suffix(100)), forKey: key) }
     }
+
+    static func keep(_ link: String) {
+        if !links.contains(link) { links.append(link) }
+    }
+
+    static func remove(_ link: String) {
+        links.removeAll { $0 == link }
+    }
 }
 
 enum ComputerError: Error, Equatable {
@@ -118,18 +127,25 @@ enum ComputerClient {
     }
 
     private struct Answer: Decodable {
+        var status = 0
         var ok: Bool?
+        var app: String?
+        var known: Bool?
+        var proof: String?
         var token: String?
         var hosts: [String]?
         var reason: String?
         var error: String?
+
+        private enum CodingKeys: CodingKey { case ok, app, known, proof, token, hosts, reason, error }
     }
 
     private static func ask(_ request: URLRequest) async throws -> Answer {
         guard let (data, response) = try? await session.data(for: request), let http = response as? HTTPURLResponse else { throw ComputerError.unreachable }
         if http.statusCode == 401 { throw ComputerError.notPaired }
         // Something else answers at this address (a router's page, another program).
-        guard let answer = try? JSONDecoder().decode(Answer.self, from: data) else { throw ComputerError.unreachable }
+        guard var answer = try? JSONDecoder().decode(Answer.self, from: data) else { throw ComputerError.unreachable }
+        answer.status = http.statusCode
         return answer
     }
 
@@ -145,12 +161,26 @@ enum ComputerClient {
         }
     }
 
+    /// Our computer, or something else that has its address on this network? It signs our question with what only
+    /// it knows about our token, so the token itself is never shown to a stranger.
+    private static func recognise(_ host: String, token: String) async throws {
+        func hex(_ bytes: some Sequence<UInt8>) -> String { bytes.map { String(format: "%02x", $0) }.joined() }
+        let hash = hex(SHA256.hash(data: Data(token.utf8)))
+        let id = hex(SHA256.hash(data: Data(hash.utf8))).prefix(16)
+        let nonce = hex((0..<16).map { _ in UInt8.random(in: .min ... .max) })
+        let answer = try await ask(request(host, "/api/hello?id=\(id)&nonce=\(nonce)", timeout: 5))
+        guard answer.status == 200, answer.app == "VaultClip" else { throw ComputerError.unreachable }
+        if answer.known == false { throw ComputerError.notPaired }
+        guard answer.proof == hex(HMAC<SHA256>.authenticationCode(for: Data(nonce.utf8), using: SymmetricKey(data: Data(hash.utf8)))) else { throw ComputerError.unreachable }
+    }
+
     /// Asks all known addresses at once; the first that knows this phone is the computer.
     static func find(_ computer: Computer) async throws -> (host: String, computer: Computer) {
         try await withThrowingTaskGroup(of: (String, Result<Answer, ComputerError>).self) { group in
             for host in computer.hosts where PairingCode.isAtHome(host) {
                 group.addTask {
                     do {
+                        try await recognise(host, token: computer.token)
                         return (host, .success(try await ask(request(host, "/api/me", token: computer.token, timeout: 5))))
                     } catch let error as ComputerError {
                         return (host, .failure(error))
@@ -173,7 +203,10 @@ enum ComputerClient {
 
     static func send(_ link: String, to host: String, token: String) async throws {
         let answer = try await ask(request(host, "/api/send", token: token, body: ["url": link], timeout: 12))
-        if answer.ok != true { throw ComputerError.said(answer.error ?? "") }
+        if answer.ok == true { return }
+        // Too many at once, or trouble on the computer: the link is fine and can go later.
+        if answer.status == 429 || answer.status >= 500 { throw ComputerError.unreachable }
+        throw ComputerError.said(answer.error ?? "")
     }
 
     /// The clip's file, in a temporary place under its own name.
@@ -182,7 +215,10 @@ enum ComputerClient {
         guard let (file, response) = try? await session.download(for: request), (response as? HTTPURLResponse)?.statusCode == 200 else { throw ComputerError.unreachable }
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let clean = name.components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|\n\r")).joined(separator: " ").prefix(80).trimmingCharacters(in: .whitespaces)
+        var clean = String(name.components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|\n\r")).joined(separator: " ").prefix(80))
+        // A file name holds 255 bytes; one emoji can be 25 of them.
+        while clean.utf8.count > 200 { clean.removeLast() }
+        clean = clean.trimmingCharacters(in: .whitespaces)
         let target = folder.appending(path: "\(clean.isEmpty ? "video" : clean).\(ext)")
         try FileManager.default.moveItem(at: file, to: target)
         return target

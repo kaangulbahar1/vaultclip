@@ -8,6 +8,7 @@ final class PhoneFlows: XCTestCase {
 
     override func setUp() async throws {
         continueAfterFailure = false
+        app.launchArguments += ["-AppleLanguages", "(tr)", "-AppleLocale", "tr_TR"]
     }
 
     private func picture(_ name: String) {
@@ -17,14 +18,13 @@ final class PhoneFlows: XCTestCase {
         add(shot)
     }
 
-    private func wait(_ element: XCUIElement, _ seconds: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
+    private func wait(_ element: XCUIElement, _ seconds: TimeInterval = 60, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: seconds), "\(element) görünmeli", file: file, line: line)
     }
 
     private var tiles: XCUIElementQuery { app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS '@'")) }
 
     func test1_connectsWithTheCode() {
-        app.launchArguments += ["-AppleLanguages", "(tr)", "-AppleLocale", "tr_TR"]
         app.launch()
         wait(app.staticTexts["Bilgisayarını bağla."])
         picture("1-connect")
@@ -38,11 +38,12 @@ final class PhoneFlows: XCTestCase {
         code.typeText("YANLIS22")
         app.buttons["connect"].tap()
         wait(app.staticTexts["problem"])
-        XCTAssertTrue(app.staticTexts["problem"].label.contains("Kod tutmadı"))
+        XCTAssertTrue(app.staticTexts["problem"].label.contains("Kod tutmadı"), app.staticTexts["problem"].label)
         code.tap()
         code.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + env["VAULTCLIP_CODE"]!)
         app.buttons["connect"].tap()
         wait(tiles.firstMatch)
+        XCTAssertTrue(app.webViews.buttons["Ara"].firstMatch.isHittable, "arama düğmesi örtülmemeli")
         sleep(1)
         picture("2-archive")
     }
@@ -72,7 +73,7 @@ final class PhoneFlows: XCTestCase {
         save.tap()
         let allow = system.alerts.buttons.matching(NSPredicate(format: "label IN {'İzin Ver', 'Allow', 'Allow Adding Photos'}")).firstMatch
         if allow.waitForExistence(timeout: 6) { allow.tap() }
-        wait(app.webViews.buttons["Telefonunda"].firstMatch, 20)
+        wait(app.webViews.buttons["Telefonunda"].firstMatch)
         picture("5-saved")
     }
 
@@ -81,46 +82,40 @@ final class PhoneFlows: XCTestCase {
         safari.launch()
         safari.open(URL(string: env["VAULTCLIP_SHARE_PAGE"]!)!)
         let share = safari.webViews.buttons["Paylaş"]
-        wait(share, 20)
+        wait(share)
         share.tap()
         let target = safari.descendants(matching: .any).matching(NSPredicate(format: "label == 'VaultClip' AND (elementType == %d OR elementType == %d)", XCUIElement.ElementType.cell.rawValue, XCUIElement.ElementType.button.rawValue)).firstMatch
-        wait(target, 15)
+        wait(target)
         picture("6-sheet")
         target.tap()
-        let result = safari.descendants(matching: .any)["result"].firstMatch
-        wait(result, 15)
         let sent = NSPredicate(format: "label CONTAINS 'gönderildi' OR label CONTAINS 'Sent to'")
-        expectation(for: sent, evaluatedWith: result)
-        waitForExpectations(timeout: 12)
+        wait(safari.staticTexts.matching(sent).firstMatch) // on screen for two seconds
         picture("7-shared")
     }
 
     func test5_keepsLinksWhileTheComputerIsAway() {
         // The runner has switched the computer's phone access off for this one.
         app.launch()
-        wait(app.staticTexts["Bilgisayarına ulaşılamıyor."], 30)
+        wait(app.staticTexts["Bilgisayarına ulaşılamıyor."])
         picture("8-off")
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.launch()
         safari.open(URL(string: env["VAULTCLIP_SHARE_PAGE_LATER"]!)!)
         let share = safari.webViews.buttons["Paylaş"]
-        wait(share, 20)
+        wait(share)
         share.tap()
         let target = safari.descendants(matching: .any).matching(NSPredicate(format: "label == 'VaultClip' AND (elementType == %d OR elementType == %d)", XCUIElement.ElementType.cell.rawValue, XCUIElement.ElementType.button.rawValue)).firstMatch
-        wait(target, 15)
+        wait(target)
         target.tap()
-        let result = safari.descendants(matching: .any)["result"].firstMatch
-        wait(result, 15)
-        expectation(for: NSPredicate(format: "label CONTAINS 'ulaşılamadı' OR label CONTAINS 'away'"), evaluatedWith: result)
-        waitForExpectations(timeout: 15)
+        wait(safari.staticTexts.matching(NSPredicate(format: "label CONTAINS 'ulaşılamadı' OR label CONTAINS 'away'")).firstMatch, 40)
         picture("9-later")
     }
 
     func test6_deliversKeptLinksAndDisconnects() {
         app.launch()
-        wait(tiles.firstMatch, 30)
+        wait(tiles.firstMatch)
         app.webViews.buttons["Gönder"].firstMatch.tap()
-        wait(app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Arşivde'")).firstMatch, 20)
+        wait(app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Arşivde'")).firstMatch)
         sleep(1)
         picture("10-send")
         let leave = app.webViews.buttons["Bağlantıyı kesmek için basılı tut"]

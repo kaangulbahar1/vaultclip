@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import VisionKit
 
@@ -10,7 +11,8 @@ struct ConnectView: View {
     @State private var typing = false
     @State private var address = ""
     @State private var code = ""
-    @State private var problem: LocalizedStringKey?
+    @State private var problem: LocalizedStringResource?
+    @Environment(\.accessibilityReduceMotion) private var calm
     @State private var phase = Phase.idle
     @FocusState private var focus: Field?
     private enum Field { case address, code }
@@ -31,7 +33,7 @@ struct ConnectView: View {
                     .foregroundStyle(Look.quiet)
                     .padding(.bottom, 12)
                 if canScan {
-                    Button { problem = nil; scanning = true } label: {
+                    Button(action: scan) {
                         Face(phase == .busy && !typing ? "Connecting" : "Scan the code", icon: "qrcode.viewfinder", busy: phase == .busy && !typing)
                     }
                     .buttonStyle(MainButton(on: true))
@@ -41,7 +43,7 @@ struct ConnectView: View {
                     fields
                 } else {
                     Button("Type it instead") {
-                        withAnimation(.spring(duration: 0.35)) { typing = true }
+                        type()
                         focus = .address
                     }
                     .buttonStyle(QuietButton())
@@ -97,7 +99,28 @@ struct ConnectView: View {
             .accessibilityIdentifier("connect")
         }
         .autocorrectionDisabled()
-        .transition(.opacity.combined(with: .move(edge: .bottom)))
+        .transition(calm ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
+    }
+
+    private func type() {
+        withAnimation(calm ? nil : .spring(duration: 0.35)) { typing = true }
+    }
+
+    private func scan() {
+        problem = nil
+        Task {
+            if await AVCaptureDevice.requestAccess(for: .video) {
+                scanning = true
+            } else {
+                say("VaultClip can’t use the camera. Allow it in Settings, or type the code.")
+                type()
+            }
+        }
+    }
+
+    private func say(_ words: LocalizedStringResource) {
+        problem = words
+        AccessibilityNotification.Announcement(String(localized: words)).post()
     }
 
     private func connect(_ found: PairingCode) {
@@ -108,13 +131,13 @@ struct ConnectView: View {
             do {
                 try await pair(found)
             } catch ComputerError.wrongCode {
-                problem = "That code didn’t match. Check the one on your computer."
+                say("That code didn’t match. Check the one on your computer.")
             } catch ComputerError.expired {
-                problem = "This code has expired. Get a new one on your computer."
+                say("This code has expired. Get a new one on your computer.")
             } catch ComputerError.slowDown {
-                problem = "Too many tries. Wait a minute."
+                say("Too many tries. Wait a minute.")
             } catch {
-                problem = "Your computer didn’t answer. Check that both are on the same Wi-Fi and that VaultClip may use your local network in Settings."
+                say("Your computer didn’t answer. Check that both are on the same Wi-Fi and that VaultClip may use your local network in Settings.")
             }
             phase = .idle
         }
@@ -127,6 +150,16 @@ struct OffView: View {
     @State private var asking = false
 
     var body: some View {
+        // Centred, and scrolls when large type or a phone on its side leaves too little room.
+        GeometryReader { space in
+            ScrollView {
+                words.frame(maxWidth: .infinity, minHeight: space.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private var words: some View {
         VStack(alignment: .leading, spacing: 14) {
             Mark(size: 72).padding(.bottom, 10)
             Text("Your computer can’t be reached.")
@@ -168,19 +201,6 @@ struct Face: View {
             Text(title)
         }
         .animation(.easeOut(duration: 0.2), value: busy)
-    }
-}
-
-struct MainButton: ButtonStyle {
-    let on: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Look.bold(17))
-            .frame(maxWidth: .infinity, minHeight: 54)
-            .foregroundStyle(on ? Look.onAccent : Look.quiet)
-            .background(on ? Look.accent : Look.sunk, in: .rect(cornerRadius: 14))
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.spring(duration: 0.25, bounce: 0.4), value: configuration.isPressed)
     }
 }
 

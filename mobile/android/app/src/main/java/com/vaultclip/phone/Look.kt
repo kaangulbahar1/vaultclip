@@ -53,18 +53,24 @@ class Look(private val context: Context) {
         }
     }
 
-    fun field(label: Int, hint: String, type: Int) = EditText(context).apply {
+    fun field(hint: String, type: Int) = EditText(context).apply {
+        id = View.generateViewId()
         background = box(R.color.surface, line = R.color.line)
         setPadding(dp(16), 0, dp(16), 0)
-        minHeight = dp(56)
+        minimumHeight = dp(56)
         textSize = 19f
         typeface = semiBold
         inputType = type or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         setTextColor(color(R.color.ink))
         setHintTextColor(color(R.color.quiet) and 0x99FFFFFF.toInt())
         this.hint = hint
-        contentDescription = context.getString(label)
         isSingleLine = true
+    }
+
+    /** As wide as the screen allows, but never wider than a page of text should be; also after turning the phone. */
+    inner class Column : LinearLayout(context) {
+        override fun onMeasure(width: Int, height: Int) =
+            super.onMeasure(MeasureSpec.makeMeasureSpec(minOf(MeasureSpec.getSize(width), dp(480)), MeasureSpec.EXACTLY), height)
     }
 
     /** A button whose words give way to its own progress. */

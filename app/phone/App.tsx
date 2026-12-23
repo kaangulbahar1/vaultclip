@@ -214,10 +214,7 @@ function Home({ t, me, onOff, onLeft }: { t: Strings; me: server.Me; onOff: () =
             setAsked(id);
             setTab('archive');
           }}
-          onLeave={() => {
-            void server.leave().catch(() => {});
-            onLeft();
-          }}
+          onLeave={() => void server.leave().then(onLeft)}
         />
       )}
       <nav className="tabs" ref={bar}>

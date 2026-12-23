@@ -15,6 +15,8 @@ What the native part does, and the page can't: connect by scanning, remember the
 
 Rules both apps follow: only addresses inside a private network are accepted, the key is stored on the phone (Keychain on iPhone, app storage excluded from backups on Android), links outside the computer's own page open in the browser.
 
+Before an app shows its key to an address it already knows, it asks `/api/hello` with a random number; only the computer that holds the key's hash can sign the answer. Another device that got the same address on another network can't, so it never sees the key. The connection itself is plain HTTP inside the home network (`docs/DECISIONS.md`, D-050).
+
 ## Build and test
 
 The desktop app must be built first (`npm --prefix app run build`). Both runs start the real desktop app with a sample archive and drive the phone app against it: a wrong code, connecting, playing, saving into the gallery, sharing a link, a link shared while the computer is away, disconnecting.
@@ -38,6 +40,6 @@ Not covered by these runs: scanning the code with a real camera, and a phone on 
 
 ## Before a store release
 
-- iPhone: an Apple Developer team in `ios/project.yml` (`DEVELOPMENT_TEAM`), then archive in Xcode. App group `group.com.vaultclip.phone` must exist for the team.
+- iPhone: `ios/Shared/PrivacyInfo.xcprivacy` declares the one API that needs a reason (app settings) and no tracking. An Apple Developer team in `ios/project.yml` (`DEVELOPMENT_TEAM`), then archive in Xcode. App group `group.com.vaultclip.phone` must exist for the team.
 - Android: an upload key (never in this repository), `./gradlew bundleRelease`.
 - Version numbers: `ios/project.yml` (`MARKETING_VERSION`) and `android/app/build.gradle.kts` (`versionName`, `versionCode`).

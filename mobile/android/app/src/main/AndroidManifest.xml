@@ -25,6 +25,7 @@
         </activity>
         <activity
             android:name=".ShareActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density"
             android:excludeFromRecents="true"
             android:exported="true"
             android:noHistory="true"
