@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="connect_title">Connect your computer.</string>
+    <string name="connect_text">Open VaultClip on your computer and go to Phone. Both must be on the same Wi-Fi.</string>
+    <string name="scan">Scan the code</string>
+    <string name="type">Type it instead</string>
+    <string name="address">Address</string>
+    <string name="code">Code</string>
+    <string name="connect">Connect</string>
+    <string name="connecting">Connecting</string>
+    <string name="wrong_code">That code didn’t match. Check the one on your computer.</string>
+    <string name="expired">This code has expired. Get a new one on your computer.</string>
+    <string name="slow_down">Too many tries. Wait a minute.</string>
+    <string name="no_answer">Your computer didn’t answer. Check that both are on the same Wi-Fi.</string>
+    <string name="not_ours">That isn’t VaultClip’s code. It’s on your computer, under Phone.</string>
+    <string name="no_scanner">The scanner isn’t available on this phone. Type the code instead.</string>
+    <string name="off_title">Your computer can’t be reached.</string>
+    <string name="off_text">The computer must be awake, VaultClip running, and both on the same Wi-Fi.</string>
+    <string name="retry">Try again</string>
+    <string name="another">Connect another computer</string>
+    <string name="forget_question">Forget this computer? You can scan its code again later.</string>
+    <string name="forget">Forget it</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="sending">Sending to your computer</string>
+    <string name="sent">Sent to your computer</string>
+    <string name="away">Your computer is away</string>
+    <string name="away_text">The link is kept. It goes out when you open VaultClip near your computer.</string>
+    <string name="not_connected">No computer connected</string>
+    <string name="not_connected_text">Open VaultClip once and scan the code on your computer.</string>
+    <string name="not_sent">This couldn’t be sent</string>
+    <string name="no_link">There’s no video link in it.</string>
+</resources>

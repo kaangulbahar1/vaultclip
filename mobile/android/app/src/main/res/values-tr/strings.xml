@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="connect_title">Bilgisayarını bağla.</string>
+    <string name="connect_text">Bilgisayarında VaultClip’i aç, Telefon ekranına gel. İkisi de aynı Wi-Fi’de olmalı.</string>
+    <string name="scan">Kodu okut</string>
+    <string name="type">Elle yaz</string>
+    <string name="address">Adres</string>
+    <string name="code">Kod</string>
+    <string name="connect">Bağlan</string>
+    <string name="connecting">Bağlanıyor</string>
+    <string name="wrong_code">Kod tutmadı. Bilgisayardaki kodu kontrol et.</string>
+    <string name="expired">Bu kodun süresi doldu. Bilgisayarda yeni kod al.</string>
+    <string name="slow_down">Çok sık denendi. Bir dakika bekle.</string>
+    <string name="no_answer">Bilgisayarın yanıt vermedi. İkisi aynı Wi-Fi’de mi, kontrol et.</string>
+    <string name="not_ours">Bu VaultClip’in kodu değil. Bilgisayarında, Telefon ekranında.</string>
+    <string name="no_scanner">Bu telefonda okuyucu açılamadı. Kodu elle yaz.</string>
+    <string name="off_title">Bilgisayarına ulaşılamıyor.</string>
+    <string name="off_text">Bilgisayarın açık, VaultClip çalışıyor ve ikisi aynı Wi-Fi’de olmalı.</string>
+    <string name="retry">Tekrar dene</string>
+    <string name="another">Başka bilgisayar bağla</string>
+    <string name="forget_question">Bu bilgisayar unutulsun mu? Kodunu sonra yeniden okutabilirsin.</string>
+    <string name="forget">Unut</string>
+    <string name="cancel">Vazgeç</string>
+    <string name="close">Kapat</string>
+    <string name="sending">Bilgisayarına gönderiliyor</string>
+    <string name="sent">Bilgisayarına gönderildi</string>
+    <string name="away">Bilgisayarına ulaşılamadı</string>
+    <string name="away_text">Link saklandı. Bilgisayarının yanında VaultClip’i açınca gider.</string>
+    <string name="not_connected">Bağlı bilgisayar yok</string>
+    <string name="not_connected_text">VaultClip’i bir kez aç, bilgisayarındaki kodu okut.</string>
+    <string name="not_sent">Gönderilemedi</string>
+    <string name="no_link">İçinde video linki yok.</string>
+</resources>

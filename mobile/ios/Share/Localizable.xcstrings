@@ -1,0 +1,96 @@
+{
+  "sourceLanguage": "en",
+  "version": "1.0",
+  "strings": {
+    "Sending to your computer": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilgisayarına gönderiliyor"
+          }
+        }
+      }
+    },
+    "Sent to your computer": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilgisayarına gönderildi"
+          }
+        }
+      }
+    },
+    "Your computer is away": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilgisayarına ulaşılamadı"
+          }
+        }
+      }
+    },
+    "No computer connected": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlı bilgisayar yok"
+          }
+        }
+      }
+    },
+    "This couldn’t be sent": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gönderilemedi"
+          }
+        }
+      }
+    },
+    "The link is kept. It goes out when you open VaultClip near your computer.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link saklandı. Bilgisayarının yanında VaultClip’i açınca gider."
+          }
+        }
+      }
+    },
+    "Open VaultClip once and scan the code on your computer.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VaultClip’i bir kez aç, bilgisayarındaki kodu okut."
+          }
+        }
+      }
+    },
+    "There’s no video link in it.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İçinde video linki yok."
+          }
+        }
+      }
+    },
+    "Close": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapat"
+          }
+        }
+      }
+    }
+  }
+}

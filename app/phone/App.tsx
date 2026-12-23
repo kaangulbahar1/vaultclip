@@ -10,7 +10,7 @@ import { Mark } from '../src/ui/Mark';
 import * as server from './api';
 import { NotPaired } from './api';
 import { Feed } from './Feed';
-import { tell } from './shell';
+import { inShell, tell } from './shell';
 import { firstLanguage, STRINGS, type Strings } from './strings';
 
 type State = { name: 'checking' } | { name: 'code'; problem?: string } | { name: 'off' } | { name: 'ready'; me: server.Me };
@@ -46,7 +46,6 @@ export function App() {
           setState({ name: 'code', problem: res.reason === 'expired' ? words.expired : res.reason === 'slow_down' ? words.slowDown : words.wrongCode });
           return false;
         }
-        if (res.token) tell({ type: 'paired', token: res.token, hosts: res.hosts ?? [] });
         await enter();
         return true;
       } catch {
@@ -73,8 +72,15 @@ export function App() {
     document.documentElement.lang = lang;
   }, [lang]);
 
+  // The phone apps have their own screens for both.
+  useEffect(() => {
+    if (state.name === 'off') tell({ type: 'off' });
+    if (state.name === 'code') tell({ type: 'left' });
+  }, [state.name]);
+
   if (state.name === 'ready') return <Home t={t} me={state.me} onOff={() => setState({ name: 'off' })} onLeft={() => setState({ name: 'code' })} />;
-  if (state.name === 'code') return <Connect t={t} problem={state.problem} onPair={pair} />;
+  if (state.name === 'code' && !inShell()) return <Connect t={t} problem={state.problem} onPair={pair} />;
+  if (state.name !== 'checking' && inShell()) return null;
   if (state.name === 'off') {
     return (
       <main className="gate" data-testid="off">
@@ -210,7 +216,6 @@ function Home({ t, me, onOff, onLeft }: { t: Strings; me: server.Me; onOff: () =
           }}
           onLeave={() => {
             void server.leave().catch(() => {});
-            tell({ type: 'left' });
             onLeft();
           }}
         />

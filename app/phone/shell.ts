@@ -2,8 +2,10 @@
 // into the photo library. They are told things by message and answer through window.vaultclipShell.
 
 type Message =
-  | { type: 'paired'; token: string; hosts: string[] }
+  /** This phone is not connected any more. */
   | { type: 'left' }
+  /** The computer stopped answering; the app looks for it at its other addresses. */
+  | { type: 'off' }
   | { type: 'save'; id: string; name: string; format: string };
 
 interface ShellWindow extends Window {
@@ -18,6 +20,7 @@ const waiting = new Map<string, (ok: boolean) => void>();
 export const inShell = (): boolean => Boolean(w.webkit?.messageHandlers?.vaultclip || w.VaultClipAndroid);
 
 export function tell(message: Message): void {
+  if (!inShell()) return;
   if (w.webkit?.messageHandlers?.vaultclip) w.webkit.messageHandlers.vaultclip.postMessage(message);
   else w.VaultClipAndroid?.post(JSON.stringify(message));
 }

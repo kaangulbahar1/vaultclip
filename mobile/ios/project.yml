@@ -1,0 +1,107 @@
+# `xcodegen` in this folder writes VaultClip.xcodeproj (not committed).
+name: VaultClip
+options:
+  bundleIdPrefix: com.vaultclip
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "2.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SWIFT_EMIT_LOC_STRINGS: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+targets:
+  VaultClip:
+    type: application
+    platform: iOS
+    sources:
+      - VaultClip
+      - Shared
+      - path: ../fonts
+        includes: ["*.ttf"]
+        buildPhase: resources
+    dependencies:
+      - target: VaultClipShare
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vaultclip.phone
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_DEBUG_DYLIB: NO
+    entitlements:
+      path: VaultClip/VaultClip.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.vaultclip.phone]
+    info:
+      path: VaultClip/Info.plist
+      properties:
+        CFBundleDisplayName: VaultClip
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [en, tr]
+        UILaunchScreen:
+          UIColorName: Launch
+        UIAppFonts: [SchibstedGrotesk-Regular.ttf, SchibstedGrotesk-SemiBold.ttf]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        ITSAppUsesNonExemptEncryption: false
+        # The computer is on the same Wi-Fi and has no certificate; nothing else may use plain HTTP.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: VaultClip connects to your computer on this Wi-Fi to show your archive and send it links.
+        NSCameraUsageDescription: The camera reads the code on your computer’s screen.
+        NSPhotoLibraryAddUsageDescription: Videos you save from your archive go into Photos.
+  VaultClipShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Share
+      - Shared
+      - path: ../fonts
+        includes: ["*.ttf"]
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vaultclip.phone.share
+        SKIP_INSTALL: YES
+    entitlements:
+      path: Share/Share.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.vaultclip.phone]
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleDisplayName: VaultClip
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [en, tr]
+        UIAppFonts: [SchibstedGrotesk-Regular.ttf, SchibstedGrotesk-SemiBold.ttf]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: VaultClip sends the link to your computer on this Wi-Fi.
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsText: true
+  VaultClipUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [VaultClipUITests]
+    dependencies:
+      - target: VaultClip
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vaultclip.phone.uitests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  VaultClip:
+    build:
+      targets: { VaultClip: all }
+    test:
+      targets: [VaultClipUITests]
