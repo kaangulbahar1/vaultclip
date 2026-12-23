@@ -195,8 +195,7 @@ try {
   back();
   done('bağlantı iki tarafta da kesildi');
 
-  const crashes = shell('logcat', '-d', '-b', 'crash', '--pid', '0').includes(APP);
-  assert.equal(crashes || adb('logcat', '-d', '-b', 'crash').includes(APP), false, 'uygulama hiç çökmemeli');
+  assert.equal(adb('logcat', '-d', '-b', 'crash').includes(APP), false, 'uygulama hiç çökmemeli');
   done('çökme yok');
 } catch (e) {
   picture('hata');

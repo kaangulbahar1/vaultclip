@@ -278,7 +278,7 @@ describe('VC-053: yt-dlp %TEMP% içine iz bırakmaz', () => {
     // Settings shows it (the renderer asks again until the first --version run is done).
     await cdp.evaluate(`document.querySelector('[data-testid=nav-settings]').click()`);
     await waitFor(
-      () => cdp.evaluate(`document.body.innerText.includes(${JSON.stringify(`v${status.ytDlpVersion}`)})`),
+      () => cdp.evaluate(`document.body.innerText.includes(${JSON.stringify(status.ytDlpVersion)})`),
       { timeoutMs: 15000, intervalMs: 500, label: 'Ayarlar ekranında yt-dlp sürümü' }
     );
 

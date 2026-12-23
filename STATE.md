@@ -24,7 +24,8 @@ Yön: `docs/V2.md`. Kararlar ve nedenleri: `docs/DECISIONS.md` D-045..D-062. Kul
 - **Gerçek siteler ve gerçek motor:** 13/13. X, TikTok, Instagram ve YouTube'dan indirme, takip, Gez'de üç sitedeki düğme, ikinci kopya, indirme sürerken kapanış.
 - **Paketli Mac uygulaması:** 22 (test motoru gerektiren 9 test pakette atlanır).
 - **iPhone simülatörü:** 6 akış ve bilgisayar tarafındaki denetimler geçti (`mobile/e2e/ios.mjs`).
-- **Android emülatörü:** __ANDROID__ (`mobile/e2e/android.mjs`).
+- **Android emülatörü:** 9/9 (`mobile/e2e/android.mjs`): kodla bağlanma, oynatma, galeriye kaydetme, link gönderme, bilgisayar kapalıyken saklama, bağlantıyı kesme.
+- **Windows, GitHub makinesinde:** kurulum dosyaları derlendi, paketli uygulama testi geçti. Sürüm kapısı (`windows.e2e.mjs` + `app.e2e.mjs`) __WINGATE__
 - **Bağımsız ilk kullanıcı denemesi:** `docs/qa/2026-12-23-v2.0.0.md`. P0 yok; iki P1, iki P2 ve beş P3 düzeltildi, düzeltmeler ayrıca incelendi (5 bulgu, hepsi giderildi).
 - **Yalnız Windows makinesinde çıkan iki hata:** azaltılmış harekette menü odağı almıyordu; bildirim silme düğmesini örtüyordu. İkisi de giderildi ve testli.
 
