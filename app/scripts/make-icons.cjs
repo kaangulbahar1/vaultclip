@@ -96,6 +96,8 @@ async function main() {
 
   const icon512 = dataUrlToBuffer(await render(512));
   writeOutput('build/icon.png', icon512);
+  const macIcon = await renderSvgToDataUrl(win.webContents, 'build/icon-mac.svg', 1024);
+  writeOutput('build/icon-mac.png', dataUrlToBuffer(macIcon));
 
   const extension16 = pngBySize.get(16);
   const extension32 = pngBySize.get(32);
@@ -109,11 +111,16 @@ async function main() {
   const tray16DataUrl = await render(16);
   const tray32DataUrl = await render(32);
   const window256DataUrl = await render(256);
+  // macOS menu bar: black on transparent, used as a template image so the system tints it.
+  const trayMac18DataUrl = await renderSvgToDataUrl(win.webContents, 'build/tray-mac.svg', 18);
+  const trayMac36DataUrl = await renderSvgToDataUrl(win.webContents, 'build/tray-mac.svg', 36);
   const iconDataModule = [
     '// Bu dosya scripts/make-icons.cjs ile üretilir; elle düzenleme.',
     `export const TRAY_ICON_16 = '${tray16DataUrl}';`,
     `export const TRAY_ICON_32 = '${tray32DataUrl}';`,
     `export const WINDOW_ICON_256 = '${window256DataUrl}';`,
+    `export const TRAY_MAC_18 = '${trayMac18DataUrl}';`,
+    `export const TRAY_MAC_36 = '${trayMac36DataUrl}';`,
     ''
   ].join('\n');
   writeOutput('electron/iconData.ts', Buffer.from(iconDataModule, 'utf8'));
