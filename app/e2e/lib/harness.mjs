@@ -272,6 +272,8 @@ export function launchApp({ userData, cdpPort, env, offline = false } = {}) {
   args.push('--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling');
   // The packaged app says this in its Info.plist: macOS would let an app without a visible window nap.
   if (process.platform === 'darwin' && !packagedExe) args.push('-NSAppSleepDisabled', 'YES');
+  // VAULTCLIP_E2E_CALM=1: everything once more for people who ask for less motion (CI on Windows always is).
+  if (process.env.VAULTCLIP_E2E_CALM) args.push('--force-prefers-reduced-motion');
   if (offline) args.push('--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost');
   return spawnLogged(exe, args, env);
 }

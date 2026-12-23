@@ -458,6 +458,12 @@ describe('Ayarlar, dil, görünüm ve güvenlik', () => {
         .map((a) => `${a.animationName ?? a.transitionProperty ?? 'animate'} ${a.effect.target.className} ${a.effect.getComputedTiming().duration}`)
     );
     assert.deepEqual(running, []);
+    // A menu is usable from the keyboard the moment it opens (Windows servers have animations off).
+    await ui.click('$nav-archive');
+    await ui.click('$sort');
+    assert.equal(await ui.run(() => document.activeElement.dataset.testid), 'option-newest', 'odak menüye geçmeli');
+    await ui.key('Escape');
+    await ui.gone('.menu', 2000);
     await s.cdp.send('Emulation.setEmulatedMedia', { features: [] });
   });
 

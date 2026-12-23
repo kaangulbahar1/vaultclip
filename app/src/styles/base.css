@@ -181,7 +181,8 @@ svg.lucide {
   *,
   *::before,
   *::after {
-    transition-duration: 0.01ms !important;
+    /* Not a very short transition: that also delays `visibility`, and a menu cannot take the focus then. */
+    transition: none !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }
