@@ -52,6 +52,7 @@ if (args.includes('--dump-single-json')) {
   console.log(
     JSON.stringify({
       id,
+      extractor_key: bare ? 'Instagram' : 'Generic',
       title: bare ? 'Video by kahveci' : `Deneme videosu ${id}`,
       description: bare ? 'Sabahın ilk kahvesi\n#deneme' : 'Kayıt #deneme',
       uploader_id: handle.startsWith('@') ? handle : `@${handle}`,

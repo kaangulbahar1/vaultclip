@@ -54,6 +54,8 @@ export function computeDue(
       if ((cooldowns.get(c.platform) ?? 0) > now) return false;
       const gone = c.status === 'not_found';
       if (now - (lastTried.get(c.id) ?? 0) < (gone ? GONE_RETRY_MS : RETRY_MS)) return false;
+      // Missed only because the network was gone: no need to wait for the next round.
+      if (c.status === 'offline') return true;
       return now - last(c) >= (gone ? Math.max(interval, GONE_RETRY_MS) : interval) * jitter(c.id);
     })
     .sort((a, b) => last(a) - last(b));
@@ -82,15 +84,20 @@ function alternate(pages: readonly ProfileVideo[][]): ProfileVideo[] {
   return videos;
 }
 
-function statusFor(err: unknown, firstCheck: boolean): CreatorStatus {
+/** Messages that only a missing connection gives. A plain timeout can also be a long list or a slow site. */
+const NO_NETWORK = /getaddrinfo|failed to resolve|could not resolve host|name resolution|name or service not known|network is unreachable|enotfound|errno 11001/i;
+/** "Not found" this soon after adding means a mistyped name. */
+const JUST_ADDED_MS = 10 * 60 * 1000;
+
+function statusFor(err: unknown, justAdded: boolean): CreatorStatus {
   const raw = err instanceof Error ? err.message : String(err);
   const code = classifyError(raw);
-  if (code === 'offline') return 'offline';
+  if (NO_NETWORK.test(raw)) return 'offline';
   if (code === 'login_required' || code === 'private') return 'needs_login';
   if (code === 'rate_limited' || code === 'blocked') return 'rate_limited';
   // "Unable to extract …" is what TikTok's missing accounts give, but also a dropped connection or a
   // changed page. Right after typing a name it means the name; later, only a clear answer means "gone".
-  if (firstCheck && code === 'not_found') return 'not_found';
+  if (justAdded && code === 'not_found') return 'not_found';
   if (/http error 4(?:04|10)|does not exist|account (?:not found|has been terminated)/i.test(raw)) return 'not_found';
   return 'error';
 }
@@ -231,8 +238,7 @@ export class CreatorService {
       }
       const now = new Date().toISOString();
       const cut = !this.online();
-      const status = cut ? 'offline' : statusFor(failure, firstCheck);
-      // Due again as soon as the network is back.
+      const status = cut ? 'offline' : statusFor(failure, firstCheck && Date.now() - Date.parse(creator.createdAt) < JUST_ADDED_MS);
       if (cut) this.lastTried.delete(id);
       if (failure && status === 'rate_limited') this.cooldowns.set(creator.platform, Date.now() + COOLDOWN_MS);
       if (pages.length === 0) {

@@ -241,7 +241,8 @@ describe('CreatorService', () => {
     await service.check(stored[0].id);
     expect(stored[0]).toMatchObject({ status: 'offline', lastCheckedAt: checkedAt });
     asked.length = 0;
-    const later = Date.now() + 48 * HOUR;
+    // A few minutes later, long before the next round.
+    const later = Date.now() + 5 * 60_000;
     await service.tick(later);
     expect(asked).toEqual([]);
 
@@ -254,6 +255,10 @@ describe('CreatorService', () => {
     listings.set(url, vague);
     await service.check(stored[0].id);
     expect(stored[0].status).toBe('error');
+    // A long list that ran out of time is not a missing connection either.
+    listings.set(url, new Error('yt-dlp timed out after 90 s'));
+    await service.check(stored[0].id);
+    expect(stored[0].status).toBe('error');
     listings.set(url, new Error('ERROR: [tiktok:user] ab: HTTP Error 404: Not Found'));
     await service.check(stored[0].id);
     expect(stored[0].status).toBe('not_found');
@@ -263,6 +268,9 @@ describe('CreatorService', () => {
     service.add('tiktok.com/@yanlis');
     await settled();
     expect(stored[0].status).toBe('not_found');
+    stored[0].createdAt = new Date(Date.now() - 24 * HOUR).toISOString();
+    await service.check(stored[0].id);
+    expect(stored[0].status).toBe('error');
   });
 
   it('checks nothing on its own while the disk is full or following is off', async () => {

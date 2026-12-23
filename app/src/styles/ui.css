@@ -411,6 +411,20 @@
   background: rgba(255, 255, 255, 0.12);
 }
 
+/* In the clip view the corner belongs to "Hold to delete": messages lie over the video, above its controls. */
+.shell:has(.clipview) .toasts {
+  right: 312px;
+  bottom: 76px;
+}
+
+.shell:has(.trim-bar) .toasts {
+  bottom: 124px;
+}
+
+.shell:has(.clipview) .toast {
+  max-width: min(460px, calc(100vw - 560px));
+}
+
 /* The page of Browse is drawn over the window, so messages move into the bar above it. */
 .shell:has(.stage[data-view='browse']) .toasts {
   top: 6px;

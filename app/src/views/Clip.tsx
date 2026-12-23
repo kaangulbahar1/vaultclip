@@ -240,6 +240,8 @@ function Player({ item, src, poster, video, onMissing }: { item: LibraryItem; sr
       if (e.key !== 'Escape' || document.querySelector('.menu') || document.fullscreenElement) return;
       e.preventDefault();
       setPiece(null);
+      // The handle that had the focus is about to go.
+      frame.current?.querySelector<HTMLElement>('[data-testid=trim]')?.focus();
     };
     window.addEventListener('keydown', leave, true);
     return () => window.removeEventListener('keydown', leave, true);

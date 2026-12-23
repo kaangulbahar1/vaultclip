@@ -370,6 +370,7 @@ describe('Arşiv', () => {
     await ui.key('Escape');
     await ui.gone('$trim-bar');
     assert.equal(await ui.count('$clipview'), 1, 'ilk Escape yalnız kesmeden çıkar');
+    assert.equal(await ui.run(() => document.activeElement?.dataset.testid), 'trim', 'odak pencerede kalır');
     await ui.click('$trim');
     await ui.wait('$trim-bar');
     await ui.run(() => document.querySelector('[data-testid=trim-start]').focus());
@@ -390,6 +391,12 @@ describe('Arşiv', () => {
     await ui.click('$clip-collection');
     await ui.click('$option-Gezi');
     await ui.waitText('$toast', '@geceisi videoları hep Gezi');
+    // The message covers neither the delete button nor the controls, also in the smallest window.
+    for (const [width, height] of [[920, 640], [1240, 820]]) {
+      await s.cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      for (const button of ['$view-delete', '$play', '$trim', '$clip-close']) await ui.at(button);
+    }
+    await s.cdp.send('Emulation.clearDeviceMetricsOverride');
     await ui.click('$toast .toast-action');
     await waitFor(async () => (await settingsOf(ui)).rules.length === 1, { label: 'kural' });
     await ui.click('$clip-close');

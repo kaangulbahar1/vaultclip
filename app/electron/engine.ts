@@ -511,7 +511,8 @@ export class DownloadEngine {
     // Instagram posts have no title; yt-dlp writes "Video by name" for them. Their own words say more.
     const firstWords = rawDesc.split('\n').map((line) => line.trim()).find(Boolean);
     const named = String(data.title || '');
-    const rawTitle = (/^(?:video|post|reel|story) by \S+$/i.test(named) && firstWords) || named || firstWords || 'video';
+    const madeUp = /^instagram/i.test(String(data.extractor_key || data.extractor || '')) && /^(?:video|post|reel|story) by \S+$/i.test(named);
+    const rawTitle = (madeUp && firstWords) || named || firstWords || 'video';
     const title = rawTitle.slice(0, 120);
     const uploaderId = String(data.uploader_id || data.channel_id || '').trim();
     const uploader = String(data.uploader || data.channel || data.creator || '').trim();

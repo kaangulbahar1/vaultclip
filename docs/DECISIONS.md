@@ -290,3 +290,9 @@ While a download runs, the app asks the system not to sleep (the screen still ma
 
 ## D-061 · 2026-12-23 · The workflow files stay as they are in 2.0
 The finished change to `ci.yml` (macOS, a step for each offline suite) could not be pushed: GitHub refuses workflow changes from a sign-in without the `workflow` scope, and granting it is up to the account's owner. So it waits as VC-077, and `smoke.e2e.mjs`, which CI already calls, brings the phone, site and extension suites along on Windows.
+
+## D-062 · 2026-12-23 · What the QA pass of 2.0 changed in behaviour
+- A follow that failed only for want of a network is called `offline` and runs again as soon as the computer is online. `not_found` needs a clear answer from the site, or a name added in the last ten minutes, and is asked again about once a day: before, one bad moment ended a follow for good.
+- Messages lie over the video while a clip is open. The corner they use elsewhere belongs to "Hold to delete" there, and a message with an offer stayed on it for nine seconds.
+- With reduced motion transitions are off, not 0.01 ms long: even that delayed `visibility`, and a menu opened without taking the focus.
+- "Retry" stays on "no video in this post" (the engine says the same for some temporary trouble), and folders that already exist keep their names.
