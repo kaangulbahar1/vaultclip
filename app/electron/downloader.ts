@@ -552,7 +552,7 @@ export class DownloadManager {
           filePath: finalPath,
           fileName: path.basename(finalPath),
           fileSize: stats.size,
-          duration: meta?.duration ?? null,
+          duration: meta?.duration ?? (await this.engine.readDuration(finalPath).catch(() => null)),
           thumbnailUrl: meta?.thumbnailUrl ?? null,
           downloadedAt: new Date().toISOString(),
           source: job.source

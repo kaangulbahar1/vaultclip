@@ -195,6 +195,9 @@ describe('phone server', () => {
     expect(ok.status).toBe(200);
     expect(sent[0]).toMatchObject({ collection: 'Tarif', source: 'phone' });
     expect(sent[0].url).toContain('/video/7300000000000000001');
+    const words = await post('/api/send', { url: 'merhaba' }, auth);
+    expect(words.status).toBe(400);
+    expect((await words.json()).error).toMatch(/link değil.*Paylaş|not a link.*Share/);
     const bad = await post('/api/send', { url: 'https://x.com/naval' }, auth);
     expect([bad.status, ((await bad.json()) as { error: string }).error]).toEqual([400, expect.stringContaining('video')]);
     expect((await post('/api/favorite', { id: 'c9', favorite: true }, auth)).status).toBe(200);

@@ -36,6 +36,8 @@
 
 .sidebar nav {
   display: grid;
+  /* Without the 0 one long collection name makes the whole list wider than the sidebar. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 
@@ -64,7 +66,7 @@
   min-height: 60px;
   margin: 0 -10px;
   padding: 0 10px;
-  overflow-y: auto;
+  overflow: hidden auto;
   scrollbar-width: none;
 }
 
@@ -461,6 +463,9 @@ input::placeholder {
 }
 
 .clip-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   right: 8px;
   bottom: 8px;
   padding: 1px 6px;
@@ -468,6 +473,11 @@ input::placeholder {
   background: rgba(8, 14, 11, 0.62);
   font-size: 12px;
   font-weight: 560;
+}
+
+.clip-time svg {
+  width: 12px;
+  height: 12px;
 }
 
 .clip-blank {

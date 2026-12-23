@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppSettings, EnqueueRequest } from '../shared/types';
 import { parseProfileInput, profileListUrls } from '../shared/profiles';
-import { computeDue, COOLDOWN_MS, CreatorService, jitter, pickNew, RETRY_MS } from '../electron/creators';
+import { computeDue, COOLDOWN_MS, CreatorService, GONE_RETRY_MS, jitter, pickNew, RETRY_MS } from '../electron/creators';
 import { parseProfileListing, type ProfileListing, type ProfileVideo } from '../electron/engine';
 import { isNewer } from '../electron/updates';
 import type { StoredCreator } from '../electron/store';
@@ -83,12 +83,16 @@ describe('when to check', () => {
       creator('old', 40),
       creator('older', 60),
       creator('paused', 60, { enabled: false }),
-      creator('gone', 60, { status: 'not_found' }),
+      creator('gone', 23, { status: 'not_found' }),
       creator('tried', 60),
       creator('yt', 60, { platform: 'youtube' })
     ];
     const due = computeDue(at, all, 12, new Map([['youtube', at + COOLDOWN_MS]]), new Map([['tried', at - RETRY_MS / 2]]));
     expect(due.map((c) => c.id)).toEqual(['older', 'old']);
+    // "Not found" is asked again too, but not more than about once a day.
+    const gone = [creator('gone', 60, { status: 'not_found' })];
+    expect(computeDue(at, gone, 12, new Map())).toHaveLength(1);
+    expect(computeDue(at, gone, 12, new Map(), new Map([['gone', at - GONE_RETRY_MS / 2]]))).toEqual([]);
   });
 
   it('takes only unseen ones, and not the old one that slides in when another is deleted', () => {
@@ -111,6 +115,7 @@ describe('CreatorService', () => {
   let service: CreatorService;
   let limit: number;
   let canRun: boolean;
+  let online: boolean;
   const settings = { collections: ['Inbox', 'Tarif'], defaultCollection: 'Inbox', syncEnabled: true, syncIntervalHours: 12 } as unknown as AppSettings;
   const asked: string[] = [];
   const list = (videos: ProfileVideo[], displayName = 'Kahveci') => ({ videos, displayName });
@@ -122,6 +127,7 @@ describe('CreatorService', () => {
     listings = new Map();
     limit = 10;
     canRun = true;
+    online = true;
     service = new CreatorService(
       { getSettings: () => settings, getCreators: () => structuredClone(stored), saveCreators: (c) => { stored = structuredClone(c); } },
       {
@@ -135,7 +141,8 @@ describe('CreatorService', () => {
       },
       (req) => queued.push(req),
       () => canRun,
-      () => limit
+      () => limit,
+      () => online
     );
   });
   afterEach(() => {
@@ -219,6 +226,43 @@ describe('CreatorService', () => {
     listings.set('https://www.tiktok.com/@ab', list([video(2), video(1)]));
     await service.tick(Date.now() + COOLDOWN_MS + 1);
     expect(queued).toHaveLength(2);
+  });
+
+  it('does not take a lost connection for a lost account (QA 2026-12-23 F2)', async () => {
+    const url = 'https://www.tiktok.com/@ab';
+    const vague = new Error('ERROR: [tiktok:user] ab: Unable to extract secondary user ID; please report this issue');
+    listings.set(url, list([video(1)]));
+    service.add('tiktok.com/@ab');
+    await settled();
+    const checkedAt = stored[0].lastCheckedAt;
+
+    online = false;
+    listings.set(url, vague);
+    await service.check(stored[0].id);
+    expect(stored[0]).toMatchObject({ status: 'offline', lastCheckedAt: checkedAt });
+    asked.length = 0;
+    const later = Date.now() + 48 * HOUR;
+    await service.tick(later);
+    expect(asked).toEqual([]);
+
+    online = true;
+    listings.set(url, list([video(2), video(1)]));
+    await service.tick(later);
+    expect(stored[0].status).toBe('ok');
+    expect(queued.map((q) => q.url.split('/').pop())).toEqual(['2']);
+
+    listings.set(url, vague);
+    await service.check(stored[0].id);
+    expect(stored[0].status).toBe('error');
+    listings.set(url, new Error('ERROR: [tiktok:user] ab: HTTP Error 404: Not Found'));
+    await service.check(stored[0].id);
+    expect(stored[0].status).toBe('not_found');
+
+    // Right after typing a name, the same vague answer means the name.
+    listings.set('https://www.tiktok.com/@yanlis', vague);
+    service.add('tiktok.com/@yanlis');
+    await settled();
+    expect(stored[0].status).toBe('not_found');
   });
 
   it('checks nothing on its own while the disk is full or following is off', async () => {

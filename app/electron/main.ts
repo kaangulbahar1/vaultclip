@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, nativeTheme, Notification, powerSaveBlocker, shell, type Tray } from 'electron';
+import { app, BrowserWindow, clipboard, nativeTheme, net, Notification, powerSaveBlocker, shell, type Tray } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AppCommand, AppSettings, LibraryItem } from '../shared/types';
@@ -268,7 +268,7 @@ function start(): void {
   bridge = new LocalBridgeServer(store, engine, downloader, openItem);
   // Unpackaged runs can open sales to test the licence screens.
   const license = new License(store, SALES_OPEN || testHook('SALES') === '1', testHook('PUBLIC_KEY') ?? PUBLIC_KEY);
-  creators = new CreatorService(store, engine, (req) => downloader.enqueue(req), hasRoomForMore, () => license.state().limits.creators);
+  creators = new CreatorService(store, engine, (req) => downloader.enqueue(req), hasRoomForMore, () => license.state().limits.creators, () => net.isOnline());
   phone = new PhoneServer(store, downloader, {
     stateFile: path.join(app.getPath('userData'), 'phones.json'),
     webDir: path.join(__dirname, '..', '..', 'dist', 'phone'),

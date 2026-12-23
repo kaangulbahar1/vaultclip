@@ -1,5 +1,6 @@
 import { ArrowDownToLine, Check, Compass, Copy, Ellipsis, FolderInput, FolderOpen, Heart, Link2, ListChecks, Music2, X } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { errorText } from '../../shared/errors';
 import type { LibraryItem, Platform } from '../../shared/types';
 import { matches, spokenMatch } from '../../shared/search';
 import { clock, monthKey, monthName, PLATFORM_NAMES } from '../lib/format';
@@ -334,7 +335,12 @@ const Clip = memo(function Clip({ item, width, height, picked, selecting, picks,
           )}
           {preview && (item.format === 'gif' ? <img src={media(item.id)} alt="" data-loaded="true" /> : <video src={media(item.id)} muted loop autoPlay playsInline preload="metadata" />)}
           {src && <span className="clip-title">{item.title}</span>}
-          {item.duration ? <span className="clip-time">{clock(item.duration)}</span> : null}
+          {(item.duration || (src && item.format === 'mp3')) && (
+            <span className="clip-time">
+              {src && item.format === 'mp3' && <Music2 aria-label={t.sound} />}
+              {item.duration ? clock(item.duration) : null}
+            </span>
+          )}
         </button>
         <button type="button" className="clip-check" role="checkbox" aria-checked={picked} aria-label={`${t.select}: ${item.title}`} data-testid="clip-check" onClick={(e) => pick(item.id, e.shiftKey)}>
           <Check />
@@ -384,9 +390,10 @@ const Clip = memo(function Clip({ item, width, height, picked, selecting, picks,
 
 /** First start: one field, one sentence. */
 function Welcome() {
-  const { t, go, settings, jobs } = useVault();
+  const { t, lang, go, settings, jobs } = useVault();
   const [text, setText] = useState('');
-  const [engineReady, setEngineReady] = useState(true);
+  const [asked, setAsked] = useState(false);
+  const [engine, setEngine] = useState<'ready' | 'coming' | 'failed'>('ready');
   const reading = useReading(text);
   const { phase, saveAll } = useSaveLinks(() => {
     setText('');
@@ -397,7 +404,7 @@ function Welcome() {
     const ask = async () => {
       const status = await api.getEngineStatus();
       if (stop) return;
-      setEngineReady(status.ytDlpInstalled);
+      setEngine(status.ytDlpInstalled ? 'ready' : status.lastInstallError && !status.installing ? 'failed' : 'coming');
       if (!status.ytDlpInstalled) window.setTimeout(() => void ask(), 2500);
     };
     void ask();
@@ -405,6 +412,18 @@ function Welcome() {
       stop = true;
     };
   }, [jobs.length]);
+  const install = useCallback(() => {
+    setEngine('coming');
+    void api.installEngine().then(
+      () => setEngine('ready'),
+      () => setEngine('failed')
+    );
+  }, []);
+  useEffect(() => {
+    if (engine !== 'failed') return;
+    window.addEventListener('online', install);
+    return () => window.removeEventListener('online', install);
+  }, [engine, install]);
 
   const urls = reading.kind === 'links' ? reading.urls : [];
   return (
@@ -416,25 +435,55 @@ function Welcome() {
         onSubmit={(e) => {
           e.preventDefault();
           if (urls.length > 0 && phase !== 'busy') void saveAll(urls, settings.defaultFormat);
+          else setAsked(true);
         }}
       >
-        <input type="text" autoComplete="off" spellCheck={false} placeholder={t.emptyField} aria-label={t.emptyField} data-testid="welcome-link" value={text} onChange={(e) => setText(e.target.value)} />
+        <input
+          type="text"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={t.emptyField}
+          aria-label={t.emptyField}
+          data-testid="welcome-link"
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setAsked(false);
+          }}
+        />
         <ActionButton
           type="submit"
           magnetic
           phase={phase}
           icon={<ArrowDownToLine />}
           data-testid="welcome-save"
-          disabled={urls.length === 0}
+          disabled={!text.trim() || (reading.kind === 'links' && urls.length === 0)}
           labels={{ idle: urls.length > 1 ? t.saveMany(urls.length) : t.save, busy: t.saving, done: t.added, error: t.failed }}
         />
       </form>
       {reading.kind === 'links' && reading.problem && <p className="form-problem" role="alert">{reading.problem}</p>}
+      {reading.kind === 'search' && asked && <p className="form-problem" role="alert" data-testid="welcome-problem">{errorText('invalid_url', lang)}</p>}
+      {reading.kind === 'profile' && (
+        <p className="form-problem" role="alert">
+          {t.linkProfile}{' '}
+          <button type="button" className="link" onClick={() => go({ name: 'follow', link: reading.link })}>
+            {t.followThis}
+          </button>
+        </p>
+      )}
       <button type="button" className="link" data-testid="welcome-browse" onClick={() => go({ name: 'browse' })}>
         <Compass />
         {t.emptyBrowse}
       </button>
-      {!engineReady && <p className="welcome-engine" role="status">{t.emptyEngine}</p>}
+      {engine === 'coming' && <p className="welcome-engine" role="status">{t.emptyEngine}</p>}
+      {engine === 'failed' && (
+        <p className="welcome-engine" role="status" data-testid="engine-failed">
+          {t.emptyEngineFailed}{' '}
+          <button type="button" className="link" data-testid="engine-again" onClick={install}>
+            {t.retry}
+          </button>
+        </p>
+      )}
     </section>
   );
 }

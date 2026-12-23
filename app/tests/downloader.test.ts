@@ -82,6 +82,7 @@ interface FakeEngine {
   fetchMetadata: () => Promise<VideoMetadata>;
   downloadToDir: ReturnType<typeof vi.fn>;
   extractFrame: ReturnType<typeof vi.fn>;
+  readDuration: ReturnType<typeof vi.fn>;
 }
 
 function createFakeEngine(meta: VideoMetadata, withThumbnail: boolean): FakeEngine {
@@ -108,7 +109,8 @@ function createFakeEngine(meta: VideoMetadata, withThumbnail: boolean): FakeEngi
   return {
     fetchMetadata: async () => meta,
     downloadToDir,
-    extractFrame
+    extractFrame,
+    readDuration: vi.fn(async () => 12)
   };
 }
 

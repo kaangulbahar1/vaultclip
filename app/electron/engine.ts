@@ -17,6 +17,7 @@ const execFileAsync = promisify(execFile);
 
 /** Automated tests replace yt-dlp with a script, so they need no network. */
 const TEST_ENGINE = testHook('ENGINE');
+const ENGINE_SOURCE = testHook('ENGINE_SOURCE') ?? 'https://github.com/yt-dlp/yt-dlp/releases/latest/download';
 
 // `yt-dlp --version` unpacks the whole exe first (and antivirus scans it on a fresh install), which
 // took over 4 s on the dev machine: the old 4 s timeout killed it, left its _MEI folder behind and
@@ -200,7 +201,7 @@ export class DownloadEngine {
   }
 
   async findYtDlp(): Promise<string | null> {
-    if (TEST_ENGINE) return TEST_ENGINE;
+    if (TEST_ENGINE) return fs.existsSync(TEST_ENGINE) ? TEST_ENGINE : null;
     const localPath = this.getLocalYtDlpPath();
     const candidates = [localPath];
     if (process.platform === 'darwin') {
@@ -320,8 +321,8 @@ export class DownloadEngine {
             : process.platform === 'win32'
               ? 'yt-dlp.exe'
               : 'yt-dlp';
-        const downloadUrl = `https://github.com/yt-dlp/yt-dlp/releases/latest/download/${assetName}`;
-        const sumsUrl = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS';
+        const downloadUrl = `${ENGINE_SOURCE}/${assetName}`;
+        const sumsUrl = `${ENGINE_SOURCE}/SHA2-256SUMS`;
 
         const sumsResponse = await fetch(sumsUrl, { redirect: 'follow' });
         if (!sumsResponse.ok) {
@@ -506,8 +507,11 @@ export class DownloadEngine {
 
     const data = JSON.parse(stdout) as Record<string, unknown>;
     const id = String(data.id || '');
-    const rawTitle = String(data.title || data.description || 'video');
     const rawDesc = String(data.description || '');
+    // Instagram posts have no title; yt-dlp writes "Video by name" for them. Their own words say more.
+    const firstWords = rawDesc.split('\n').map((line) => line.trim()).find(Boolean);
+    const named = String(data.title || '');
+    const rawTitle = (/^(?:video|post|reel|story) by \S+$/i.test(named) && firstWords) || named || firstWords || 'video';
     const title = rawTitle.slice(0, 120);
     const uploaderId = String(data.uploader_id || data.channel_id || '').trim();
     const uploader = String(data.uploader || data.channel || data.creator || '').trim();
@@ -711,6 +715,19 @@ export class DownloadEngine {
     }
 
     return { files: mediaFiles, thumbnails, transcript };
+  }
+
+  /** Seconds, read from the file itself, for sites that do not say how long a video is. */
+  async readDuration(filePath: string): Promise<number | null> {
+    const ffmpegPath = await this.findFfmpeg();
+    if (!ffmpegPath) return null;
+    // Without an output ffmpeg describes the file and ends with an error; the description is all we need.
+    const text = await execFileAsync(ffmpegPath, ['-hide_banner', '-i', filePath], { timeout: 15000 }).then(
+      ({ stderr }) => String(stderr),
+      (err: { stderr?: unknown }) => String(err.stderr ?? '')
+    );
+    const m = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(text);
+    return m ? Math.max(1, Math.round(Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]))) : null;
   }
 
   async extractFrame(inputPath: string, outputPath: string): Promise<boolean> {

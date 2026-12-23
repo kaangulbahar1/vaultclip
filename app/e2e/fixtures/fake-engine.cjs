@@ -47,14 +47,16 @@ if (id.startsWith('40300') && !session) fail('[twitter] Login required. Use --co
 if (id.startsWith('40400')) fail('[twitter] HTTP Error 404: Not Found');
 
 if (args.includes('--dump-single-json')) {
+  // Instagram gives neither a title nor a length.
+  const bare = u.hostname.endsWith('instagram.com');
   console.log(
     JSON.stringify({
       id,
-      title: `Deneme videosu ${id}`,
-      description: 'Kayıt #deneme',
+      title: bare ? 'Video by kahveci' : `Deneme videosu ${id}`,
+      description: bare ? 'Sabahın ilk kahvesi\n#deneme' : 'Kayıt #deneme',
       uploader_id: handle.startsWith('@') ? handle : `@${handle}`,
       uploader: handle.replace('@', ''),
-      duration: 3,
+      ...(bare ? {} : { duration: 3 }),
       timestamp: 1766400000
     })
   );

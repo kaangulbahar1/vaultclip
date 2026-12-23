@@ -150,7 +150,7 @@ export function ClipView({ item, from, order }: { item: LibraryItem; from?: DOMR
             onDragStart={(e) => startDrag(e, [item.id])}
             onClick={() => void api.copyFileToClipboard(item.filePath).then(() => toast(t.copied), () => toast(t.missingTitle, { problem: true }))}
           >
-            {t.copyFile}
+            {item.format === 'mp4' ? t.copyFile : t.copyOther}
           </Button>
           <Button icon={<Link2 />} onClick={() => void navigator.clipboard.writeText(item.url).then(() => toast(t.copied))}>{t.copyLink}</Button>
           <Button icon={<FileVideo />} onClick={() => void api.openFile(item.filePath).catch(() => setMissing('gone'))}>{t.openWith}</Button>
@@ -231,6 +231,19 @@ function Player({ item, src, poster, video, onMissing }: { item: LibraryItem; sr
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [toggle, seek, video]);
+
+  // Escape first leaves the scissors; the next one closes the clip.
+  const cutting = piece !== null;
+  useEffect(() => {
+    if (!cutting) return;
+    const leave = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || document.querySelector('.menu') || document.fullscreenElement) return;
+      e.preventDefault();
+      setPiece(null);
+    };
+    window.addEventListener('keydown', leave, true);
+    return () => window.removeEventListener('keydown', leave, true);
+  }, [cutting]);
 
   const sound = item.format === 'mp3';
   return (

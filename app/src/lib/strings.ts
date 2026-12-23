@@ -17,7 +17,7 @@ const tr = {
   newCollection: 'Yeni koleksiyon',
   collectionName: 'Koleksiyon adı',
   rename: 'Adını değiştir',
-  removeCollection: 'Koleksiyonu kaldır',
+  removeCollection: 'Kaldırmak için basılı tut',
   removeCollectionHint: 'Videolar silinmez, Gelenler’e taşınır.',
   nameTaken: 'Bu ad zaten var.',
   moreFor: (name: string) => `${name} için seçenekler`,
@@ -54,6 +54,7 @@ const tr = {
   emptyField: 'Video linki',
   emptyBrowse: 'Ya da X, Instagram ve TikTok’ta gez',
   emptyEngine: 'İndirme motoru hazırlanıyor. İlk açılışta bir dakika sürebilir.',
+  emptyEngineFailed: 'İndirme motoru kurulamadı. İnternet bağlantını kontrol et.',
   noMatchTitle: 'Bunu bulamadım.',
   noMatchText: (q: string) => `“${q}” için başlıkta, hesapta ya da altyazıda bir şey yok.`,
   emptyCollectionTitle: 'Burada henüz video yok.',
@@ -87,6 +88,7 @@ const tr = {
   spoken: 'Konuşma metni',
   reveal: (mac: boolean): string => (mac ? 'Finder’da göster' : 'Klasörde göster'),
   copyFile: 'Videoyu kopyala',
+  copyOther: 'Dosyayı kopyala',
   copyLink: 'Linki kopyala',
   openPost: 'Gönderiyi aç',
   openWith: 'Başka uygulamada aç',
@@ -173,7 +175,8 @@ const tr = {
   creatorStatus: {
     needs_login: 'Bu profil giriş istiyor, bakılamadı.',
     rate_limited: 'Site biraz beklememizi istedi. Sonra yeniden bakılacak.',
-    not_found: 'Bu profil bulunamadı.',
+    offline: 'İnternet yoktu, bakılamadı. Bağlantı gelince yeniden bakılacak.',
+    not_found: 'Bu profil bulunamadı. Günde bir kez yeniden bakılacak.',
     error: 'Son bakış başarısız oldu. Yeniden denenecek.'
   },
   profileProblem: {
@@ -275,7 +278,7 @@ const tr = {
   proActivate: 'Etkinleştir',
   proActive: (owner: string) => `${owner} adına etkin.`,
   proInvalid: 'Bu anahtar geçerli değil. E-postadaki anahtarın tamamını yapıştır.',
-  proRemove: 'Bu bilgisayardan kaldır',
+  proRemove: 'Bu bilgisayardan kaldırmak için basılı tut',
 
   failed: 'Olmadı, yeniden dene.',
   undo: 'Geri al',
@@ -297,7 +300,7 @@ const en: Strings = {
   newCollection: 'New collection',
   collectionName: 'Collection name',
   rename: 'Rename',
-  removeCollection: 'Remove collection',
+  removeCollection: 'Hold to remove',
   removeCollectionHint: 'No video is deleted. They move to Inbox.',
   nameTaken: 'That name is taken.',
   moreFor: (name) => `Options for ${name}`,
@@ -332,6 +335,7 @@ const en: Strings = {
   emptyField: 'Video link',
   emptyBrowse: 'Or browse X, Instagram and TikTok',
   emptyEngine: 'Getting the download engine ready. This can take a minute the first time.',
+  emptyEngineFailed: 'The download engine couldn’t be set up. Check your internet connection.',
   noMatchTitle: 'Couldn’t find that.',
   noMatchText: (q) => `Nothing in titles, creators or captions matches “${q}”.`,
   emptyCollectionTitle: 'No videos here yet.',
@@ -364,6 +368,7 @@ const en: Strings = {
   spoken: 'Spoken text',
   reveal: (mac) => (mac ? 'Show in Finder' : 'Show in folder'),
   copyFile: 'Copy video',
+  copyOther: 'Copy file',
   copyLink: 'Copy link',
   openPost: 'Open the post',
   openWith: 'Open in another app',
@@ -447,7 +452,8 @@ const en: Strings = {
   creatorStatus: {
     needs_login: 'This profile asks for a sign-in, so it couldn’t be checked.',
     rate_limited: 'The site asked us to slow down. It will be checked again later.',
-    not_found: 'This profile wasn’t found.',
+    offline: 'There was no internet, so this wasn’t checked. It will be once you’re online.',
+    not_found: 'This profile wasn’t found. VaultClip looks again once a day.',
     error: 'The last check failed. It will be tried again.'
   },
   profileProblem: {
@@ -547,7 +553,7 @@ const en: Strings = {
   proActivate: 'Activate',
   proActive: (owner) => `Active for ${owner}.`,
   proInvalid: 'That key isn’t valid. Paste the whole key from the e-mail.',
-  proRemove: 'Remove from this computer',
+  proRemove: 'Hold to remove from this computer',
 
   failed: 'That didn’t work. Try again.',
   undo: 'Undo',

@@ -15,6 +15,8 @@ export const COOLDOWN_MS = 2 * 60 * 60 * 1000;
 export const TICK_MS = 5 * 60 * 1000;
 /** A check that failed is not repeated on its own before this. */
 export const RETRY_MS = 60 * 60 * 1000;
+/** An account that is gone is still asked for now and then: it can come back, and the site can be wrong. */
+export const GONE_RETRY_MS = 24 * 60 * 60 * 1000;
 export const INTERVAL_CHOICES = [6, 12, 24] as const;
 export const BACKFILL_CHOICES = [0, 10, 30] as const;
 
@@ -48,10 +50,11 @@ export function computeDue(
   const last = (c: Creator) => (c.lastCheckedAt ? Date.parse(c.lastCheckedAt) || 0 : 0);
   return creators
     .filter((c) => {
-      if (!c.enabled || c.status === 'not_found') return false;
+      if (!c.enabled) return false;
       if ((cooldowns.get(c.platform) ?? 0) > now) return false;
-      if (now - (lastTried.get(c.id) ?? 0) < RETRY_MS) return false;
-      return now - last(c) >= interval * jitter(c.id);
+      const gone = c.status === 'not_found';
+      if (now - (lastTried.get(c.id) ?? 0) < (gone ? GONE_RETRY_MS : RETRY_MS)) return false;
+      return now - last(c) >= (gone ? Math.max(interval, GONE_RETRY_MS) : interval) * jitter(c.id);
     })
     .sort((a, b) => last(a) - last(b));
 }
@@ -79,11 +82,16 @@ function alternate(pages: readonly ProfileVideo[][]): ProfileVideo[] {
   return videos;
 }
 
-function statusFor(err: unknown): CreatorStatus {
-  const code = classifyError(err instanceof Error ? err.message : String(err));
+function statusFor(err: unknown, firstCheck: boolean): CreatorStatus {
+  const raw = err instanceof Error ? err.message : String(err);
+  const code = classifyError(raw);
+  if (code === 'offline') return 'offline';
   if (code === 'login_required' || code === 'private') return 'needs_login';
   if (code === 'rate_limited' || code === 'blocked') return 'rate_limited';
-  if (code === 'not_found') return 'not_found';
+  // "Unable to extract …" is what TikTok's missing accounts give, but also a dropped connection or a
+  // changed page. Right after typing a name it means the name; later, only a clear answer means "gone".
+  if (firstCheck && code === 'not_found') return 'not_found';
+  if (/http error 4(?:04|10)|does not exist|account (?:not found|has been terminated)/i.test(raw)) return 'not_found';
   return 'error';
 }
 
@@ -103,7 +111,9 @@ export class CreatorService {
     private readonly enqueue: Enqueue,
     /** False pauses the automatic checks (disk almost full). Checks the user starts still run. */
     private readonly canRun: () => boolean = () => true,
-    private readonly limit: () => number = () => Infinity
+    private readonly limit: () => number = () => Infinity,
+    /** What the system says about the network. False: nothing is asked, and a failure is not the account's fault. */
+    private readonly online: () => boolean = () => true
   ) {}
 
   list(): Creator[] {
@@ -220,11 +230,14 @@ export class CreatorService {
         }
       }
       const now = new Date().toISOString();
-      const status = statusFor(failure);
+      const cut = !this.online();
+      const status = cut ? 'offline' : statusFor(failure, firstCheck);
+      // Due again as soon as the network is back.
+      if (cut) this.lastTried.delete(id);
       if (failure && status === 'rate_limited') this.cooldowns.set(creator.platform, Date.now() + COOLDOWN_MS);
       if (pages.length === 0) {
         // A first check that failed stays "first", so the chosen older videos still come next time.
-        this.patch(id, { status, lastNewCount: 0, ...(firstCheck ? {} : { lastCheckedAt: now }) });
+        this.patch(id, { status, lastNewCount: 0, ...(firstCheck || status === 'offline' ? {} : { lastCheckedAt: now }) });
         return 0;
       }
       // Unfollowed while the list was loading.
@@ -263,7 +276,7 @@ export class CreatorService {
   async tick(now: number = Date.now()): Promise<void> {
     if (this.stopped || this.checking.size > 0) return;
     const settings = this.store.getSettings();
-    if (!settings.syncEnabled || !this.canRun()) return;
+    if (!settings.syncEnabled || !this.canRun() || !this.online()) return;
     const [next] = computeDue(now, this.list(), settings.syncIntervalHours, this.cooldowns, this.lastTried);
     if (next) await this.check(next.id);
   }

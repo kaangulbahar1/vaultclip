@@ -10,7 +10,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { assertNoTempGrowth, Cdp, sweepStaleRoots, tempSnapshot, waitFor } from './lib/harness.mjs';
 import { serveSites } from './lib/sites.mjs';
-import { jobDone, jobsOf, libraryOf, packaged, seedLibrary, Session, settingsOf } from './lib/session.mjs';
+import { FIXTURES, jobDone, jobsOf, libraryOf, packaged, seedLibrary, Session, settingsOf } from './lib/session.mjs';
 import { Ui } from './lib/ui.mjs';
 
 let tempBefore;
@@ -81,6 +81,16 @@ describe('İlk açılış ve kaydetme', () => {
     assert.deepEqual(await jobsOf(ui), []);
   });
 
+  test('karşılama kutusu link olmayan yazıda ne yapılacağını söyler', async () => {
+    await ui.fill('$welcome-link', 'merhaba');
+    await ui.click('$welcome-save');
+    await ui.waitText('$welcome-problem', 'Linki kopyala');
+    await ui.fill('$welcome-link', 'https://www.tiktok.com/@mavisu');
+    await ui.waitText('$welcome', 'takip et');
+    await ui.fill('$welcome-link', '');
+    assert.deepEqual(await jobsOf(ui), []);
+  });
+
   test('yapıştırılan link iner, küçük resmi ve klasörüyle arşive girer', { skip: packaged }, async () => {
     await ui.fill('$welcome-link', 'https://x.com/kaydeden/status/1234567001');
     await ui.click('$welcome-save');
@@ -107,6 +117,14 @@ describe('İlk açılış ve kaydetme', () => {
     await ui.waitText('$clip-title', '1234567002');
     await ui.click('$clip-close');
     assert.equal((await libraryOf(ui)).length, 2);
+  });
+
+  test('başlığı ve süresi olmayan Instagram videosu sözleri ve süresiyle girer', { skip: packaged }, async () => {
+    await ui.paste('#omnibox', 'https://www.instagram.com/reel/DAbc1234567');
+    await jobDone(ui, 'DAbc1234567');
+    const item = (await libraryOf(ui)).find((i) => i.platform === 'instagram');
+    assert.equal(item.title, 'Sabahın ilk kahvesi');
+    assert.ok(item.duration > 0, `süre: ${item.duration}`);
   });
 
   test('ses olarak kaydetme seçilebilir', { skip: packaged }, async () => {
@@ -148,6 +166,60 @@ describe('İlk açılış ve kaydetme', () => {
     assert.equal((await fetch(`${bridge}/open`, { method: 'POST', headers, body: JSON.stringify({ itemId: job.itemId }) })).status, 200);
     await ui.waitText('$clip-title', '1234567004');
     await ui.click('$clip-close');
+  });
+});
+
+describe('İnternetsiz ilk açılış', { skip: packaged }, () => {
+  let source;
+  let working = false;
+  const s = new Session('motorsuz', { seed: (p) => (s.env.VAULTCLIP_TEST_ENGINE = path.join(p.root, 'engine.cjs')) });
+  before(async () => {
+    const file = Buffer.from('engine');
+    const sum = crypto.createHash('sha256').update(file).digest('hex');
+    source = http.createServer((req, res) => {
+      res.statusCode = working ? 200 : 503;
+      res.end(working ? (req.url.endsWith('SUMS') ? ['yt-dlp', 'yt-dlp.exe', 'yt-dlp_macos'].map((n) => `${sum}  ${n}`).join('\n') : file) : '');
+    });
+    await new Promise((r) => source.listen(0, '127.0.0.1', r));
+    s.prepare();
+    s.env.VAULTCLIP_TEST_ENGINE_SOURCE = `http://127.0.0.1:${source.address().port}`;
+    await s.start();
+  });
+  after(async () => {
+    await s.end();
+    source.close();
+  });
+
+  test('motor kurulamayınca bunu söyler, Tekrar dene ile kurulur', async () => {
+    await s.ui.waitText('$engine-failed', 'kurulamadı', 30000);
+    working = true;
+    fs.writeFileSync(s.env.VAULTCLIP_TEST_ENGINE, `require(${JSON.stringify(path.join(FIXTURES, 'fake-engine.cjs'))});`);
+    await s.ui.click('$engine-again');
+    await s.ui.gone('.welcome-engine');
+    await s.ui.fill('$welcome-link', 'https://x.com/a/status/1234567050');
+    await s.ui.click('$welcome-save');
+    await jobDone(s.ui, '1234567050');
+  });
+});
+
+describe('Pencere kapanınca', { skip: packaged }, () => {
+  const closeWindow = `electron.BrowserWindow.getAllWindows()[0].close()`;
+  const windows = `electron.BrowserWindow.getAllWindows().map((w) => w.isVisible())`;
+
+  test('çalışmayı sürdür açıksa gizlenir, indirmeye devam eder ve geri gelir; kapalıysa uygulama biter', async () => {
+    const s = new Session('kapanis', { settings: { minimizeToTray: true }, mainPort: 39290 });
+    await s.start();
+    await s.inMain(closeWindow);
+    assert.deepEqual(await s.inMain(windows), [false]);
+    await s.cdp.evaluate(`window.vaultclip.enqueue({ url: 'https://x.com/a/status/1234567060', format: 'mp4' })`);
+    await jobDone(s.ui, '1234567060');
+    await s.inMain(`electron.app.emit('second-instance', {}, [], '')`);
+    await waitFor(async () => (await s.inMain(windows))[0] === true, { label: 'pencere geri geldi' });
+    await s.cdp.evaluate(`window.vaultclip.updateSettings({ minimizeToTray: false })`);
+    await s.inMain(closeWindow).catch(() => {}); // the answer can be lost with the app
+    if (process.platform === 'darwin') await waitFor(async () => (await s.inMain(windows).catch(() => [])).length === 0, { label: 'pencere kapandı' });
+    else await waitFor(() => s.app.proc.exitCode !== null, { label: 'uygulama kapandı' });
+    await s.end();
   });
 });
 
@@ -295,6 +367,11 @@ describe('Arşiv', () => {
     await waitFor(() => s.cdp.evaluate(`document.querySelector('[data-testid=player]').duration > 1`), { label: 'süre' });
     await ui.click('$trim');
     await ui.wait('$trim-bar');
+    await ui.key('Escape');
+    await ui.gone('$trim-bar');
+    assert.equal(await ui.count('$clipview'), 1, 'ilk Escape yalnız kesmeden çıkar');
+    await ui.click('$trim');
+    await ui.wait('$trim-bar');
     await ui.run(() => document.querySelector('[data-testid=trim-start]').focus());
     const before = Number(await ui.attr('$trim-start', 'aria-valuenow'));
     await ui.key('ArrowRight');
@@ -357,8 +434,20 @@ describe('Arşiv', () => {
     await ui.key('Enter');
     await ui.waitText('$archive-title', 'Balkon');
     assert.equal((await libraryOf(ui)).filter((i) => i.collection === 'Balkon').length, 2);
+    // A name as long as the field allows leaves the counts and menus where they are.
+    await ui.click('$new-collection');
+    await ui.fill('$collection-name', 'Yaz tatilinde tek tek denenecek uzun uzun tarifler ve fikirler');
+    await ui.key('Enter');
+    await ui.wait('$collection[data-name^="Yaz tatilinde"]');
+    const list = await ui.run(() => {
+      const el = document.querySelector('.collections');
+      const edge = document.querySelector('.sidebar').getBoundingClientRect().right;
+      return { wider: el.scrollWidth - el.clientWidth, shifted: el.scrollLeft, out: [...el.querySelectorAll('.nav-more, small')].filter((x) => x.getBoundingClientRect().right > edge).length };
+    });
+    assert.deepEqual(list, { wider: 0, shifted: 0, out: 0 });
     await ui.hover('$collection[data-name=Balkon]');
     await ui.click('.nav-row:has([data-name=Balkon]) $collection-more');
+    assert.match(await ui.text('$collection-remove'), /basılı tut/);
     await ui.hold('$collection-remove');
     await ui.gone('$collection[data-name=Balkon]');
     const moved = (await libraryOf(ui)).filter((i) => ['a', 'b'].includes(i.id));

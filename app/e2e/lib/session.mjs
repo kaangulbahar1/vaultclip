@@ -17,7 +17,8 @@ let nextPort = 39311;
 
 /** One running app with its own profile. */
 export class Session {
-  constructor(name, { settings = {}, seed, env = {} } = {}) {
+  constructor(name, { settings = {}, seed, env = {}, mainPort } = {}) {
+    this.mainPort = mainPort;
     this.prepare = () => this.setUp(name, settings, seed, env);
   }
 
@@ -42,7 +43,7 @@ export class Session {
   async start() {
     if (!this.profile) this.prepare();
     this.port = nextPort++;
-    this.app = launchApp({ userData: this.profile.userData, cdpPort: this.port, env: this.env, offline: true });
+    this.app = launchApp({ userData: this.profile.userData, cdpPort: this.port, mainPort: this.mainPort, env: this.env, offline: true });
     try {
       this.cdp = await Cdp.connectPage(this.port, isApp);
     } catch (err) {
@@ -58,6 +59,17 @@ export class Session {
     this.ui = new Ui(this.cdp);
     await this.ui.wait('.sidebar', 30000);
     return this;
+  }
+
+  /** Runs code in the main process, where a click on the window's own close button arrives. */
+  async inMain(code) {
+    const [target] = await (await fetch(`http://127.0.0.1:${this.mainPort}/json/list`)).json();
+    const node = await Cdp.connectUrl(target.webSocketDebuggerUrl);
+    try {
+      return await node.evaluate(`((electron) => ${code})(process.mainModule.require('electron'))`);
+    } finally {
+      node.close();
+    }
   }
 
   engineCalls() {

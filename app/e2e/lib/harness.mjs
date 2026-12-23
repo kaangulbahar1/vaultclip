@@ -262,12 +262,13 @@ function ensureElectronBinary() {
 }
 
 // offline: the app's windows reach nothing but this machine, so a test can never touch a real site.
-export function launchApp({ userData, cdpPort, env, offline = false } = {}) {
+export function launchApp({ userData, cdpPort, mainPort, env, offline = false } = {}) {
   const packagedExe = process.env.VAULTCLIP_EXE;
   const exe = packagedExe ? packagedExe : ensureElectronBinary();
   const args = packagedExe ? [] : [appDir];
   if (userData) args.push(`--user-data-dir=${userData}`);
   if (cdpPort !== undefined && cdpPort !== null) args.push(`--remote-debugging-port=${cdpPort}`);
+  if (mainPort) args.unshift(`--inspect=127.0.0.1:${mainPort}`);
   // Another window in front of the test's must not slow its animations and timers down.
   args.push('--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling');
   // The packaged app says this in its Info.plist: macOS would let an app without a visible window nap.
@@ -565,11 +566,17 @@ export class Cdp {
   }
 
   async evaluate(expression) {
-    const res = await this.send('Runtime.evaluate', {
-      expression,
-      returnByValue: true,
-      awaitPromise: true
-    });
+    const ask = () => this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    let res;
+    for (let tries = 0; res === undefined; tries += 1) {
+      try {
+        res = await ask();
+      } catch (err) {
+        // A page that is just being made has nowhere to run code yet: nothing ran, so asking again is safe.
+        if (tries >= 40 || !/Cannot find default execution context/.test(err.message)) throw err;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
     if (res && res.exceptionDetails) {
       const details = res.exceptionDetails;
       const desc =

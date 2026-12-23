@@ -132,7 +132,7 @@ export interface EnqueueRequest {
 }
 
 export type CreatorPlatform = 'tiktok' | 'youtube';
-export type CreatorStatus = 'new' | 'ok' | 'needs_login' | 'rate_limited' | 'not_found' | 'error';
+export type CreatorStatus = 'new' | 'ok' | 'offline' | 'needs_login' | 'rate_limited' | 'not_found' | 'error';
 
 export interface Creator {
   id: string;

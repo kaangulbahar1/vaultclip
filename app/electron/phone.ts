@@ -4,6 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type { AppSettings, DownloadJob, EnqueueRequest, LibraryItem, PhoneClip, PhoneDevice, PhoneJob, PhoneState } from '../shared/types';
+import { errorText } from '../shared/errors';
 import { linkProblem, normalizeLinkToken } from '../shared/links';
 import { matches } from '../shared/search';
 import { cleanCollection, RateLimiter } from './guards';
@@ -503,7 +504,7 @@ export class PhoneServer {
     // Shared text often has words around the link ("Look at this https://…").
     const raw = typeof body.url === 'string' ? body.url.slice(0, 4000) : '';
     const link = raw.split(/\s+/).map(normalizeLinkToken).find((u) => u !== null) ?? raw;
-    const problem = linkProblem(link, language);
+    const problem = /^https?:\/\//i.test(link) ? linkProblem(link, language) : errorText('invalid_url', language);
     if (problem) {
       this.json(res, 400, { ok: false, error: problem });
       return;
