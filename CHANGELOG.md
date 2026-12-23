@@ -18,6 +18,7 @@ A new VaultClip: your saved videos are the first thing you see, saving works whe
 - New name mark, new colours, light and dark. VaultClip starts in Turkish on a Turkish system and in English elsewhere.
 - Download rows show speed and time left. Collections can be removed.
 - Tells you when a new version is out (asks GitHub once a day, sends nothing about you).
+- The computer no longer falls asleep in the middle of a download.
 
 ### Changed
 - Removing a clip moves the file to the Recycle Bin instead of deleting it.

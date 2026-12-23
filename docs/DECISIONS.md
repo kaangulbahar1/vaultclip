@@ -284,3 +284,6 @@ The first runs of the phone apps found two more, now fixed: the page's title was
 
 ## D-059 · 2026-12-23 · The iPhone share extension fills its page
 It was a small card over a dimmed background. iOS shows a share extension as a page of its own, so the card floated in an empty grey sheet. It now says the same thing in the middle of that page, with one button to close it.
+
+## D-060 · 2026-12-23 · Awake while it works
+While a download runs, the app asks the system not to sleep (the screen still may turn off). On the Mac it also opts out of App Nap (`NSAppSleepDisabled`): with its window closed it still answers the extension and the phone, and macOS slows down an app it believes idle. **Not done:** keeping the computer awake whenever phone access is on. That would drain a laptop for something used a few minutes a day; the phone says that the computer is asleep instead.

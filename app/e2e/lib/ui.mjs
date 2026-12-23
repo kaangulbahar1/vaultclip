@@ -54,7 +54,7 @@ export class Ui {
             const el = document.querySelectorAll(s)[i];
             if (!el) return null;
             const r0 = el.getBoundingClientRect();
-            if (r0.bottom < 0 || r0.top > innerHeight || r0.bottom > innerHeight) el.scrollIntoView({ block: 'center' });
+            if (r0.bottom < 0 || r0.top > innerHeight || r0.bottom > innerHeight) el.scrollIntoView({ block: 'center', behavior: 'instant' });
             const r = el.getBoundingClientRect();
             const x = r.x + r.width / 2;
             const y = r.y + r.height / 2;

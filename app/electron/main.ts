@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, nativeTheme, Notification, shell, type Tray } from 'electron';
+import { app, BrowserWindow, clipboard, nativeTheme, Notification, powerSaveBlocker, shell, type Tray } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AppCommand, AppSettings, LibraryItem } from '../shared/types';
@@ -279,7 +279,18 @@ function start(): void {
   });
   const updates = new UpdateCheck((info) => send('app:update', info));
 
-  downloader.subscribe(() => send('jobs:changed', downloader.getJobs()));
+  // The computer does not fall asleep in the middle of a download; the screen still may.
+  let awake: number | null = null;
+  downloader.subscribe(() => {
+    const jobs = downloader.getJobs();
+    send('jobs:changed', jobs);
+    const busy = jobs.some((j) => ['queued', 'fetching_info', 'downloading', 'organizing'].includes(j.status));
+    if (busy && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension');
+    else if (!busy && awake !== null) {
+      powerSaveBlocker.stop(awake);
+      awake = null;
+    }
+  });
   downloader.onComplete((item) => {
     broadcastLibrary();
     notifySaved(item);

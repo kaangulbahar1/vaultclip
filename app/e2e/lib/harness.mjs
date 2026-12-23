@@ -270,6 +270,8 @@ export function launchApp({ userData, cdpPort, env, offline = false } = {}) {
   if (cdpPort !== undefined && cdpPort !== null) args.push(`--remote-debugging-port=${cdpPort}`);
   // Another window in front of the test's must not slow its animations and timers down.
   args.push('--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling');
+  // The packaged app says this in its Info.plist: macOS would let an app without a visible window nap.
+  if (process.platform === 'darwin' && !packagedExe) args.push('-NSAppSleepDisabled', 'YES');
   if (offline) args.push('--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost');
   return spawnLogged(exe, args, env);
 }

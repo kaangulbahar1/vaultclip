@@ -72,6 +72,9 @@
       "category": "public.app-category.utilities",
       "identity": null,
       "icon": "build/icon-mac.png",
+      "extendInfo": {
+        "NSAppSleepDisabled": true
+      },
       "target": [
         "dmg",
         "zip"

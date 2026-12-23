@@ -98,7 +98,17 @@ describe('Tarayıcı eklentisi', { skip: fs.existsSync(browserPath) ? false : `t
     test(`${name}: düğme videoyu kaydeder, ikinci basış arşivde açar`, async () => {
       const page = await site(main.port, url);
       await page.click('.vaultclip-save');
-      await waitFor(async () => (await page.attr('.vaultclip-save', 'data-state')) === 'saved', { timeoutMs: 25000, label: 'kaydedildi' });
+      await waitFor(
+        async () => {
+          const now = await page.run(() => {
+            const el = document.querySelector('.vaultclip-save');
+            return { state: el?.dataset.state, key: el?.dataset.key, seen: document.visibilityState, all: document.querySelectorAll('.vaultclip-save').length };
+          });
+          if (now.state === 'saved') return true;
+          throw new Error(`düğme ${JSON.stringify(now)}, işler ${JSON.stringify((await jobs()).map((j) => [j.url.slice(-12), j.status, j.progress]))}`);
+        },
+        { timeoutMs: 45000, label: 'kaydedildi' }
+      );
       const item = (await appCdp.evaluate('window.vaultclip.getLibrary()')).find((i) => i.url.includes(saved));
       assert.ok(item && fs.existsSync(item.filePath), saved);
       assert.equal(item.source, 'extension');
