@@ -82,6 +82,7 @@ async function init() {
   } else {
     setPill('offline', 'statusOffline');
     downloadTabBtn.disabled = true;
+    document.getElementById('tab-msg').textContent = msg('errOffline');
   }
 
   const statusRes = await send({ type: 'GET_STATUS' });

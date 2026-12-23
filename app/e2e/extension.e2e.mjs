@@ -150,6 +150,8 @@ describe('Tarayıcı eklentisi', { skip: fs.existsSync(browserPath) ? false : `t
     const closed = await popup(main);
     assert.equal(await closed.attr('#status-pill', 'data-state'), 'offline');
     assert.equal(await closed.run(() => document.querySelector('#download-tab-btn').disabled), true);
+    const lang = (await closed.run(() => chrome.i18n.getUILanguage())).startsWith('tr') ? 'tr' : 'en';
+    assert.equal(await closed.text('#tab-msg'), text(lang, 'errOffline'));
     closed.cdp.close();
   });
 });

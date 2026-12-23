@@ -236,3 +236,43 @@ Round 2 confirmed H1, H2, M2, M3 and L3 fixed and accepted "Inspiration" and the
 
 ## D-044 · 2026-12-19 · QA 1.2.3: no P0/P1, release goes ahead
 An independent first-time-user pass (Sonnet, TR and EN, default size and 920x640, win-unpacked and Portable; `docs/qa/2026-12-19-v1.2.3.md`) found 0 P0, 0 P1, 1 P2, 4 P3, and confirmed all sprint 4 items. The P2 (a 60-character collection name widens the Library card's select) is the same kind of bug as VC-066 but on another card and older than this release; under RELEASE.md §3 a P2 goes to the backlog, so it is VC-070 for the next sprint rather than a late change to a tested build. The P3s are VC-071 (Retry on permanent errors), VC-072 (player height at the minimum window) and existing items. Portable first window in that pass: 8.0 s.
+
+## D-045 · 2026-12-23 · 2.0: from a downloader with a list to a personal archive
+Kaan asked for a full pass: review, remake, new mark, phone, revenue and marketing plan. Scope and reasons: `docs/V2.md`. The archive is now the first screen, saving is one box or one button on the site, everything else serves those two. The old look (dark violet, form on top, cards with five tags) is gone. **Why:** saving a clip is something many free tools do; finding it again months later is the reason to keep this one.
+
+## D-046 · 2026-12-23 · Mark and colours
+A "V" cut like a play button standing in a folder's notch: green `#17493a`, brass `#e3a93c`, Schibsted Grotesk for text. Light and dark follow the system. **Why:** it reads at 16 px in the tray, it is not a violet gradient, and it doesn't borrow the colours of X, Instagram or TikTok.
+
+## D-047 · 2026-12-23 · Language follows the system on first start
+A new profile starts in Turkish on a Turkish system, otherwise in English; an existing profile keeps its setting. **Why:** the site and the stores address both; Turkish as a fixed default would greet everybody else in a language they can't read.
+
+## D-048 · 2026-12-23 · Following: TikTok accounts and YouTube channels only
+The engine can't list X accounts, and listing Instagram accounts needs a login and can get it limited. Checked every six hours by default, only new videos, never the back catalogue.
+
+## D-049 · 2026-12-23 · Session cookies only when a post needs them
+A download starts without cookies. Only when the site answers that a login is needed are the cookies of the in-app session for that one site written to a private temporary file, used for that one run and deleted. **Why:** using an account for bulk requests can get it limited; most posts don't need one. It replaces exporting `cookies.txt` by hand (VC-003), which stays as a fallback in Settings.
+
+## D-050 · 2026-12-23 · Phone: straight to the computer, no server
+The app can serve the archive to phones on the same Wi-Fi: off by default, an eight-character code that expires, a key per phone that can be revoked, private addresses only, rate limits. The phone page works in any phone browser; the iPhone and Android apps add the scanner, the share sheet and saving into the gallery. Downloading on the phone itself was rejected: iOS doesn't allow the engine, and both stores reject downloaders of other people's sites. **Why:** "never host users' media" is a rule of this project, and a relay server would cost money for every user forever.
+On a Mac with the firewall on, an unsigned app can be blocked silently; the app checks whether it can reach itself over the network address and says so.
+
+## D-051 · 2026-12-23 · Licences: built, tested, not switched on
+Pro (following more than one account, phone) is checked offline with an Ed25519 signature; the signing key is not in this repository. `SALES_OPEN` is `false`, so everything is unlocked. **Why:** selling needs a written yes from a payment provider first; locking features before that would only annoy people. Business plans are kept outside this repository because it is public.
+
+## D-052 · 2026-12-23 · No button on YouTube
+YouTube works for pasted links and for following. Neither the extension nor the in-app pages put a button on it, and the extension's own window refuses a YouTube tab with a reason. **Why:** the browser stores don't allow extensions that save from YouTube, and one store text for both keeps the promise simple (also D-009).
+
+## D-053 · 2026-12-23 · Saving inside the program ("Gez")
+X, Instagram and TikTok open inside VaultClip, in a separate session, with the same button code as the extension, placed in the site's own row of buttons and drawn like its icons. The page has no access to the app: an isolated preload sends a video's address and nothing else, and the main process checks which site it came from. **Why:** Kaan preferred saving in the program over an extension; it also needs no store approval. The extension stays for people who want to keep their own browser.
+
+## D-054 · 2026-12-23 · Delete means trash
+Removing a clip moves its file to the system's trash instead of deleting it. **Why:** an archive that can lose the only copy of a deleted post by one press isn't one.
+
+## D-055 · 2026-12-23 · Search shows the sentence
+While searching, each result shows the spoken sentence it was found in, or its title. **Why:** search reads what is said in the clip; without the sentence a hit looks like a mistake.
+
+## D-056 · 2026-12-23 · Website: ready, not online
+`site/` is a static site in English and Turkish, without cookies, analytics or requests to others. `node site/build.mjs --release` refuses to build until the address, the owner's legal name and a contact e-mail are filled in. **Why:** those belong to Kaan and the legal pages are wrong without them.
+
+## D-057 · 2026-12-23 · The Mac package is built and tested here, still not published
+VC-016's test on a real Mac is done for the first time (this work was done on one). Publishing waits for Apple signing (VC-017): since macOS 15 an unsigned app needs a trip to System Settings, which is not something to ask from a first-time user. The website says "A Mac version is on its way".
