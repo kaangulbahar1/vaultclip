@@ -37,7 +37,7 @@ Kendi çektiğin ya da saklama izni aldığın videoları kaydet. VaultClip bağ
 **Kısa açıklama**
 
 ```text
-VaultClip, biriktirdiğin kısa videoları kendi bilgisayarında tutar. Tek tıkla kaydet, sonra başlığından, hesabından ya da içinde söylenen sözden bul, evdeyken bütün arşivi telefonunda izle.
+VaultClip, biriktirdiğin kısa videoları kendi bilgisayarında tutar. Tek tıkla kaydet, sonra başlığından, hesabından ya da altyazısında geçen sözden bul, evdeyken bütün arşivi telefonunda izle.
 ```
 
 **Açıklama**
@@ -71,7 +71,7 @@ Windows 10 veya 11, 64 bit. Türkçe ve İngilizce.
 **Özellikler**
 
 - X, Instagram ve TikTok gönderilerinde tek tıkla kaydetme
-- Başlıkta, hesapta ve konuşmada arama
+- Başlıkta, hesapta ve altyazıda arama
 - Aylara göre dizili, kendi biçiminde klipler
 - Koleksiyonlar, favoriler ve hesap kuralları
 - Kurgu programı açmadan klip kesme

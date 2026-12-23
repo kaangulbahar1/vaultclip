@@ -70,7 +70,7 @@ Without the app, the button and the popup say that VaultClip is not running. The
 **Short description** (1,000)
 
 ```text
-VaultClip keeps the short videos you collect on your own PC. Save with one click, find them later by title, creator or something that was said, and watch the whole archive on your phone at home.
+VaultClip keeps the short videos you collect on your own PC. Save with one click, find them later by title, creator or a word from their captions, and watch the whole archive on your phone at home.
 ```
 
 **Description** (10,000)
@@ -104,7 +104,7 @@ Windows 10 or 11, 64-bit. English and Turkish.
 **Product features** (200 each)
 
 - One-click save on X, Instagram and TikTok posts
-- Search titles, creators and what was said
+- Search titles, creators and captions
 - Clips sorted by month, each in its own shape
 - Collections, favourites and rules for creators
 - Cut a clip without opening an editor
