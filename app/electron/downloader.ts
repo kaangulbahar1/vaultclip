@@ -112,7 +112,9 @@ function resolveCollectionByRules(
   for (const rule of settings.rules) {
     const m = rule.match.trim().toLowerCase();
     if (!m) continue;
-    if (needleCreator.includes(m) || needlePlatform === m) {
+    // "@ali" is that account only; a plain word also matches a part of a name ("@alicooks").
+    const creatorMatches = m.startsWith('@') ? needleCreator.replace(/^@?/, '@') === m : needleCreator.includes(m);
+    if (creatorMatches || needlePlatform === m) {
       return rule.collection;
     }
   }

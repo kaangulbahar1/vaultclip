@@ -3,12 +3,12 @@ import react from '@vitejs/plugin-react';
 
 // Content-Security-Policy for the packaged UI (hardening sprint 1). Only in production builds: the Vite
 // dev server injects inline scripts for hot reload. The UI talks to nothing but the local bridge
-// (media, thumbnails) and shows remote https thumbnails as a fallback.
+// (media, thumbnails); nothing in it loads from the internet.
 export const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https: http://127.0.0.1:*",
+  "img-src 'self' data: blob: http://127.0.0.1:*",
   "media-src 'self' blob: http://127.0.0.1:*",
   "connect-src 'self' http://127.0.0.1:*",
   "font-src 'self' data:",

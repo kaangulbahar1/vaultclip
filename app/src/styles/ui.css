@@ -1,0 +1,463 @@
+/* ---- buttons ---- */
+.btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: var(--r);
+  background: var(--sunk);
+  font-weight: 540;
+  white-space: nowrap;
+  transition: background-color 0.15s, scale 0.15s var(--ease), translate 0.2s var(--ease), opacity 0.15s;
+}
+
+.btn:hover {
+  background: color-mix(in srgb, var(--ink) 11%, var(--bg));
+}
+
+.btn:active {
+  scale: 0.97;
+}
+
+.btn-quiet {
+  background: transparent;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.btn-primary:hover {
+  background: color-mix(in srgb, var(--accent) 88%, var(--ink));
+}
+
+.btn:disabled,
+.btn[aria-disabled='true']:not([data-phase='busy']) {
+  opacity: 0.45;
+}
+
+.action {
+  overflow: hidden;
+}
+
+.action[data-phase='error'] {
+  background: var(--danger);
+  color: var(--bg);
+}
+
+.action-face {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  animation: face-in 0.22s var(--ease);
+}
+
+@keyframes face-in {
+  from {
+    opacity: 0;
+    transform: translateY(9px);
+  }
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r);
+  color: var(--ink-2);
+  transition: background-color 0.15s, color 0.15s, scale 0.15s var(--ease);
+}
+
+.icon-btn:hover:not(:disabled),
+.icon-btn[aria-pressed='true'],
+.icon-btn[aria-expanded='true'] {
+  background: var(--sunk);
+  color: var(--ink);
+}
+
+.icon-btn:active {
+  scale: 0.92;
+}
+
+.icon-btn:disabled {
+  opacity: 0.35;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-ink);
+  font-weight: 560;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 3px;
+}
+
+.link:hover {
+  text-decoration-color: currentColor;
+}
+
+/* ---- hold to confirm ---- */
+.hold {
+  overflow: hidden;
+  background: var(--danger-soft);
+  color: var(--danger);
+  touch-action: none;
+}
+
+.hold:hover {
+  background: var(--danger-soft);
+}
+
+.hold-fill {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--danger) 32%, transparent);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+
+.hold > :not(.hold-fill) {
+  position: relative;
+}
+
+/* ---- switch ---- */
+.switch {
+  flex: none;
+  width: 44px;
+  height: 26px;
+  padding: 3px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--ink) 24%, var(--bg));
+  transition: background-color 0.2s;
+}
+
+.switch[aria-checked='true'] {
+  background: var(--accent);
+}
+
+.knob-lane {
+  display: block;
+  width: 20px;
+  transition: transform 0.28s cubic-bezier(0.3, 1.25, 0.5, 1);
+}
+
+.switch[aria-checked='true'] .knob-lane {
+  transform: translateX(18px);
+}
+
+.knob {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
+.switch[aria-checked='true'] .knob {
+  background: var(--on-accent);
+}
+
+/* ---- segmented control ---- */
+.segmented {
+  position: relative;
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--r);
+  background: var(--sunk);
+}
+
+.segmented button {
+  position: relative;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  color: var(--ink-2);
+  font-weight: 540;
+  white-space: nowrap;
+  transition: color 0.2s;
+}
+
+.segmented button[data-on='true'] {
+  color: var(--ink);
+}
+
+.glide {
+  position: absolute;
+  border-radius: 7px;
+  background: var(--pill);
+  box-shadow: 0 1px 2px rgba(20, 32, 27, 0.12);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---- select and menus ---- */
+.select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 34px;
+  max-width: 240px;
+  padding: 0 9px 0 13px;
+  border-radius: var(--r);
+  background: var(--sunk);
+  font-weight: 540;
+  transition: background-color 0.15s;
+}
+
+.select span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select svg.lucide {
+  width: 15px;
+  color: var(--ink-3);
+}
+
+.select:hover,
+.select[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--ink) 11%, var(--bg));
+}
+
+.menu {
+  position: fixed;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  max-width: 320px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 5px;
+  border-radius: 13px;
+  background: var(--surface);
+  box-shadow: var(--shadow), 0 0 0 1px var(--line);
+}
+
+.menu > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 5px 12px 5px 10px;
+  border-radius: 8px;
+  text-align: left;
+}
+
+.menu > button > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu > button svg.lucide {
+  color: var(--ink-3);
+}
+
+.menu > button:hover,
+.menu > button:focus-visible {
+  outline: none;
+  background: var(--sunk);
+}
+
+.menu > button .menu-check {
+  color: var(--accent-ink);
+}
+
+.menu-hold {
+  display: grid;
+  gap: 6px;
+  padding: 5px;
+}
+
+.menu-hold small {
+  padding: 0 4px 4px;
+  color: var(--ink-3);
+  max-width: 230px;
+}
+
+/* ---- heart ---- */
+.heart {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: var(--ink-2);
+}
+
+.heart-icon {
+  position: relative;
+  display: grid;
+}
+
+.heart svg.lucide {
+  width: 20px;
+  height: 20px;
+}
+
+.heart-fill {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--brass);
+  transform: translateY(100%);
+  transition: transform 0.36s var(--ease);
+}
+
+.heart-fill svg {
+  display: block;
+  transform: translateY(-100%);
+  transition: transform 0.36s var(--ease);
+}
+
+.heart[aria-pressed='true'] .heart-fill,
+.heart[aria-pressed='true'] .heart-fill svg {
+  transform: none;
+}
+
+.heart[aria-pressed='true'] .heart-icon > svg {
+  color: var(--brass);
+}
+
+.heart-burst {
+  position: absolute;
+  inset: 3px;
+  border: 2px solid var(--brass);
+  border-radius: 50%;
+  opacity: 0;
+}
+
+/* ---- settings line ---- */
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 50px;
+  padding: 7px 0;
+}
+
+.setting-text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.setting-text small {
+  color: var(--ink-3);
+  max-width: 46ch;
+}
+
+.setting-pair {
+  display: flex;
+  gap: 6px;
+}
+
+/* ---- toasts ---- */
+.toasts {
+  position: fixed;
+  z-index: 80;
+  right: 20px;
+  bottom: 20px;
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 460px;
+  min-height: 44px;
+  padding: 5px 5px 5px 16px;
+  border-radius: 13px;
+  background: #14201b;
+  color: #f6f3ea;
+  box-shadow: var(--shadow);
+}
+
+.toast[data-problem='true'] {
+  background: #7d1a14;
+}
+
+.toast-action {
+  flex: none;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 9px;
+  background: #e3a93c;
+  color: #1a1405;
+  font-weight: 600;
+}
+
+.toast .icon-btn {
+  color: inherit;
+  flex: none;
+}
+
+.toast .icon-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* The page of Browse is drawn over the window, so messages move into the bar above it. */
+.shell:has(.stage[data-view='browse']) .toasts {
+  top: 6px;
+  bottom: auto;
+}
+
+.shell:has(.stage[data-view='browse']) .toast:not(:last-child) {
+  display: none;
+}
+
+/* ---- mark ---- */
+.mark {
+  display: block;
+  overflow: visible;
+}
+
+.mark-v {
+  fill: var(--mark-v);
+  stroke: var(--mark-v);
+}
+
+.mark-clip {
+  fill: var(--mark-clip);
+  stroke: var(--mark-clip);
+}
+
+.mark-drop .mark-clip {
+  animation: drop 0.62s 0.12s cubic-bezier(0.3, 1.35, 0.5, 1) backwards;
+}
+
+@keyframes drop {
+  from {
+    transform: translateY(-46px);
+    opacity: 0;
+  }
+}
+
+/* ---- loading ---- */
+.bone {
+  flex: none;
+  border-radius: 9px;
+  background: var(--sunk);
+  animation: breathe 1.5s ease-in-out infinite alternate;
+}
+
+@keyframes breathe {
+  to {
+    opacity: 0.55;
+  }
+}

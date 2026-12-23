@@ -10,8 +10,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 export const repoRoot = path.resolve(here, '..', '..', '..');
 export const appDir = path.join(repoRoot, 'app');
-export const ffmpegPath = path.join(appDir, 'node_modules', 'ffmpeg-static', 'ffmpeg.exe');
-export const edgePath = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+const isWindows = process.platform === 'win32';
+export const ffmpegPath = path.join(appDir, 'node_modules', 'ffmpeg-static', isWindows ? 'ffmpeg.exe' : 'ffmpeg');
+// A Chromium that still accepts --load-extension: Edge on Windows; elsewhere name one (branded Chrome refuses).
+export const edgePath =
+  process.env.VAULTCLIP_CHROMIUM || (isWindows ? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' : '');
 
 const BRIDGE_PORTS = [47821, 38421, 29421];
 // The bridge only answers extension origins (chunk 01); tests call it the way the extension does.
@@ -186,6 +189,8 @@ export function makeTempProfile(name, extraSettings = {}) {
 
   const settings = {
     downloadRoot,
+    // The app follows the system language on a first start; the tests read Turkish texts.
+    language: 'tr',
     notifyOnComplete: false,
     minimizeToTray: false,
     launchAtStartup: false,
@@ -244,7 +249,11 @@ function tempEnvFor(dir) {
 // Electron 45 downloads its binary lazily (on first require), not in postinstall, so a fresh
 // `npm ci` has no dist/electron.exe yet. Install it once before launching the dev build.
 function ensureElectronBinary() {
-  const exe = path.join(appDir, 'node_modules', 'electron', 'dist', 'electron.exe');
+  const dist = path.join(appDir, 'node_modules', 'electron', 'dist');
+  const exe =
+    process.platform === 'darwin'
+      ? path.join(dist, 'Electron.app', 'Contents', 'MacOS', 'Electron')
+      : path.join(dist, isWindows ? 'electron.exe' : 'electron');
   if (!fs.existsSync(exe)) {
     spawnSync(process.execPath, [path.join(appDir, 'node_modules', 'electron', 'install.js')], { stdio: 'inherit' });
   }
@@ -263,6 +272,16 @@ export function launchApp({ userData, cdpPort, env } = {}) {
 // yt-dlp.exe processes whose exe lives under `dir` (a test profile's bin folder): [{ pid, ppid, cmd }].
 // Each run is two of them (PyInstaller: the started exe and the program it unpacked; VC-065).
 export function ytDlpProcessesUnder(dir, { timeoutMs = 30000 } = {}) {
+  if (!isWindows) {
+    const ps = spawnSync('ps', ['-axww', '-o', 'pid=,ppid=,command='], { encoding: 'utf-8', timeout: Math.max(1000, timeoutMs) });
+    if (ps.status !== 0) throw new Error(`süreç listesi okunamadı: ${ps.error ? ps.error.message : ps.stderr}`);
+    const under = path.resolve(dir) + path.sep;
+    return ps.stdout
+      .split('\n')
+      .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line))
+      .filter((m) => m && m[3].includes(under) && /yt-dlp/.test(m[3]))
+      .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), cmd: m[3] }));
+  }
   const res = spawnSync(
     'powershell',
     [

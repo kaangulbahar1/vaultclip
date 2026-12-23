@@ -94,7 +94,11 @@ export class AppStore {
     this.queuePath = path.join(userData, 'queue.json');
     this.licensePath = path.join(userData, 'license.txt');
     const saved = this.readJsonWithRecovery(this.creatorsPath, (value) => Array.isArray(value)).data;
-    this.creators = Array.isArray(saved) ? (saved as StoredCreator[]).filter((c) => c && typeof c.id === 'string') : [];
+    this.creators = Array.isArray(saved)
+      ? (saved as StoredCreator[])
+          .filter((c) => c && typeof c.id === 'string' && typeof c.profileUrl === 'string')
+          .map((c) => ({ ...c, seen: Array.isArray(c.seen) ? c.seen : [] }))
+      : [];
   }
 
   private loadSettings(): AppSettings {
