@@ -10,12 +10,16 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 export const repoRoot = path.resolve(here, '..', '..', '..');
 export const appDir = path.join(repoRoot, 'app');
-export const ffmpegPath = path.join(appDir, 'node_modules', 'ffmpeg-static', 'ffmpeg.exe');
-export const edgePath = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-
-const BRIDGE_PORTS = [47821, 38421, 29421];
-// The bridge only answers extension origins (chunk 01); tests call it the way the extension does.
-export const EXTENSION_ORIGIN_HEADERS = { Origin: 'chrome-extension://vaultclip-e2e' };
+const isWindows = process.platform === 'win32';
+export const ffmpegPath = path.join(appDir, 'node_modules', 'ffmpeg-static', isWindows ? 'ffmpeg.exe' : 'ffmpeg');
+// Edge on Windows, Chrome elsewhere; VAULTCLIP_CHROMIUM names another one.
+export const browserPath =
+  process.env.VAULTCLIP_CHROMIUM ||
+  (isWindows
+    ? path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft', 'Edge', 'Application', 'msedge.exe')
+    : process.platform === 'darwin'
+      ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+      : '/usr/bin/google-chrome');
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function spawnLogged(exe, args, extraEnv) {
@@ -186,6 +190,8 @@ export function makeTempProfile(name, extraSettings = {}) {
 
   const settings = {
     downloadRoot,
+    // The app follows the system language on a first start; the tests read Turkish texts.
+    language: 'tr',
     notifyOnComplete: false,
     minimizeToTray: false,
     launchAtStartup: false,
@@ -244,25 +250,48 @@ function tempEnvFor(dir) {
 // Electron 45 downloads its binary lazily (on first require), not in postinstall, so a fresh
 // `npm ci` has no dist/electron.exe yet. Install it once before launching the dev build.
 function ensureElectronBinary() {
-  const exe = path.join(appDir, 'node_modules', 'electron', 'dist', 'electron.exe');
+  const dist = path.join(appDir, 'node_modules', 'electron', 'dist');
+  const exe =
+    process.platform === 'darwin'
+      ? path.join(dist, 'Electron.app', 'Contents', 'MacOS', 'Electron')
+      : path.join(dist, isWindows ? 'electron.exe' : 'electron');
   if (!fs.existsSync(exe)) {
     spawnSync(process.execPath, [path.join(appDir, 'node_modules', 'electron', 'install.js')], { stdio: 'inherit' });
   }
   return exe;
 }
 
-export function launchApp({ userData, cdpPort, env } = {}) {
+// offline: the app's windows reach nothing but this machine, so a test can never touch a real site.
+export function launchApp({ userData, cdpPort, mainPort, env, offline = false } = {}) {
   const packagedExe = process.env.VAULTCLIP_EXE;
   const exe = packagedExe ? packagedExe : ensureElectronBinary();
   const args = packagedExe ? [] : [appDir];
   if (userData) args.push(`--user-data-dir=${userData}`);
   if (cdpPort !== undefined && cdpPort !== null) args.push(`--remote-debugging-port=${cdpPort}`);
+  if (mainPort) args.unshift(`--inspect=127.0.0.1:${mainPort}`);
+  // Another window in front of the test's must not slow its animations and timers down.
+  args.push('--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling');
+  // The packaged app says this in its Info.plist: macOS would let an app without a visible window nap.
+  if (process.platform === 'darwin' && !packagedExe) args.push('-NSAppSleepDisabled', 'YES');
+  // VAULTCLIP_E2E_CALM=1: everything once more for people who ask for less motion (CI on Windows always is).
+  if (process.env.VAULTCLIP_E2E_CALM) args.push('--force-prefers-reduced-motion');
+  if (offline) args.push('--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost');
   return spawnLogged(exe, args, env);
 }
 
 // yt-dlp.exe processes whose exe lives under `dir` (a test profile's bin folder): [{ pid, ppid, cmd }].
 // Each run is two of them (PyInstaller: the started exe and the program it unpacked; VC-065).
 export function ytDlpProcessesUnder(dir, { timeoutMs = 30000 } = {}) {
+  if (!isWindows) {
+    const ps = spawnSync('ps', ['-axww', '-o', 'pid=,ppid=,command='], { encoding: 'utf-8', timeout: Math.max(1000, timeoutMs) });
+    if (ps.status !== 0) throw new Error(`süreç listesi okunamadı: ${ps.error ? ps.error.message : ps.stderr}`);
+    const under = path.resolve(dir) + path.sep;
+    return ps.stdout
+      .split('\n')
+      .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line))
+      .filter((m) => m && m[3].includes(under) && /yt-dlp/.test(m[3]))
+      .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), cmd: m[3] }));
+  }
   const res = spawnSync(
     'powershell',
     [
@@ -339,9 +368,10 @@ export async function stopApp(proc, { closeWindow = null, finalWaitMs = 30000 } 
   throw new Error(`Süreç durdurulamadı (pid ${proc.pid}). ${detail}`);
 }
 
-// Stops a headless Edge started by startEdge: asks it to close over CDP (Browser.close, a normal
+// Stops a browser started by startBrowser: asks it to close over CDP (Browser.close, a normal
 // shutdown that ends all its processes), then falls back to stopApp's tree kill.
-export async function stopEdge(edge, port) {
+export async function stopBrowser(edge) {
+  const port = edge?.port;
   if (!edge || !edge.proc || edge.proc.exitCode !== null) return;
   const exited = new Promise((resolve) => edge.proc.once('exit', () => resolve(true)));
   try {
@@ -358,33 +388,6 @@ export async function stopEdge(edge, port) {
     // CDP not reachable: kill below
   }
   await stopApp(edge.proc, { finalWaitMs: 120000 });
-}
-
-export async function findBridge(timeoutMs = 60000) {
-  const deadline = Date.now() + timeoutMs;
-  let lastError = '';
-  while (Date.now() < deadline) {
-    for (const port of BRIDGE_PORTS) {
-      try {
-        const res = await fetch(`http://127.0.0.1:${port}/health`, {
-          headers: EXTENSION_ORIGIN_HEADERS,
-          signal: AbortSignal.timeout(1000)
-        });
-        if (!res.ok) continue;
-        const health = await res.json();
-        if (health && health.app === 'VaultClip') {
-          return { base: `http://127.0.0.1:${port}`, health };
-        }
-      } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
-      }
-    }
-    if (Date.now() >= deadline) break;
-    await delay(300);
-  }
-  throw new Error(
-    `VaultClip köprüsü bulunamadı (${BRIDGE_PORTS.join(', ')}). Son hata: ${lastError || 'yok'}`
-  );
 }
 
 export async function waitFor(fn, { timeoutMs = 30000, intervalMs = 250, label = 'koşul' } = {}) {
@@ -563,11 +566,17 @@ export class Cdp {
   }
 
   async evaluate(expression) {
-    const res = await this.send('Runtime.evaluate', {
-      expression,
-      returnByValue: true,
-      awaitPromise: true
-    });
+    const ask = () => this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    let res;
+    for (let tries = 0; res === undefined; tries += 1) {
+      try {
+        res = await ask();
+      } catch (err) {
+        // A page that is just being made has nowhere to run code yet: nothing ran, so asking again is safe.
+        if (tries >= 40 || !/Cannot find default execution context/.test(err.message)) throw err;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
     if (res && res.exceptionDetails) {
       const details = res.exceptionDetails;
       const desc =
@@ -603,48 +612,6 @@ export function probeMedia(file) {
   };
 }
 
-export async function typeAndSubmit(cdp, url) {
-  await cdp.evaluate(`(() => {
-    const el = document.querySelector('textarea.textarea-url');
-    if (!el) throw new Error('textarea.textarea-url bulunamadı');
-    el.focus();
-    el.select();
-    return true;
-  })()`);
-  await cdp.send('Input.insertText', { text: url });
-  await waitFor(
-    async () => {
-      const enabled = await cdp.evaluate(`(() => {
-        const btn = document.querySelector('form.paste-box button[type=submit]');
-        return Boolean(btn && !btn.disabled);
-      })()`);
-      return enabled === true;
-    },
-    { timeoutMs: 5000, intervalMs: 100, label: 'indirme butonunun etkinleşmesi' }
-  );
-  await cdp.evaluate(`(() => {
-    const btn = document.querySelector('form.paste-box button[type=submit]');
-    if (!btn) throw new Error('form.paste-box button[type=submit] bulunamadı');
-    btn.click();
-    return true;
-  })()`);
-}
-
-export async function clickButtonByText(cdp, rootSelector, text) {
-  const clicked = await cdp.evaluate(`(() => {
-    const root = document.querySelector(${JSON.stringify(rootSelector)});
-    if (!root) return false;
-    const buttons = Array.from(root.querySelectorAll('button'));
-    const target = buttons.find((btn) => (btn.innerText || '').trim().startsWith(${JSON.stringify(text)}));
-    if (!target) return false;
-    target.click();
-    return true;
-  })()`);
-  if (clicked !== true) {
-    throw new Error(`Düğme bulunamadı: ${rootSelector} içinde "${text}"`);
-  }
-}
-
 export async function screenshot(cdp, filePath) {
   const res = await cdp.send('Page.captureScreenshot', { format: 'png' });
   if (!res || typeof res.data !== 'string') {
@@ -670,74 +637,71 @@ export async function waitJob(cdp, url, { timeoutMs = 300000 } = {}) {
   );
 }
 
-// lang: the browser UI language, which the extension's texts follow (chrome.i18n, VC-002).
-export function startEdge({ extensionDir, profileDir, port, lang = 'tr' }) {
+/**
+ * A headless Chrome or Edge with its own profile and, if asked, the unpacked extension. Current browsers
+ * ignore --load-extension, so it is loaded over the debugging pipe; the tests then use the usual port.
+ * lang: the browser's own language, which the extension and the phone page follow.
+ */
+export async function startBrowser({ extensionDir, profileDir, port, lang = 'tr' }) {
   fs.mkdirSync(profileDir, { recursive: true });
   const args = [
     '--headless=new',
     `--lang=${lang}`,
     `--remote-debugging-port=${port}`,
+    '--remote-debugging-pipe',
+    '--enable-unsafe-extension-debugging',
     `--user-data-dir=${profileDir}`,
     '--no-first-run',
+    '--no-default-browser-check',
     // Background services (component updates, sync, telemetry) made a headless Edge take 40-50 s to
     // exit; the tests need none of them.
     '--disable-background-networking',
     '--disable-component-update',
     '--disable-sync',
-    '--no-default-browser-check',
     '--window-size=1280,900',
-    '--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0',
-    `--disable-extensions-except=${extensionDir}`,
-    `--load-extension=${extensionDir}`,
     'about:blank'
   ];
-  return spawnLogged(edgePath, args, tempEnvFor(profileDir) || undefined);
+  const proc = spawn(browserPath, args, {
+    // macOS takes the interface language from the user's settings; this overrides it for one process.
+    env: { ...process.env, ...(tempEnvFor(profileDir) || {}), LANGUAGE: lang },
+    stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
+    windowsHide: true
+  });
+  const answer = new Promise((resolve, reject) => {
+    let text = '';
+    proc.stdio[4].on('data', (chunk) => {
+      text += chunk.toString('utf-8');
+      const end = text.indexOf('\0');
+      if (end >= 0) resolve(JSON.parse(text.slice(0, end)));
+    });
+    proc.once('exit', (code) => reject(new Error(`tarayıcı kapandı (${code})`)));
+    setTimeout(() => reject(new Error('tarayıcı eklentiyi yüklemedi (30 sn)')), 30000).unref();
+  });
+  proc.stdio[3].on('error', () => {});
+  if (!extensionDir) {
+    answer.catch(() => {});
+    return { proc, port, extensionId: null };
+  }
+  proc.stdio[3].write(`${JSON.stringify({ id: 1, method: 'Extensions.loadUnpacked', params: { path: extensionDir } })}\0`);
+  const { result, error } = await answer;
+  if (error) throw new Error(`Eklenti yüklenemedi: ${error.message}`);
+  return { proc, port, extensionId: result.id };
 }
 
-export async function findExtensionId(port) {
-  return waitFor(
-    async () => {
-      let list;
-      try {
-        const res = await fetch(`http://127.0.0.1:${port}/json/list`, {
-          signal: AbortSignal.timeout(1000)
-        });
-        if (!res.ok) return null;
-        list = await res.json();
-      } catch {
-        return null;
-      }
-      if (!Array.isArray(list)) return null;
-      const workers = list.filter(
-        (t) =>
-          t &&
-          t.type === 'service_worker' &&
-          typeof t.url === 'string' &&
-          t.url.startsWith('chrome-extension://')
-      );
-      for (const worker of workers) {
-        const match = worker.url.match(/^chrome-extension:\/\/([^/]+)\//);
-        if (!match || !worker.webSocketDebuggerUrl) continue;
-        let cdp = null;
-        try {
-          cdp = await Cdp.connectUrl(worker.webSocketDebuggerUrl);
-          const name = await cdp.evaluate(
-            // The manifest name is a __MSG_extName__ key since the extension is localized (VC-002).
-            `chrome.i18n.getMessage('extName') || chrome.runtime.getManifest().name`
-          );
-          if (typeof name === 'string' && name.startsWith('VaultClip')) {
-            return match[1];
-          }
-        } catch {
-          // başka bir servis çalışanı ya da geçici hata; sıradakini dene
-        } finally {
-          if (cdp) cdp.close();
-        }
-      }
-      return null;
-    },
-    { timeoutMs: 30000, intervalMs: 500, label: 'VaultClip eklenti servis çalışanı' }
-  );
+/** A tab that looks and feels like a phone: small screen, touch, a phone's user agent. */
+export async function openPhoneTab(port, url, { width = 390, height = 844, scale = 2, dark = false, lang = 'tr' } = {}) {
+  await waitFor(() => fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.ok), { label: 'tarayıcı hazır olmalı', intervalMs: 100 });
+  const cdp = await openTab(port, 'about:blank');
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: true });
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await cdp.send('Emulation.setUserAgentOverride', {
+    userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 9 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36',
+    acceptLanguage: lang
+  });
+  await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] });
+  await cdp.send('Page.enable');
+  await cdp.send('Page.navigate', { url });
+  return cdp;
 }
 
 export async function openTab(port, url) {

@@ -1,6 +1,6 @@
 # VaultClip development process (SDLC)
 
-Kaan's standing rule for **Tier A** projects (arkipel, fon-takip, GentlemansGuide, vaultclip, focus-pup, sidequest-journal), adapted to this repo: an Electron desktop app (Windows first, macOS later) plus a Chrome/Edge MV3 extension. There is no server, no database and no website, so web-only checks (Lighthouse, RLS, slow queries, phone viewport) are replaced by their desktop equivalents below.
+Kaan's standing rule for **Tier A** projects (arkipel, fon-takip, GentlemansGuide, vaultclip, focus-pup, sidequest-journal), adapted to this repo: an Electron desktop app (Windows first, macOS later) plus a Chrome/Edge MV3 extension. There is no server and no database, so checks such as RLS and slow queries are replaced by their desktop equivalents below. The website (`site/`) and the phone page have their own e2e.
 
 Roles: **Hermes** is the PM/product owner. Coding agents are the developers. A **different agent or model** does QA and code review (Codex reviews Claude's PRs, or a reviewer subagent on another model). Kaan gets one line per release and is only asked about money, his identity or account access.
 
@@ -21,7 +21,7 @@ Roles: **Hermes** is the PM/product owner. Coding agents are the developers. A *
 - **Code review**: before merge an independent reviewer checks correctness, security, readability and scope creep:
   `codex exec "review the diff of branch <branch> vs main: correctness, security, scope, dead code; list findings"`.
   Fix the findings (or record why not in the PR) before merging. Merge with a merge commit.
-- **CI** (`.github/workflows/ci.yml`) runs on every PR and must be green: lint, typecheck, unit tests, build, smoke e2e on `windows-latest`.
+- **CI** (`.github/workflows/ci.yml`) runs on every PR and must be green: lint, typecheck, unit tests, build, and the offline e2e suites (smoke, which brings phone, site and extension along on CI) on Windows. macOS joins with VC-077; until then the same suites run on a Mac before a release.
 
 ## 3. Hardening sprint (every 3rd sprint, or before a big release)
 - **Cleanup**: dead code, unused files and dependencies, debug leftovers (`console.log`), commented-out blocks; consistent naming.
@@ -47,3 +47,4 @@ P0 bugs after a release: hotfix branch from the tag, same checklist in short for
 | 2 | VC-053 (+VC-010), VC-054, VC-008 | 2026-12-19 | merged, shipped in v1.2.2 |
 | 3 | Hardening #2 | 2026-12-19 | v1.2.2 |
 | 4 | VC-065, VC-066, VC-059, VC-058 + VC-067 + VC-068 | 2026-12-19 | v1.2.3 |
+| 5 | 2.0 remaster (D-045..D-057) | 2026-12-23 | v2.0.0 |

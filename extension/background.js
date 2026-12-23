@@ -3,12 +3,10 @@ let cachedBase = null;
 // Shown to the user (button tooltip), so it follows the browser language like the other texts.
 const offlineError = () => chrome.i18n.getMessage('errOffline') || 'VaultClip is not running.';
 
+// What was chosen in the popup. Nothing chosen: the app uses its own defaults and rules.
 async function getDefaults() {
   const res = await chrome.storage.local.get(['selectedCollection', 'selectedFormat']);
-  return {
-    collection: res.selectedCollection || 'Inbox',
-    format: res.selectedFormat || 'mp4'
-  };
+  return { collection: res.selectedCollection, format: res.selectedFormat };
 }
 
 async function findBridgeBase() {
@@ -83,12 +81,22 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       try {
         const defaults = await getDefaults();
         const fmt = message.format || defaults.format;
-        const data = await fetchBridge(`/check?url=${encodeURIComponent(message.url)}&format=${encodeURIComponent(fmt)}`);
-        sendResponse({ ok: true, data });
+        const query = new URLSearchParams({ url: message.url, ...(fmt ? { format: fmt } : {}) });
+        const data = await fetchBridge(`/check?${query}`);
+        // Apps before 2.0 answer with the whole item instead of its id.
+        sendResponse({ ok: true, data: { ...data, itemId: data.itemId ?? data.item?.id ?? null } });
       } catch {
         sendResponse({ ok: false });
       }
     })();
+    return true;
+  }
+
+  // Shows a saved video in the app window.
+  if (message.type === 'OPEN_ITEM') {
+    fetchBridge('/open', { method: 'POST', body: JSON.stringify({ itemId: message.itemId }) })
+      .then((data) => sendResponse({ ok: Boolean(data.ok) }))
+      .catch(() => sendResponse({ ok: false, error: offlineError() }));
     return true;
   }
 

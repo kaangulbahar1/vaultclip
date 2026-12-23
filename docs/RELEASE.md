@@ -1,7 +1,7 @@
 # Release checklist
 
 Every release follows this list (process: `docs/PROCESS.md`). Copy it into the release PR description and tick it.
-Target platforms: **Windows 10/11 desktop** (macOS packages are built but not published until VC-016). The app has no phone or web target.
+Target platforms: **Windows 10/11 desktop** (the macOS package is built and smoke-tested but not published until it is signed, VC-017). The phone apps and the website have their own steps in `mobile/README.md` and `site/README.md`; the phone page ships inside the app.
 
 ## 1. Freeze and prepare the version
 - [ ] All sprint PRs merged into `main`; CI green on the last merge.
@@ -15,13 +15,13 @@ Target platforms: **Windows 10/11 desktop** (macOS packages are built but not pu
 - [ ] Smoke e2e on the packaged app (PowerShell, from `app/`):
       `$env:VAULTCLIP_EXE = (Resolve-Path release\win-unpacked\VaultClip.exe).Path; node --test --test-concurrency=1 e2e/smoke.e2e.mjs`
 - [ ] Full networked suite on the packaged app (real X/TikTok/Instagram + Edge; the extension test loads the extension bundled in the package), same shell:
-      `node --test --test-concurrency=1 --test-timeout=900000 e2e/app.e2e.mjs e2e/extension.e2e.mjs`
+      `node --test --test-concurrency=1 --test-timeout=900000 e2e/app.e2e.mjs e2e/extension.e2e.mjs e2e/windows.e2e.mjs`
       A failure caused by a site being down or blocking the IP is retried once and noted in the PR; any other failure blocks the release.
 - [ ] Screenshots refreshed if the UI changed (`npm --prefix app run screens`).
 
 ## 3. Independent QA
 - [ ] A fresh agent (not the one that wrote the code) installs the release build as a first-time user, on Windows desktop, at the default and the minimum window size, once in Turkish and once in English.
-- [ ] It checks every main flow: first run and engine install, paste a link (X, TikTok, Instagram), duplicate, bad link, offline, library (play, trim, show in folder, hold to delete), settings (folder, preset, quality, cookies, language), tray, extension popup and Save button.
+- [ ] It checks every main flow: first run and engine install, paste a link (X, TikTok, Instagram), duplicate, bad link, offline, archive (search, play, trim, collections, hold to delete), Browse, Follow, Phone (pair, watch, send a link), settings (folder, preset, quality, language), tray, extension popup and save button.
 - [ ] It checks empty and error states and all copy (TR/EN, no raw English or raw engine output in Turkish mode).
 - [ ] Findings saved to `docs/qa/YYYY-MM-DD-vX.Y.Z.md`; P0/P1 findings fixed before release, the rest go to `docs/BACKLOG.md`.
 

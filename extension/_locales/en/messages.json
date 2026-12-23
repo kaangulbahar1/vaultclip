@@ -1,14 +1,14 @@
 {
   "extName": {
-    "message": "VaultClip — Organized Social Video Saver",
+    "message": "VaultClip: your video archive",
     "description": "Extension name in the browser's extension list"
   },
   "extDescription": {
-    "message": "Saves X, TikTok and Instagram videos to VaultClip on your computer with one click.",
+    "message": "Puts a save button on X, Instagram and TikTok posts and files the video in your VaultClip archive.",
     "description": "Extension description"
   },
   "statusChecking": {
-    "message": "Checking...",
+    "message": "Checking…",
     "description": "Popup status pill while it asks the app"
   },
   "statusConnected": {
@@ -16,11 +16,11 @@
     "description": "Popup status pill: the app answered"
   },
   "statusNoEngine": {
-    "message": "Connected (engine not ready)",
+    "message": "Connected, getting ready",
     "description": "Popup status pill: the app answered but its download engine is still being set up"
   },
   "statusOffline": {
-    "message": "App Offline",
+    "message": "App is closed",
     "description": "Popup status pill: the desktop app is not running"
   },
   "labelCollection": {
@@ -32,15 +32,15 @@
     "description": "Popup label above the format list"
   },
   "saveTab": {
-    "message": "Save Current Tab",
+    "message": "Save this tab",
     "description": "Popup button"
   },
   "saveTabSending": {
-    "message": "Sending...",
+    "message": "Sending…",
     "description": "Popup button while sending"
   },
   "saveTabQueued": {
-    "message": "Queued ✓",
+    "message": "Queued",
     "description": "Popup button after the app queued the tab"
   },
   "cantSave": {
@@ -56,15 +56,15 @@
     "description": "In-page button on a video"
   },
   "saved": {
-    "message": "Saved ✓",
+    "message": "Saved",
     "description": "In-page button: the video is in the library"
   },
   "queueing": {
-    "message": "Adding...",
+    "message": "Adding…",
     "description": "In-page button right after a click"
   },
   "queuedWaiting": {
-    "message": "Queued...",
+    "message": "Queued",
     "description": "In-page button: waiting for the download to start"
   },
   "progress": {
@@ -78,7 +78,7 @@
     }
   },
   "organizing": {
-    "message": "Saving...",
+    "message": "Saving…",
     "description": "In-page button: the file is being moved into the library"
   },
   "noUrl": {
@@ -86,11 +86,11 @@
     "description": "In-page button: no video link found on this post"
   },
   "openApp": {
-    "message": "Open App",
+    "message": "Open the app",
     "description": "In-page button: the desktop app is not reachable or still working"
   },
   "openAppTitle": {
-    "message": "Open the VaultClip desktop app first.",
+    "message": "Open VaultClip on this computer first.",
     "description": "Tooltip when the app is not reachable"
   },
   "stillWorkingTitle": {
@@ -102,7 +102,7 @@
     "description": "Tooltip when the app gave no reason"
   },
   "errOffline": {
-    "message": "VaultClip is not running. Open the VaultClip app first.",
+    "message": "VaultClip is closed. Open it and try again.",
     "description": "Error when the desktop app cannot be reached"
   },
   "jobQueued": {
@@ -138,5 +138,25 @@
   "jobFailed": {
     "message": "Failed",
     "description": "Popup job list status"
+  },
+  "saveTitle": {
+    "message": "Save to VaultClip",
+    "description": "Tooltip and screen reader text of the in-page button"
+  },
+  "savedTitle": {
+    "message": "In your archive. Click to open it.",
+    "description": "Tooltip of the in-page button once the video is saved"
+  },
+  "jobCancelled": {
+    "message": "Cancelled",
+    "description": "Popup job list status"
+  },
+  "inboxName": {
+    "message": "Inbox",
+    "description": "Name shown for the default collection"
+  },
+  "notHere": {
+    "message": "This extension does not save from this site. Copy the link and VaultClip picks it up.",
+    "description": "Popup message on YouTube"
   }
 }

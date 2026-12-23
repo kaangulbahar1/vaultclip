@@ -33,7 +33,8 @@ const JOB_STATUS_KEYS = {
   organizing: 'jobOrganizing',
   completed: 'jobCompleted',
   duplicate: 'jobDuplicate',
-  failed: 'jobFailed'
+  failed: 'jobFailed',
+  cancelled: 'jobCancelled'
 };
 
 // Brand names, not translated: the app also says "X", never the internal key "twitter" (QA 1.2.1 F2).
@@ -71,15 +72,20 @@ async function init() {
     for (const col of collections) {
       const opt = document.createElement('option');
       opt.value = col;
-      opt.textContent = col;
+      // "Inbox" is the app's internal name for videos without a collection.
+      opt.textContent = col === 'Inbox' ? msg('inboxName') : col;
       collectionSelect.appendChild(opt);
     }
-    collectionSelect.value = stored.selectedCollection || health.data.defaultCollection || collections[0];
+    // A collection that was renamed or removed in the app is not a choice any more.
+    const chosen = collections.includes(stored.selectedCollection) ? stored.selectedCollection : null;
+    if (stored.selectedCollection && !chosen) await chrome.storage.local.remove('selectedCollection');
+    collectionSelect.value = chosen || health.data.defaultCollection || collections[0];
     formatSelect.value = stored.selectedFormat || health.data.defaultFormat || 'mp4';
     downloadTabBtn.disabled = false;
   } else {
     setPill('offline', 'statusOffline');
     downloadTabBtn.disabled = true;
+    document.getElementById('tab-msg').textContent = msg('errOffline');
   }
 
   const statusRes = await send({ type: 'GET_STATUS' });
@@ -104,11 +110,19 @@ formatSelect.addEventListener('change', async () => {
   await chrome.storage.local.set({ selectedFormat: formatSelect.value });
 });
 
+// The browser stores do not allow extensions that save from YouTube, so this one never does (D-052).
+// A copied YouTube link still works: the app picks it up from the clipboard.
+const isYouTube = (url) => /^https?:\/\/([\w-]+\.)*(youtube\.com|youtu\.be)\//i.test(url);
+
 downloadTabBtn.addEventListener('click', async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab || !tab.url) return;
   const tabMsg = document.getElementById('tab-msg');
   if (tabMsg) tabMsg.textContent = '';
+  if (isYouTube(tab.url)) {
+    if (tabMsg) tabMsg.textContent = msg('notHere');
+    return;
+  }
   downloadTabBtn.disabled = true;
   setTabButton('sending', 'saveTabSending');
   const res = await send({

@@ -6,6 +6,20 @@
 // while the first process is still alive (its children are found through it).
 import { ChildProcess, execFile, execFileSync, spawn, SpawnOptions } from 'node:child_process';
 
+// Elsewhere every process is started as the head of a group of its own (see spawn), so one signal reaches
+// yt-dlp's second process and the ffmpeg it runs as well.
+function signalGroup(pid: number, signal: NodeJS.Signals): boolean {
+  for (const target of [-pid, pid]) {
+    try {
+      process.kill(target, signal);
+      return true;
+    } catch {
+      // no such group: try the process itself
+    }
+  }
+  return false;
+}
+
 // Ends a tree and calls back with false when that failed (taskkill missing, refused or hung).
 export type KillTree = (pid: number, done: (ok: boolean) => void) => void;
 export type KillTreeSync = (pids: number[]) => void;
@@ -17,13 +31,7 @@ export const defaultKillTree: KillTree = (pid, done) => {
     execFile('taskkill', taskkillArgs([pid]), { windowsHide: true, timeout: 10000 }, (err) => done(!err));
     return;
   }
-  // Elsewhere the PyInstaller bootloader passes SIGTERM on to the program it started.
-  try {
-    process.kill(pid, 'SIGTERM');
-    done(true);
-  } catch {
-    done(false);
-  }
+  done(signalGroup(pid, 'SIGTERM'));
 };
 
 // How long run() waits for the process to close after a timeout kill before it gives up waiting
@@ -40,13 +48,7 @@ export const defaultKillTreeSync: KillTreeSync = (pids) => {
     }
     return;
   }
-  for (const pid of pids) {
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch {
-      // already gone
-    }
-  }
+  for (const pid of pids) signalGroup(pid, 'SIGKILL');
 };
 
 export class AppQuittingError extends Error {
@@ -82,7 +84,7 @@ export class YtDlpProcesses {
   /** Starts a tracked process. Throws AppQuittingError once stopAll has run. */
   spawn(command: string, args: string[], options: SpawnOptions): ChildProcess {
     if (this.stopping) throw new AppQuittingError();
-    const child = this.spawnFn(command, args, { windowsHide: true, ...options });
+    const child = this.spawnFn(command, args, { windowsHide: true, detached: process.platform !== 'win32', ...options });
     this.live.add(child);
     const forget = () => this.live.delete(child);
     child.once('exit', forget);
@@ -121,9 +123,18 @@ export class YtDlpProcesses {
   run(
     command: string,
     args: string[],
-    { timeoutMs, maxBuffer = 10 * 1024 * 1024, env }: { timeoutMs: number; maxBuffer?: number; env?: NodeJS.ProcessEnv }
+    {
+      timeoutMs,
+      maxBuffer = 10 * 1024 * 1024,
+      env,
+      signal
+    }: { timeoutMs: number; maxBuffer?: number; env?: NodeJS.ProcessEnv; signal?: AbortSignal }
   ): Promise<RunResult> {
     return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new Error('Cancelled'));
+        return;
+      }
       let child: ChildProcess;
       try {
         child = this.spawn(command, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -142,6 +153,7 @@ export class YtDlpProcesses {
         settled = true;
         clearTimeout(timer);
         if (giveUp) clearTimeout(giveUp);
+        signal?.removeEventListener('abort', onAbort);
         fn();
       };
       // Ends the run with `err`: kill the tree, and if it still has not closed after a while, reject anyway.
@@ -152,6 +164,8 @@ export class YtDlpProcesses {
         giveUp.unref?.();
         this.kill(child);
       };
+      const onAbort = () => abort(new Error('Cancelled'));
+      signal?.addEventListener('abort', onAbort, { once: true });
       const timer = setTimeout(() => abort(new Error(`yt-dlp timed out after ${Math.round(timeoutMs / 1000)} s`)), timeoutMs);
       child.stdout?.on('data', (chunk: Buffer) => {
         if (failure) return;

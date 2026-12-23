@@ -1,10 +1,8 @@
-import React from 'react';
-import ReactDOM from 'react-dom/client';
-import App from './App';
-import './styles.css';
+import { createRoot } from 'react-dom/client';
+import '@fontsource-variable/schibsted-grotesk/wght.css';
+import './styles/base.css';
+import './styles/ui.css';
+import './styles/views.css';
+import { App } from './App';
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
-);
+createRoot(document.getElementById('root')!).render(<App />);

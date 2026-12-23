@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VaultClip: keep the videos you want to keep</title>
+<meta name="description" content="VaultClip saves short videos to your own computer with one click and finds them again by title, creator or a word from their captions. No account, nothing uploaded.">
+<meta name="theme-color" content="#0e2a22">
+<link rel="canonical" href="/">
+<link rel="alternate" hreflang="en" href="/">
+<link rel="alternate" hreflang="tr" href="/tr/">
+<link rel="alternate" hreflang="x-default" href="/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="VaultClip: keep the videos you want to keep">
+<meta property="og:description" content="VaultClip saves short videos to your own computer with one click and finds them again by title, creator or a word from their captions. No account, nothing uploaded.">
+<meta property="og:image" content="/og-en.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="opening">
+  <nav class="menu" aria-label="Main">
+    <a class="brand" href="/" aria-label="VaultClip"><img src="/mark-on-dark.svg" alt="" width="37" height="32"><span>VaultClip</span></a>
+    <a href="#archive">Archive</a>
+    <a href="#files">Files</a>
+    <a href="#phone">Phone</a>
+    <a href="#download">Price</a>
+    <a href="/tr/" lang="tr" hreflang="tr">Türkçe</a>
+  </nav>
+  <h1>Keep the videos you want to keep.</h1>
+  <p class="lead">VaultClip saves short videos to your own computer with one click. Later you find them by title, by creator or by a word from their captions.</p>
+  <p class="act"><a class="cta" data-magnet href="https://github.com/kaangulbahar1/vaultclip/releases/latest">Download for Windows</a></p>
+  <div class="slot" id="slot">
+    <video id="hero" muted loop playsinline autoplay preload="auto" poster="/clips/sea-large.webp" width="720" height="1280" aria-label="The last minute of today"><source src="/clips/sea.mp4" type="video/mp4"></video>
+    <button type="button" class="hold" id="hero-toggle" data-pause="Pause the clip" data-play="Play the clip" aria-label="Pause the clip"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6v12M15 6v12"/></svg><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5.500v13l10.500-6.500Z"/></svg></button>
+  </div>
+</header>
+<main id="main">
+<section class="archive" id="archive" aria-labelledby="archive-h">
+  <div class="archive-head">
+    <h2 id="archive-h">Search inside the video too</h2>
+    <p>Try it. This is a small archive with 14 sample clips. Words come from the title, the creator and the captions that came with the video.</p>
+  </div>
+  <form class="find" role="search" id="find">
+    <label for="q" class="sr">Search the sample archive</label>
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.500"/><path d="m16 16 4.500 4.500"/></svg>
+    <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="A word, a name, a sentence">
+    <output id="count" for="q" data-all="14 clips" data-one="1 clip" data-many="# clips" data-none="Nothing in this sample archive matches that.">14 clips</output>
+  </form>
+  <div class="tries"><button type="button" data-try="water">water</button><button type="button" data-try="sun">sun</button><button type="button" data-try="@farnorth">@farnorth</button><button type="button" id="clear" hidden>Clear</button></div>
+  <ul class="wall" id="wall">
+    <li class="tile" id="clip-dunes" data-scene="dunes" data-ratio="0.5625" style="--r:0.5625">
+      <button type="button" class="media" aria-label="Six in the morning on the dunes, @dunewalk">
+        <video muted loop playsinline preload="none" poster="/clips/dunes.webp" data-src="/clips/dunes.mp4" width="360" height="640" tabindex="-1"></video>
+      </button>
+      <p class="who">@dunewalk</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Six in the morning on the dunes&quot;,&quot;@dunewalk&quot;,&quot;We left the tent at five. The sand is still cold at this hour.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-coffee" data-scene="coffee" data-ratio="1" style="--r:1.0000">
+      <button type="button" class="media" aria-label="Pour the milk once and turn the cup, @slowpour">
+        <video muted loop playsinline preload="none" poster="/clips/coffee.webp" data-src="/clips/coffee.mp4" width="40" height="40" tabindex="-1"></video>
+      </button>
+      <p class="who">@slowpour</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Pour the milk once and turn the cup&quot;,&quot;@slowpour&quot;,&quot;Keep the jug close and tip the cup towards you.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-stairs" data-scene="stairs" data-ratio="0.5625" style="--r:0.5625">
+      <button type="button" class="media" aria-label="Noon light on the stairs, @plainwalls">
+        <video muted loop playsinline preload="none" poster="/clips/stairs.webp" data-src="/clips/stairs.mp4" width="360" height="640" tabindex="-1"></video>
+      </button>
+      <p class="who">@plainwalls</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Noon light on the stairs&quot;,&quot;@plainwalls&quot;,&quot;At noon the shadow cuts the stairs in half.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-sea" data-scene="sea" data-ratio="0.5625" style="--r:0.5625">
+      <button type="button" class="media" aria-label="The last minute of today, @byshore">
+        <video muted loop playsinline preload="none" poster="/clips/sea.webp" data-src="/clips/sea.mp4" width="360" height="640" tabindex="-1"></video>
+      </button>
+      <p class="who">@byshore</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;The last minute of today&quot;,&quot;@byshore&quot;,&quot;Wait one more minute, the colour comes after the sun.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-peaks" data-scene="peaks" data-ratio="1.7777777777777777" style="--r:1.7778">
+      <button type="button" class="media" aria-label="Crossing the Kaçkars in four days, @ridgenotes">
+        <video muted loop playsinline preload="none" poster="/clips/peaks.webp" data-src="/clips/peaks.mp4" width="640" height="360" tabindex="-1"></video>
+      </button>
+      <p class="who">@ridgenotes</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Crossing the Kaçkars in four days&quot;,&quot;@ridgenotes&quot;,&quot;On day three we ran out of water and followed the stream.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-pool" data-scene="pool" data-ratio="0.5625" style="--r:0.5625">
+      <button type="button" class="media" aria-label="How I shot the light on a pool floor, @bluewater">
+        <video muted loop playsinline preload="none" poster="/clips/pool.webp" data-src="/clips/pool.mp4" width="360" height="640" tabindex="-1"></video>
+      </button>
+      <p class="who">@bluewater</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;How I shot the light on a pool floor&quot;,&quot;@bluewater&quot;,&quot;I put the lamp above the water, not in it.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-night" data-scene="night" data-ratio="0.5625" style="--r:0.5625">
+      <button type="button" class="media" aria-label="City lights at midnight, @nightshift">
+        <video muted loop playsinline preload="none" poster="/clips/night.webp" data-src="/clips/night.mp4" width="360" height="640" tabindex="-1"></video>
+      </button>
+      <p class="who">@nightshift</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;City lights at midnight&quot;,&quot;@nightshift&quot;,&quot;The last ferry leaves and the windows stay on.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-disc" data-scene="disc" data-ratio="0.5625" style="--r:0.5625">
+      <button type="button" class="media" aria-label="Side B, track three, @recordroom">
+        <video muted loop playsinline preload="none" poster="/clips/disc.webp" data-src="/clips/disc.mp4" width="360" height="640" tabindex="-1"></video>
+      </button>
+      <p class="who">@recordroom</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Side B, track three&quot;,&quot;@recordroom&quot;,&quot;This copy has a scratch. I like it more this way.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-field" data-scene="field" data-ratio="1.7777777777777777" style="--r:1.7778">
+      <button type="button" class="media" aria-label="Poppy season, @fieldside">
+        <video muted loop playsinline preload="none" poster="/clips/field.webp" data-src="/clips/field.mp4" width="640" height="360" tabindex="-1"></video>
+      </button>
+      <p class="who">@fieldside</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Poppy season&quot;,&quot;@fieldside&quot;,&quot;They only stay open for two weeks.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-lamp" data-scene="lamp" data-ratio="0.5625" style="--r:0.5625">
+      <button type="button" class="media" aria-label="Do nothing for ten minutes, @slowthings">
+        <video muted loop playsinline preload="none" poster="/clips/lamp.webp" data-src="/clips/lamp.mp4" width="360" height="640" tabindex="-1"></video>
+      </button>
+      <p class="who">@slowthings</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Do nothing for ten minutes&quot;,&quot;@slowthings&quot;,&quot;&quot;]</span>
+    </li>
+    <li class="tile" id="clip-leaf" data-scene="leaf" data-ratio="1" style="--r:1.0000">
+      <button type="button" class="media" aria-label="When to feed the leaf, @onmybalcony">
+        <video muted loop playsinline preload="none" poster="/clips/leaf.webp" data-src="/clips/leaf.mp4" width="40" height="40" tabindex="-1"></video>
+      </button>
+      <p class="who">@onmybalcony</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;When to feed the leaf&quot;,&quot;@onmybalcony&quot;,&quot;Put a finger in the soil. If it is dry, water it.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-snow" data-scene="snow" data-ratio="0.5625" style="--r:0.5625">
+      <button type="button" class="media" aria-label="First snow, put the phone away, @farnorth">
+        <video muted loop playsinline preload="none" poster="/clips/snow.webp" data-src="/clips/snow.mp4" width="360" height="640" tabindex="-1"></video>
+      </button>
+      <p class="who">@farnorth</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;First snow, put the phone away&quot;,&quot;@farnorth&quot;,&quot;Listen, you can hear it land.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-aurora" data-scene="aurora" data-ratio="1.7777777777777777" style="--r:1.7778">
+      <button type="button" class="media" aria-label="One hour of sky, @farnorth">
+        <video muted loop playsinline preload="none" poster="/clips/aurora.webp" data-src="/clips/aurora.mp4" width="640" height="360" tabindex="-1"></video>
+      </button>
+      <p class="who">@farnorth</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;One hour of sky&quot;,&quot;@farnorth&quot;,&quot;&quot;]</span>
+    </li>
+    <li class="tile" id="clip-ink" data-scene="ink" data-ratio="0.5625" style="--r:0.5625">
+      <button type="button" class="media" aria-label="Two colours in a glass, @inkandwater">
+        <video muted loop playsinline preload="none" poster="/clips/ink.webp" data-src="/clips/ink.mp4" width="360" height="640" tabindex="-1"></video>
+      </button>
+      <p class="who">@inkandwater</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Two colours in a glass&quot;,&quot;@inkandwater&quot;,&quot;Two drops are enough, then leave the water alone.&quot;]</span>
+    </li>
+  </ul>
+  <p class="note">These clips were drawn for VaultClip. The names are made up.</p>
+</section>
+
+<section class="save" id="save" aria-labelledby="save-h">
+  <div class="save-text">
+    <h2 id="save-h">The save button sits with the others</h2>
+    <p>On X, Instagram and TikTok it takes the size, colour and spacing of the site’s own buttons. Open the site inside VaultClip, or add the extension to Chrome or Edge.</p>
+  </div>
+  <figure class="post">
+    <figcaption>Sample post</figcaption>
+    <p class="post-by"><img src="/clips/ink.webp" alt="" width="44" height="44"><span><strong>Blue Water</strong> @bluewater, 3 h</span></p>
+    <p class="post-text">How I shot the light on a pool floor</p>
+    <img class="post-clip" src="/clips/pool.webp" alt="" width="360" height="640" loading="lazy">
+    <div class="post-row">
+      <span class="like-real" title="Reply"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11.5a7.5 7.5 0 0 1-7.5 7.5H9l-4.5 2.5V15A7.5 7.5 0 0 1 11 4h2a7.5 7.5 0 0 1 7.5 7.5Z"/></svg>12</span>
+      <span class="like-real" title="Repost"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5 7 5.5l3 3M7 6v8.5a3 3 0 0 0 3 3h3M20 15.5l-3 3-3-3M17 18V9.5a3 3 0 0 0-3-3h-3"/></svg>4</span>
+      <span class="like-real" title="Like"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7.5-4.4-7.5-10A4.2 4.2 0 0 1 12 7.3 4.2 4.2 0 0 1 19.5 10c0 5.6-7.5 10-7.5 10Z"/></svg>86</span>
+      <button type="button" id="save-button" data-state="idle" aria-label="Save to VaultClip" data-busy="Saving" data-done="Saved to Light" data-again="Already in your archive">
+        <svg class="ring" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" pathLength="100"/></svg><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11.200M7.400 10.100l4.600 4.600 4.600-4.600M4.500 15.500v2.900c0 1.200.900 2.100 2.100 2.100h10.800c1.200 0 2.100-.900 2.100-2.100v-2.900"/></svg><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg>
+      </button>
+    </div>
+    <p class="post-say" id="save-say" role="status">Press the last button.</p>
+  </figure>
+</section>
+
+<section class="files" id="files" aria-labelledby="files-h">
+  <h2 id="files-h">Ordinary files in folders you choose</h2>
+  <p>Every video is an MP4 on your disk. If you stop using VaultClip, the folders stay as they are.</p>
+  <fieldset class="layouts" id="layouts">
+    <legend class="sr">Folder layout</legend>
+    <span class="pill" aria-hidden="true"></span>
+    <label><input type="radio" name="layout" value="a" checked><span>Site, creator, month</span></label>
+    <label><input type="radio" name="layout" value="b"><span>Site, creator</span></label>
+    <label><input type="radio" name="layout" value="c"><span>Collection first</span></label>
+    <label><input type="radio" name="layout" value="d"><span>Month, site</span></label>
+  </fieldset>
+  <ol class="tree" id="tree" data-files="[{&quot;scene&quot;:&quot;dunes&quot;,&quot;site&quot;:&quot;TikTok&quot;,&quot;who&quot;:&quot;@dunewalk&quot;,&quot;where&quot;:&quot;Travel&quot;,&quot;month&quot;:&quot;2026-12&quot;,&quot;name&quot;:&quot;2026-12-22_Six in the morning on the dunes_7c1a.mp4&quot;},{&quot;scene&quot;:&quot;coffee&quot;,&quot;site&quot;:&quot;Instagram&quot;,&quot;who&quot;:&quot;@slowpour&quot;,&quot;where&quot;:&quot;Recipes&quot;,&quot;month&quot;:&quot;2026-12&quot;,&quot;name&quot;:&quot;2026-12-22_Pour the milk once and turn the cup_9f02.mp4&quot;},{&quot;scene&quot;:&quot;sea&quot;,&quot;site&quot;:&quot;Instagram&quot;,&quot;who&quot;:&quot;@byshore&quot;,&quot;where&quot;:&quot;Travel&quot;,&quot;month&quot;:&quot;2026-12&quot;,&quot;name&quot;:&quot;2026-12-15_The last minute of today_b7d3.mp4&quot;},{&quot;scene&quot;:&quot;pool&quot;,&quot;site&quot;:&quot;TikTok&quot;,&quot;who&quot;:&quot;@bluewater&quot;,&quot;where&quot;:&quot;Light&quot;,&quot;month&quot;:&quot;2026-12&quot;,&quot;name&quot;:&quot;2026-12-19_How I shot the light on a pool floor_c2a6.mp4&quot;},{&quot;scene&quot;:&quot;night&quot;,&quot;site&quot;:&quot;X-Twitter&quot;,&quot;who&quot;:&quot;@nightshift&quot;,&quot;where&quot;:&quot;Light&quot;,&quot;month&quot;:&quot;2026-12&quot;,&quot;name&quot;:&quot;2026-12-17_City lights at midnight_5d90.mp4&quot;},{&quot;scene&quot;:&quot;snow&quot;,&quot;site&quot;:&quot;TikTok&quot;,&quot;who&quot;:&quot;@farnorth&quot;,&quot;where&quot;:&quot;Travel&quot;,&quot;month&quot;:&quot;2026-11&quot;,&quot;name&quot;:&quot;2026-11-23_First snow put the phone away_63d9.mp4&quot;}]" aria-live="polite"></ol>
+</section>
+
+<section class="trim" id="trim" aria-labelledby="trim-h">
+  <h2 id="trim-h">Take only the part you need</h2>
+  <p class="trim-text">Drag the ends. The original stays, the cut becomes a new clip in the archive.</p>
+  <video id="cut" muted playsinline preload="metadata" poster="/clips/aurora.webp" width="960" height="540" aria-label="One hour of sky"><source src="/clips/aurora-large.mp4" type="video/mp4"></video>
+  <div class="strip" id="strip">
+    <span class="shade a"></span><span class="shade b"></span><span class="frame"></span><span class="head"></span>
+    <input type="range" id="cut-a" min="0" max="6" step="0.1" value="1.2" aria-label="Start">
+    <input type="range" id="cut-b" min="0" max="6" step="0.1" value="4.4" aria-label="End">
+  </div>
+  <output class="cut-say" id="cut-say" for="cut-a cut-b" data-template="{a} to {b}, {d} seconds" data-lang="en"></output>
+</section>
+
+<section class="follow" id="follow" aria-labelledby="follow-h">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="/app/follow-en-dark.webp">
+    <img src="/app/follow-en-light.webp" alt="The Following page: sample accounts, each with a collection, the time of the last check and a switch." width="1700" height="600" loading="lazy">
+  </picture>
+  <h2 id="follow-h">New videos come in on their own</h2>
+  <p>Follow a TikTok account and choose a collection for it. VaultClip looks for new videos a few times a day while it is running, and waits longer when a site asks it to slow down.</p>
+</section>
+
+<section class="phone" id="phone" aria-labelledby="phone-h">
+  <div class="phone-text">
+    <h2 id="phone-h">Your phone opens the archive at home</h2>
+    <p>Scan a code once. After that your phone plays the videos straight from your computer over your own Wi-Fi, and links you find on the phone go the other way.</p>
+    <ul><li>Nothing to install, it opens in the phone’s browser</li><li>Copy a video over when you want to take it with you</li><li>Remove a phone at any time from the computer</li></ul>
+  </div>
+  <img class="shot one" src="/app/mobile-archive-en-light.webp" alt="The archive on a phone, sample clips grouped by month." width="390" height="844" loading="lazy">
+  <img class="shot two" src="/app/mobile-feed-en-dark.webp" alt="A sample clip playing full screen on a phone." width="390" height="844" loading="lazy">
+</section>
+
+<section class="leaves" id="privacy" aria-labelledby="privacy-h">
+  <h2 id="privacy-h">What leaves your computer</h2>
+  <dl><div><dt>Your videos</dt><dd>Nothing. There is no VaultClip server.</dd></div><div><dt>What you save or search</dt><dd>Nothing. The app does not measure you.</dd></div><div><dt>An account</dt><dd>There isn’t one.</dd></div><div><dt>The link you save</dt><dd>Goes to the site it came from, as it does in a browser.</dd></div><div><dt>Updates</dt><dd>The app asks GitHub for new versions of itself and its download engine.</dd></div></dl>
+  <p><a href="/privacy/">Read the privacy page</a></p>
+</section>
+
+<section class="get" id="download" aria-labelledby="get-h">
+  <h2 id="get-h">Free while it is new</h2>
+  <p class="get-text">Everything is open during early access. Later, saving, the archive and the extension stay free. Following more than one account and opening the archive on a phone will be one payment, with no subscription.</p>
+  <div class="get-act">
+    <a class="cta" data-magnet href="https://github.com/kaangulbahar1/vaultclip/releases/latest">Download for Windows</a>
+    
+    <p>Windows 10 and 11, 64-bit. A Mac version is on its way. <a href="https://github.com/kaangulbahar1/vaultclip/releases">All versions</a></p>
+    <p>Windows may show a “Windows protected your PC” notice because the installer isn’t signed yet. Choose “More info”, then “Run anyway”.</p>
+  </div>
+  <p class="rights">Save videos you made or have permission to keep. VaultClip does not open copy-protected videos or accounts you can’t see yourself.</p>
+</section>
+</main>
+<footer class="foot">
+  <img src="/mark-on-dark.svg" alt="VaultClip" width="46" height="40">
+  <p>VaultClip is independent. It is not connected to X, Instagram or TikTok.</p>
+  <nav aria-label="VaultClip">
+    <a href="/privacy/">Privacy</a>
+    <a href="/terms/">Terms</a>
+    <a href="https://github.com/kaangulbahar1/vaultclip/issues">Report a problem</a>
+    <a href="/tr/" lang="tr" hreflang="tr">Türkçe</a>
+  </nav>
+</footer>
+<script src="/site.js" defer></script>
+</body>
+</html>

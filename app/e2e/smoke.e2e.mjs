@@ -1,717 +1,785 @@
-// VaultClip smoke e2e: the real Electron app, no requests to X/TikTok/Instagram (the app may still
-// fetch the yt-dlp engine from GitHub on a fresh profile; no assertion depends on it). Runs in CI on every PR
-// (windows-latest) and against a packaged exe with VAULTCLIP_EXE (release + production smoke).
-// Covers: window loads, bridge answers the extension and refuses web pages, empty states,
-// inline link warnings (no job opened), tab pill + clipboard switch + reduced motion, window hardening
-// (CSP, sandbox, window.open and outside navigation blocked), TR/EN switch; packaged builds only:
-// the extension folder in userData survives a normal close and Edge loads it with the app closed (VC-004).
-// The full networked suite (app.e2e.mjs, extension.e2e.mjs) stays a local release gate.
+// The real app, driven like a person would, without the internet: yt-dlp is replaced by
+// fixtures/fake-engine.cjs and the sites in Browse by lib/sites.mjs. Runs in CI on every pull request and
+// on any developer machine. Real sites and the real engine are covered by app.e2e.mjs (release gate).
+// With VAULTCLIP_EXE set (a packaged build) only the parts that need no replacement engine run.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import {
-  repoRoot,
-  edgePath,
-  startEdge,
-  stopEdge,
-  findExtensionId,
-  makeTempProfile,
-  cleanupProfile,
-  sweepStaleRoots,
-  tempSnapshot,
-  assertNoTempGrowth,
-  launchApp,
-  stopApp,
-  waitFor,
-  Cdp,
-  typeAndSubmit,
-  screenshot
-} from './lib/harness.mjs';
+import { assertNoTempGrowth, Cdp, sweepStaleRoots, tempSnapshot, waitFor } from './lib/harness.mjs';
+import { serveSites } from './lib/sites.mjs';
+import { FIXTURES, jobDone, jobsOf, libraryOf, packaged, seedLibrary, Session, settingsOf } from './lib/session.mjs';
+import { Ui } from './lib/ui.mjs';
 
-const CDP_PORT = 39311;
-const CDP_PORT_LIB = 39312;
-const CDP_PORT_PLAYER = 39313;
-const LONG_LIB_COLLECTION = 'Kütüphane kartı için altmış karakterlik çok uzun koleksiyon adı!!'.slice(0, 60);
+let tempBefore;
+before(() => {
+  sweepStaleRoots();
+  tempBefore = tempSnapshot();
+});
+after(() => assertNoTempGrowth(tempBefore));
 
-describe('VaultClip smoke (ağsız)', () => {
-  let profile;
-  let appProc;
-  let cdp;
-  let tempBefore;
+describe('İlk açılış ve kaydetme', () => {
+  const s = new Session('smoke');
+  let ui;
+  let bridge;
+  before(async () => ({ ui } = await s.start()));
+  after(() => s.end());
 
-  before(async () => {
-    sweepStaleRoots();
-    tempBefore = tempSnapshot();
-    profile = makeTempProfile('smoke');
-    const launched = launchApp({ userData: profile.userData, cdpPort: CDP_PORT });
-    appProc = launched.proc;
-    appProc.on('exit', (code) => {
-      if (code) console.log(`Uygulama ${code} koduyla çıktı. Günlük:\n${launched.logs.join('')}`);
-    });
-    try {
-      cdp = await Cdp.connectPage(
-        CDP_PORT,
-        (target) => target.type === 'page' && typeof target.url === 'string' && target.url.includes('index.html')
-      );
-    } catch (err) {
-      // Diagnostics for CI: why did the window never show up?
-      console.log(`Uygulama penceresi yok. exitCode=${appProc.exitCode} günlük:\n${launched.logs.join('') || '(boş)'}`);
-      throw err;
-    }
+  test('karşılama ekranı açılır, pencerenin Node erişimi yoktur', async () => {
+    await ui.wait('$welcome');
+    assert.equal(await s.cdp.evaluate('document.title'), 'VaultClip');
+    assert.equal(await s.cdp.evaluate('typeof window.require + typeof window.process'), 'undefinedundefined');
+    assert.match(await ui.text('$welcome'), /Beğendiğin videolar kaybolmasın/);
+    assert.equal(await s.cdp.evaluate(`document.fonts.check('16px "Schibsted Grotesk Variable"')`), true, 'yazı tipi uygulamanın içinden gelmeli');
   });
 
-  after(async () => {
-    try {
-      if (cdp) cdp.close();
-    } catch {}
-    try {
-      if (appProc) await stopApp(appProc);
-    } catch {}
-    // VC-051: nothing of this run may stay in %TEMP%, also when a test failed.
-    cleanupProfile(profile);
-    assertNoTempGrowth(tempBefore);
+  test('köprü eklentiye yanıt verir, web sayfalarını reddeder', async () => {
+    // This app's own port: another VaultClip on the machine can hold the first one.
+    bridge = (await s.cdp.evaluate('window.vaultclip.getInfo()')).mediaBase;
+    const asExtension = { 'Sec-Fetch-Site': 'none', 'Content-Type': 'application/json' };
+    const health = await fetch(`${bridge}/health`, { headers: asExtension });
+    assert.equal(health.status, 200);
+    assert.equal((await health.json()).app, 'VaultClip');
+    assert.equal((await fetch(`${bridge}/health`, { headers: { Origin: 'https://evil.example' } })).status, 403);
+    assert.equal((await fetch(`${bridge}/status`, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+    assert.equal((await fetch(`${bridge}/media?id=x`)).status, 403, 'jetonsuz medya isteği');
+    const refuse = async (url, lang) => {
+      const res = await fetch(`${bridge}/download`, { method: 'POST', headers: asExtension, body: JSON.stringify({ url, lang }) });
+      assert.equal(res.status, 400);
+      return (await res.json()).error;
+    };
+    assert.match(await refuse('https://x.com/naval'), /videoya gitmiyor/);
+    assert.match(await refuse('https://www.youtube.com/@mkbhd', 'en-US'), /channel/);
+    await refuse('chrome-extension://abc/popup.html');
+    assert.deepEqual(await jobsOf(ui), [], 'reddedilen linkler iş açmamalı');
+    // DNS rebinding: right headers, foreign Host (fetch cannot set Host).
+    const status = await new Promise((resolve, reject) => {
+      const { port } = new URL(bridge);
+      http.get({ host: '127.0.0.1', port, path: '/health', headers: { Host: `rebind.example:${port}`, 'Sec-Fetch-Site': 'none' } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      }).on('error', reject);
+    });
+    assert.equal(status, 403);
   });
 
-  test('1. Pencere açılır, marka ve sekmeler görünür', async () => {
-    await waitFor(() => cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn').length === 3`), {
-      timeoutMs: 30000,
-      label: 'üç sekme'
-    });
-    const title = await cdp.evaluate('document.title');
-    assert.equal(title, 'VaultClip');
-    const api = await cdp.evaluate(`typeof window.vaultclip === 'object' && typeof window.require`);
-    assert.equal(api, 'undefined', 'renderer Node erişimi olmamalı (require tanımsız)');
-    const empty = await cdp.evaluate(`(document.querySelector('.empty-steps-title') || {}).innerText || ''`);
-    assert.ok(empty.includes('İlk videonu indir'), `boş kuyruk adımları görünmeli: ${empty}`);
-  });
-
-  test('2. Köprü eklentiye yanıt verir, web sayfalarını reddeder', async () => {
-    // Use this app's own port (another VaultClip on the machine could hold the first candidate port).
-    const port = await waitFor(() => cdp.evaluate('window.vaultclip.getBridgePort()'), {
-      timeoutMs: 30000,
-      label: 'köprü portu'
-    });
-    const base = `http://127.0.0.1:${port}`;
-
-    // The real MV3 service worker sends no Origin, only Sec-Fetch-Site: none (CHANGELOG 1.1.0).
-    const real = await fetch(`${base}/health`, { headers: { 'Sec-Fetch-Site': 'none' } });
-    assert.equal(real.status, 200, 'gerçek eklenti başlık biçimi kabul edilmeli');
-    const health = await real.json();
-    assert.equal(health.app, 'VaultClip');
-    assert.equal(health.port, port);
-    assert.equal(typeof health.version, 'string');
-
-    const evil = await fetch(`${base}/health`, { headers: { Origin: 'https://evil.example' } });
-    assert.equal(evil.status, 403, 'web kökenli istek 403 almalı');
-    const crossSite = await fetch(`${base}/status`, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
-    assert.equal(crossSite.status, 403, 'Origin yok + cross-site istek 403 almalı');
-    const noToken = await fetch(`${base}/media?id=x`);
-    assert.equal(noToken.status, 403, 'jetonsuz medya isteği 403 almalı');
-
-    // The extension sending a non-video link gets a clear reason and no failed job row (QA F2/F3).
-    const profile = await fetch(`${base}/download`, {
-      method: 'POST',
-      headers: { 'Sec-Fetch-Site': 'none', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: 'https://x.com/naval' })
-    });
-    assert.equal(profile.status, 400);
-    assert.match((await profile.json()).error, /videoya gitmiyor/);
-    // VC-065: a YouTube channel would make yt-dlp read the whole channel.
-    const channel = await fetch(`${base}/download`, {
-      method: 'POST',
-      headers: { 'Sec-Fetch-Site': 'none', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: 'https://www.youtube.com/@mkbhd', lang: 'en-US' })
-    });
-    assert.equal(channel.status, 400);
-    assert.match((await channel.json()).error, /channel/);
-    const popupUrl = await fetch(`${base}/download`, {
-      method: 'POST',
-      headers: { 'Sec-Fetch-Site': 'none', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: 'chrome-extension://abc/popup.html' })
-    });
-    assert.equal(popupUrl.status, 400);
-    assert.equal(((await cdp.evaluate('window.vaultclip.getJobs()')) || []).length, 0, 'reddedilen linkler iş satırı açmamalı');
-
-    // DNS rebinding: right headers, foreign Host (fetch cannot override Host, so use http.request).
-    const rebindStatus = await new Promise((resolve, reject) => {
-      const req = http.request(
-        { host: '127.0.0.1', port, path: '/health', headers: { Host: `rebind.example:${port}`, 'Sec-Fetch-Site': 'none' } },
-        (res) => {
-          res.resume();
-          resolve(res.statusCode);
-        }
-      );
-      req.on('error', reject);
-      req.end();
-    });
-    assert.equal(rebindStatus, 403, 'yabancı Host başlığı 403 almalı');
-  });
-
-  test('3. Hatalı link satır içi uyarı verir, iş açmaz', async () => {
-    const inputError = () =>
-      cdp.evaluate(`(() => { const el = document.querySelector('.input-error'); return el ? el.innerText : ''; })()`);
-    const cases = [
-      ['https://example.com/foo', 'desteklenmiyor'],
-      // VC-067: the same site without https gets the same answer.
-      ['example.com', 'desteklenmiyor: example.com'],
+  test('yanlış linkler nedenini söyler ve iş açmaz', async () => {
+    for (const [text, expected] of [
+      ['https://example.com/foo', 'example.com desteklenmiyor'],
       ['https://x.com/naval', 'videoya gitmiyor'],
-      // VC-065: YouTube channel, @handle and playlist links are refused like profiles.
-      ['https://www.youtube.com/@mkbhd', 'kanal, oynatma listesi'],
-      ['https://www.youtube.com/channel/UCBJycsmduvYEL83R_U4JriQ', 'videoya gitmiyor'],
-      ['https://www.youtube.com/playlist?list=PL590L5WQmH8fJ54F369BLDSqIwcs-TCfs', 'videoya gitmiyor'],
-      ['merhaba dünya', 'link değil']
-    ];
-    for (const [text, expected] of cases) {
-      await typeAndSubmit(cdp, text);
-      await waitFor(async () => (await inputError()).includes(expected), {
-        timeoutMs: 5000,
-        intervalMs: 100,
-        label: `satır içi uyarı "${expected}"`
-      });
+      ['https://www.youtube.com/playlist?list=PL590L5WQmH8fJ54F369BLDSqIwcs-TCfs', 'videoya gitmiyor']
+    ]) {
+      await ui.fill('#omnibox', text);
+      await ui.waitText('$link-problem', expected);
+      await ui.key('Enter');
     }
-    const jobs = await cdp.evaluate('window.vaultclip.getJobs()');
-    assert.equal((jobs || []).length, 0, 'hatalı linkler iş açmamalı');
+    await ui.fill('#omnibox', 'https://www.tiktok.com/@mavisu');
+    await ui.waitText('#omnibox-note', 'takip et');
+    await ui.fill('#omnibox', '');
+    assert.deepEqual(await jobsOf(ui), []);
   });
 
-  test('4. Kütüphane ve Ayarlar boş/varsayılan durumda açılır', async () => {
-    await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[1].click()`);
-    await waitFor(
-      () => cdp.evaluate(`((document.querySelector('.empty-steps-text') || {}).innerText || '').includes('Kütüphanen boş')`),
-      { timeoutMs: 5000, label: 'boş kütüphane metni' }
-    );
-    await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[2].click()`);
-    await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('.settings-grid'))`), {
-      timeoutMs: 5000,
-      label: 'ayarlar ızgarası'
+  test('karşılama kutusu link olmayan yazıda ne yapılacağını söyler', async () => {
+    await ui.fill('$welcome-link', 'merhaba');
+    await ui.click('$welcome-save');
+    await ui.waitText('$welcome-problem', 'Linki kopyala');
+    await ui.fill('$welcome-link', 'https://www.tiktok.com/@mavisu');
+    await ui.waitText('$welcome', 'takip et');
+    await ui.fill('$welcome-link', '');
+    assert.deepEqual(await jobsOf(ui), []);
+  });
+
+  test('yapıştırılan link iner, küçük resmi ve klasörüyle arşive girer', { skip: packaged }, async () => {
+    await ui.fill('$welcome-link', 'https://x.com/kaydeden/status/1234567001');
+    await ui.click('$welcome-save');
+    await ui.wait('$job[data-status]');
+    const job = await jobDone(ui, '1234567001');
+    const [item] = await libraryOf(ui);
+    assert.equal(item.id, job.itemId);
+    assert.equal(item.creatorHandle, '@kaydeden');
+    assert.ok(fs.existsSync(item.filePath) && item.filePath.startsWith(s.profile.downloadRoot));
+    await ui.click('$job-open');
+    await ui.waitText('$clip-title', 'Deneme videosu 1234567001');
+    await waitFor(() => s.cdp.evaluate(`document.querySelector('[data-testid=player]').currentTime > 0.3`), { label: 'video oynamalı' });
+    await ui.key('Escape');
+    await ui.gone('$clipview');
+    await waitFor(() => s.cdp.evaluate(`(document.querySelector('[data-testid=clip] img')?.naturalWidth ?? 0) > 0`), { label: 'küçük resim' });
+  });
+
+  test('üst alana yapıştırınca ek tuş gerekmez; aynı video ikinci kez inmez', { skip: packaged }, async () => {
+    await ui.paste('#omnibox', 'https://x.com/kaydeden/status/1234567002');
+    await jobDone(ui, '1234567002');
+    await ui.paste('#omnibox', 'https://x.com/kaydeden/status/1234567002?s=20');
+    await ui.waitText('$toast', 'Bu video arşivinde var');
+    await ui.click('$toast .toast-action');
+    await ui.waitText('$clip-title', '1234567002');
+    await ui.click('$clip-close');
+    assert.equal((await libraryOf(ui)).length, 2);
+  });
+
+  test('başlığı ve süresi olmayan Instagram videosu sözleri ve süresiyle girer', { skip: packaged }, async () => {
+    await ui.paste('#omnibox', 'https://www.instagram.com/reel/DAbc1234567');
+    await jobDone(ui, 'DAbc1234567');
+    const item = (await libraryOf(ui)).find((i) => i.platform === 'instagram');
+    assert.equal(item.title, 'Sabahın ilk kahvesi');
+    assert.ok(item.duration > 0, `süre: ${item.duration}`);
+  });
+
+  test('ses olarak kaydetme seçilebilir', { skip: packaged }, async () => {
+    await ui.fill('#omnibox', 'https://x.com/kaydeden/status/1234567003');
+    await ui.click('$format');
+    await ui.click('$option-mp3');
+    await ui.click('$save');
+    await jobDone(ui, '1234567003');
+    assert.equal((await libraryOf(ui)).find((i) => i.url.includes('1234567003')).format, 'mp3');
+  });
+
+  test('iptal edilen indirme durur ve yeniden denenebilir', { skip: packaged }, async () => {
+    await ui.paste('#omnibox', 'https://x.com/yavas/status/5550000001');
+    await ui.click('$nav-downloads');
+    await jobDone(ui, '5550000001', 'downloading');
+    await waitFor(async () => /MB\/sn.*kaldı/.test((await ui.text('$job[data-status=downloading]')) ?? ''), { label: 'hız ve kalan süre' });
+    assert.equal(await ui.text('$running'), '1');
+    await ui.click('$job[data-status=downloading] $job-cancel');
+    await jobDone(ui, '5550000001', 'cancelled');
+    await ui.click('$job[data-status=cancelled] $job-retry');
+    await jobDone(ui, '5550000001', 'completed', 40000);
+    assert.equal(fs.existsSync(path.join(s.profile.downloadRoot, '.tmp')) && fs.readdirSync(path.join(s.profile.downloadRoot, '.tmp')).length > 0, false, 'geçici dosya kalmamalı');
+  });
+
+  test('hata satırı ne yapılacağını söyler', { skip: packaged }, async () => {
+    await ui.paste('#omnibox', 'https://x.com/silinmis/status/4040000001');
+    await jobDone(ui, '4040000001', 'failed');
+    await ui.waitText('$job[data-status=failed]', 'Video bulunamadı');
+    await ui.click('$clear-finished');
+    await ui.wait('$empty');
+  });
+
+  test('eklentiden gelen istek iner, "aç" isteği videoyu pencerede açar', { skip: packaged }, async () => {
+    const headers = { 'Sec-Fetch-Site': 'none', 'Content-Type': 'application/json' };
+    const sent = await (await fetch(`${bridge}/download`, { method: 'POST', headers, body: JSON.stringify({ url: 'https://x.com/eklenti/status/1234567004' }) })).json();
+    assert.equal(sent.ok, true);
+    const job = await jobDone(ui, '1234567004');
+    assert.equal((await libraryOf(ui)).find((i) => i.id === job.itemId).source, 'extension');
+    assert.equal((await fetch(`${bridge}/open`, { method: 'POST', headers, body: JSON.stringify({ itemId: job.itemId }) })).status, 200);
+    await ui.waitText('$clip-title', '1234567004');
+    await ui.click('$clip-close');
+  });
+});
+
+describe('İnternetsiz ilk açılış', { skip: packaged }, () => {
+  let source;
+  let working = false;
+  const s = new Session('motorsuz', { seed: (p) => (s.env.VAULTCLIP_TEST_ENGINE = path.join(p.root, 'engine.cjs')) });
+  before(async () => {
+    const file = Buffer.from('engine');
+    const sum = crypto.createHash('sha256').update(file).digest('hex');
+    source = http.createServer((req, res) => {
+      res.statusCode = working ? 200 : 503;
+      res.end(working ? (req.url.endsWith('SUMS') ? ['yt-dlp', 'yt-dlp.exe', 'yt-dlp_macos'].map((n) => `${sum}  ${n}`).join('\n') : file) : '');
     });
+    await new Promise((r) => source.listen(0, '127.0.0.1', r));
+    s.prepare();
+    s.env.VAULTCLIP_TEST_ENGINE_SOURCE = `http://127.0.0.1:${source.address().port}`;
+    await s.start();
   });
-
-  test('5. Sekme göstergesi kayar, pano anahtarı, azaltılmış hareket', async () => {
-    const indicatorOnActive = () =>
-      cdp.evaluate(`(() => {
-        const nav = document.querySelector('nav.nav-tabs');
-        const ind = nav.querySelector('.tab-indicator');
-        const act = nav.querySelector('.tab-btn.active');
-        if (!ind || !act) return false;
-        const a = act.getBoundingClientRect();
-        const i = ind.getBoundingClientRect();
-        return Math.abs(a.left - i.left) < 1.5 && Math.abs(a.width - i.width) < 1.5;
-      })()`);
-    for (const index of [2, 1, 0]) {
-      await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[${index}].click()`);
-      await waitFor(indicatorOnActive, { timeoutMs: 2000, intervalMs: 50, label: `gösterge sekme ${index} altında` });
-    }
-    const checked = () => cdp.evaluate(`document.querySelector('button.toggle-pill[role=switch]').getAttribute('aria-checked')`);
-    const initial = await checked();
-    assert.ok(initial === 'true' || initial === 'false', `pano anahtarında aria-checked yok: ${initial}`);
-    for (const expected of [initial === 'true' ? 'false' : 'true', initial]) {
-      await cdp.evaluate(`document.querySelector('button.toggle-pill[role=switch]').click()`);
-      await waitFor(async () => (await checked()) === expected, { timeoutMs: 3000, intervalMs: 50, label: `anahtar ${expected}` });
-    }
-    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-    try {
-      const reduced = await cdp.evaluate(`getComputedStyle(document.querySelector('.tab-indicator')).transitionDuration`);
-      assert.equal(reduced, '0s', `azaltılmış harekette gösterge kaymamalı: ${reduced}`);
-    } finally {
-      await cdp.send('Emulation.setEmulatedMedia', { features: [] });
-    }
-  });
-
-  test('6. Pencere sertleştirmesi: CSP, sandbox, yeni pencere ve dış gezinme engelli', async () => {
-    const csp = await cdp.evaluate(
-      `(document.querySelector('meta[http-equiv="Content-Security-Policy"]') || {}).content || ''`
-    );
-    assert.ok(csp.includes("script-src 'self'") && csp.includes("object-src 'none'"), `CSP yok ya da eksik: ${csp}`);
-    const inline = await cdp.evaluate(`(() => {
-      const el = document.createElement('script');
-      el.textContent = 'window.__inlineRan = true';
-      document.head.appendChild(el);
-      return window.__inlineRan === true;
-    })()`);
-    assert.equal(inline, false, 'CSP satır içi betiği engellemeli');
-    const sandboxed = await cdp.evaluate(`typeof process === 'undefined' || !process.versions || !process.versions.node`);
-    assert.equal(sandboxed, true, 'renderer Node süreç nesnesine erişmemeli');
-    const opened = await cdp.evaluate(`window.open('about:blank') === null`);
-    assert.equal(opened, true, 'window.open reddedilmeli');
-    const before = await cdp.evaluate('location.href');
-    await cdp.evaluate(`setTimeout(() => { location.href = 'https://example.com/'; }, 0)`);
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    const after = await cdp.evaluate('location.href');
-    assert.equal(after, before, `pencere dış adrese gitmemeli: ${after}`);
-  });
-
-  test('7. Dil İngilizceye geçer ve geri döner', async () => {
-    const tabsText = () => cdp.evaluate(`Array.from(document.querySelectorAll('nav.nav-tabs button.tab-btn')).map((b) => b.innerText.trim()).join('|')`);
-    await cdp.evaluate(`window.vaultclip.updateSettings({ language: 'en' })`);
-    await cdp.evaluate(`setTimeout(() => location.reload(), 0)`);
-    await waitFor(async () => /Library/.test(await tabsText()), { timeoutMs: 15000, label: 'İngilizce sekmeler' });
-    await cdp.evaluate(`window.vaultclip.updateSettings({ language: 'tr' })`);
-    await cdp.evaluate(`setTimeout(() => location.reload(), 0)`);
-    await waitFor(async () => /Kütüphane/.test(await tabsText()), { timeoutMs: 15000, label: 'Türkçe sekmeler' });
-  });
-
-  // VC-066: a long collection name pushed the rule row's select and Add button out of the card
-  // (QA 1.2.2 F2). Geometry at the default size, the size QA saw (1008) and the minimum (920).
-  test('8. Uzun koleksiyon adı Ayarlar kartını taşırmaz (60 karakter, 1180/1008/920 px)', async () => {
-    await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[2].click()`);
-    await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('.rule-add-row'))`), { timeoutMs: 5000, label: 'kural satırı' });
-    const longNames = ['A'.repeat(60), 'Çok uzun bir koleksiyon adı, tam altmış karakter olsun diye!!'.slice(0, 60)];
-    for (const name of longNames) {
-      assert.equal(name.length, 60);
-      await cdp.evaluate(`(() => {
-        const field = [...document.querySelectorAll('.field')].find((f) => f.querySelector('.collection-chips'));
-        const input = field.querySelector('input');
-        input.focus();
-        input.select();
-        return true;
-      })()`);
-      await cdp.send('Input.insertText', { text: name });
-      await cdp.evaluate(`[...document.querySelectorAll('.field')].find((f) => f.querySelector('.collection-chips')).querySelector('button').click()`);
-      await waitFor(() => cdp.evaluate(`[...document.querySelectorAll('.rule-add-select option')].some((o) => o.value === ${JSON.stringify(name)})`), {
-        timeoutMs: 5000,
-        label: `koleksiyon eklendi: ${name.slice(0, 10)}…`
-      });
-    }
-    // The rule select shows the longest name (the worst case).
-    await cdp.evaluate(`(() => {
-      const sel = document.querySelector('.rule-add-select');
-      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
-      setter.call(sel, ${JSON.stringify(longNames[0])});
-      sel.dispatchEvent(new Event('change', { bubbles: true }));
-      return true;
-    })()`);
-    const measure = () =>
-      cdp.evaluate(`(() => {
-        const row = document.querySelector('.rule-add-row');
-        const card = row.closest('.card');
-        const c = card.getBoundingClientRect();
-        const inside = (el) => { const r = el.getBoundingClientRect(); return r.left >= c.left - 0.5 && r.right <= c.right + 0.5 && r.width > 0; };
-        const chips = [...document.querySelectorAll('.collection-chip')];
-        return {
-          select: inside(row.querySelector('select')),
-          add: inside(row.querySelector('button')),
-          input: inside(row.querySelector('input')),
-          chips: chips.every(inside),
-          pageFits: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-          selectValue: row.querySelector('select').value.length
-        };
-      })()`);
-    try {
-      for (const width of [1180, 1008, 920]) {
-        await cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false });
-        await new Promise((r) => setTimeout(r, 150));
-        const m = await measure();
-        assert.deepEqual(
-          { select: m.select, add: m.add, input: m.input, chips: m.chips, pageFits: m.pageFits },
-          { select: true, add: true, input: true, chips: true, pageFits: true },
-          `${width} px: kural satırı kartın içinde olmalı ${JSON.stringify(m)}`
-        );
-        assert.equal(m.selectValue, 60, 'seçim kutusu uzun adı göstermeli');
-      }
-    } finally {
-      await cdp.send('Emulation.clearDeviceMetricsOverride');
-    }
-  });
-
-  // VC-068: a failed row follows a language switch made in Settings (no reload). VC-067: the empty-state
-  // example path and the preset preview use the UI language's words.
-  test('9. Dil değişince hatalı satır ve örnek yollar yeni dilde (yeniden yüklemeden)', async () => {
-    const setLanguage = async (lang) => {
-      await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[2].click()`);
-      await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('.settings-grid'))`), { timeoutMs: 5000, label: 'ayarlar' });
-      await cdp.evaluate(`(() => {
-        const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'en') && [...s.options].some((o) => o.value === 'tr'));
-        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
-        setter.call(sel, ${JSON.stringify(lang)});
-        sel.dispatchEvent(new Event('change', { bubbles: true }));
-        return true;
-      })()`);
-      await waitFor(async () => (await cdp.evaluate('window.vaultclip.getSettings()')).language === lang, { timeoutMs: 5000, label: `dil ${lang}` });
-    };
-    const previewText = () => cdp.evaluate(`document.querySelector('.preset-preview').innerText`);
-    const downloadTab = async () => {
-      await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[0].click()`);
-      await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('textarea.textarea-url'))`), { timeoutMs: 5000, label: 'indir sekmesi' });
-    };
-
-    // Empty state first (no job rows yet in this profile).
-    await setLanguage('en');
-    assert.match(await previewText(), /@account/, 'EN önizleme @account göstermeli');
-    await downloadTab();
-    const enEmpty = await cdp.evaluate(`(document.querySelector('.empty-steps') || {}).innerText || ''`);
-    assert.match(enEmpty, /@account › YYYY-MM/, `EN boş durum örneği: ${enEmpty}`);
-    assert.doesNotMatch(enEmpty, /@hesap|YYYY-AA/);
-    await setLanguage('tr');
-    assert.match(await previewText(), /@hesap/, 'TR önizleme @hesap göstermeli');
-    assert.doesNotMatch(await previewText(), /@creator/);
-    await downloadTab();
-    const trEmpty = await cdp.evaluate(`(document.querySelector('.empty-steps') || {}).innerText || ''`);
-    assert.match(trEmpty, /@hesap › YYYY-AA/, `TR boş durum örneği: ${trEmpty}`);
-
-    // A failed job without any network: the main process refuses a channel link itself (last gate).
-    const job = await cdp.evaluate(`window.vaultclip.enqueue({ url: 'https://www.youtube.com/@mkbhd', source: 'app' })`);
-    assert.equal(job.status, 'failed');
-    assert.equal(job.errorCode, 'not_a_video');
-    const rowError = () => cdp.evaluate(`(document.querySelector('.job-row[data-status="failed"] .job-error') || {}).innerText || ''`);
-    await waitFor(async () => /videoya gitmiyor/.test(await rowError()), { timeoutMs: 5000, label: 'TR hata satırı' });
-    // VC-071: a refused link can never succeed, so the failed row offers Remove only (no Retry).
-    const rowButtons = () =>
-      cdp.evaluate(`Array.from(document.querySelectorAll('.job-row[data-status="failed"] .job-actions button')).map((b) => b.innerText.trim())`);
-    const permanentButtons = await rowButtons();
-    assert.equal(permanentButtons.length, 1, `kalıcı hatada yalnız Kaldır olmalı: ${JSON.stringify(permanentButtons)}`);
-    assert.doesNotMatch(permanentButtons[0], /Tekrar dene/);
-    assert.match(permanentButtons[0], /Kaldır/, `kalan eylem Kaldır olmalı: ${permanentButtons[0]}`);
-    await setLanguage('en');
-    await downloadTab();
-    await waitFor(async () => /doesn't point to a video/.test(await rowError()), { timeoutMs: 5000, label: 'EN hata satırı (yeniden yüklemeden)' });
-    await setLanguage('tr');
-    await downloadTab();
-    await waitFor(async () => /videoya gitmiyor/.test(await rowError()), { timeoutMs: 5000, label: 'TR hata satırı geri' });
-    await cdp.evaluate('window.vaultclip.clearFinishedJobs()');
-  });
-
-  // VC-004: the Portable exe unpacks resources into a temp dir and deletes it when the app closes, so the
-  // extension the user loaded from resources/extension vanished. Packaged builds keep a copy in userData.
-  test(
-    '10. Paket: eklenti klasörü userData içinde, uygulama kapanınca da kalır ve Edge yükler',
-    { skip: process.env.VAULTCLIP_EXE ? undefined : 'yalnız paketlenmiş uygulamada (VAULTCLIP_EXE)' },
-    async () => {
-      const extDir = path.join(profile.userData, 'extension');
-      const bundled = JSON.parse(fs.readFileSync(path.join(repoRoot, 'extension', 'manifest.json'), 'utf-8'));
-      const copied = await waitFor(
-        () => {
-          try {
-            return JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf-8'));
-          } catch {
-            return null;
-          }
-        },
-        { timeoutMs: 15000, label: 'userData/extension/manifest.json' }
-      );
-      assert.equal(copied.version, bundled.version, 'kopya, paketteki eklentiyle aynı sürüm olmalı');
-      for (const rel of ['background.js', 'content.js', 'popup.html', path.join('_locales', 'en', 'messages.json')]) {
-        assert.ok(fs.existsSync(path.join(extDir, rel)), `kopyada eksik: ${rel}`);
-      }
-
-      // Close the window like a user (the app quits normally, the Portable stub cleans its temp dir).
-      const stopped = await stopApp(appProc, { closeWindow: cdp });
-      assert.equal(stopped.graceful, true, 'uygulama pencere kapanınca kendisi çıkmalı (zorla kapatma değil)');
-      assert.equal(appProc.exitCode, 0, 'normal çıkış kodu');
-      // The Portable stub deletes its unpack dir right after the app exits; give it time, then check.
-      await new Promise((resolve) => setTimeout(resolve, 3000));
-      assert.ok(fs.existsSync(path.join(extDir, 'manifest.json')), 'eklenti klasörü uygulama kapanınca kalmalı');
-      assert.ok(fs.existsSync(path.join(extDir, 'content.js')), 'eklenti dosyaları uygulama kapanınca kalmalı');
-
-      if (!fs.existsSync(edgePath)) return;
-      const edge = startEdge({ extensionDir: extDir, profileDir: path.join(profile.root, 'edge'), port: 39223 });
-      try {
-        const id = await findExtensionId(39223);
-        assert.match(id, /^[a-p]{32}$/);
-      } finally {
-        await stopEdge(edge, 39223);
-      }
-    }
-  );
-});
-
-// VC-070: its own app instance and profile (seeded with one library item), so the main suite above keeps
-// asserting the empty library. Runs after it (--test-concurrency=1).
-describe('VaultClip smoke: Kütüphane kartı, uzun koleksiyon adı (VC-070)', () => {
-  let profile;
-  let appProc;
-  let cdp;
-  let tempBefore;
-
-  before(async () => {
-    tempBefore = tempSnapshot();
-    // VC-070: a library item filed in a 60-character collection (seeded like a user's earlier download).
-    profile = makeTempProfile('smoke', { collections: ['Inbox', LONG_LIB_COLLECTION] });
-    const seededFile = path.join(profile.downloadRoot, 'seed.mp4');
-    fs.writeFileSync(seededFile, Buffer.alloc(1536 * 1024));
-    fs.writeFileSync(
-      path.join(profile.userData, 'library.json'),
-      JSON.stringify([
-        {
-          id: 'seed-vc070',
-          videoKey: 'x:seed-vc070',
-          url: 'https://x.com/seed/status/1',
-          platform: 'x',
-          creatorHandle: '@seed',
-          creatorName: 'Seed',
-          title: 'Seeded item for the long collection name test',
-          collection: LONG_LIB_COLLECTION,
-          tags: [],
-          format: 'mp4',
-          filePath: seededFile,
-          fileName: 'seed.mp4',
-          fileSize: 1536 * 1024,
-          duration: 12,
-          thumbnailUrl: null,
-          downloadedAt: new Date().toISOString(),
-          source: 'app'
-        }
-      ])
-    );
-    const launched = launchApp({ userData: profile.userData, cdpPort: CDP_PORT_LIB });
-    appProc = launched.proc;
-    try {
-      cdp = await Cdp.connectPage(
-        CDP_PORT_LIB,
-        (target) => target.type === 'page' && typeof target.url === 'string' && target.url.includes('index.html')
-      );
-    } catch (err) {
-      console.log(`Uygulama penceresi yok. exitCode=${appProc.exitCode} günlük:\n${launched.logs.join('') || '(boş)'}`);
-      throw err;
-    }
-  });
-
   after(async () => {
-    try {
-      if (cdp) cdp.close();
-    } catch {}
-    try {
-      if (appProc) await stopApp(appProc);
-    } catch {}
-    cleanupProfile(profile);
-    assertNoTempGrowth(tempBefore);
+    await s.end();
+    source.close();
   });
 
-  // VC-070: the Library card's collection select shrank neither the card nor the page (QA 1.2.3 F1).
-  test('1. Uzun koleksiyon adı Kütüphane kartını taşırmaz (60 karakter, 1180/1008/920 px)', async () => {
-    assert.equal(LONG_LIB_COLLECTION.length, 60);
-    await waitFor(() => cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn').length >= 3`), { timeoutMs: 15000, label: 'sekmeler' });
-    await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[1].click()`);
-    await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('.lib-card .lib-footer select'))`), { timeoutMs: 8000, label: 'kütüphane kartı' });
-    const measure = () =>
-      cdp.evaluate(`(() => {
-        const card = document.querySelector('.lib-card');
-        const c = card.getBoundingClientRect();
-        const footer = card.querySelector('.lib-footer');
-        const sel = footer.querySelector('select');
-        const size = footer.querySelector('.lib-size');
-        const buttons = [...footer.querySelectorAll('button')];
-        const inside = (el) => { const r = el.getBoundingClientRect(); return r.left >= c.left - 0.5 && r.right <= c.right + 0.5 && r.width > 0; };
-        const tops = [sel, size, ...buttons].map((el) => Math.round(el.getBoundingClientRect().top));
-        const sr = size.getBoundingClientRect();
-        return {
-          select: inside(sel),
-          size: inside(size),
-          buttons: buttons.length >= 3 && buttons.every(inside),
-          sizeOneLine: sr.height < 22,
-          oneRow: Math.max(...tops) - Math.min(...tops) <= 8,
-          title: sel.title,
-          pageFits: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-          selectWidth: Math.round(sel.getBoundingClientRect().width),
-          cardWidth: Math.round(c.width)
-        };
-      })()`);
-    try {
-      for (const width of [1180, 1008, 920]) {
-        await cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false });
-        await new Promise((r) => setTimeout(r, 200));
-        const m = await measure();
-        assert.deepEqual(
-          { select: m.select, size: m.size, buttons: m.buttons, sizeOneLine: m.sizeOneLine, oneRow: m.oneRow, pageFits: m.pageFits },
-          { select: true, size: true, buttons: true, sizeOneLine: true, oneRow: true, pageFits: true },
-          `${width} px: kartın alt satırı kartın içinde, tek satırda olmalı ${JSON.stringify(m)}`
-        );
-        assert.equal(m.title, LONG_LIB_COLLECTION, 'tam ad title içinde olmalı');
-        assert.ok(m.selectWidth < m.cardWidth, `seçim kutusu kısalmalı ${JSON.stringify(m)}`);
-      }
-    } finally {
-      await cdp.send('Emulation.clearDeviceMetricsOverride');
-    }
+  test('motor kurulamayınca bunu söyler, Tekrar dene ile kurulur', async () => {
+    await s.ui.waitText('$engine-failed', 'kurulamadı', 30000);
+    working = true;
+    fs.writeFileSync(s.env.VAULTCLIP_TEST_ENGINE, `require(${JSON.stringify(path.join(FIXTURES, 'fake-engine.cjs'))});`);
+    await s.ui.click('$engine-again');
+    await s.ui.gone('.welcome-engine');
+    await s.ui.fill('$welcome-link', 'https://x.com/a/status/1234567050');
+    await s.ui.click('$welcome-save');
+    await jobDone(s.ui, '1234567050');
   });
 });
 
-// VC-072: the player dialog must fit the window (QA 1.2.3 F3: at 920x640 it was ~5 px taller than the page and
-// its bottom border was cut off). Own app instance and profile, seeded with a synthetic portrait video
-// (e2e/fixtures/portrait-270x480.mp4, generated with ffmpeg testsrc, no network). Set VAULTCLIP_SHOT_DIR to
-// also save a screenshot per viewport.
-describe('VaultClip smoke: Oynatıcı penceresi ekrana sığar (VC-072)', () => {
-  const FIXTURE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
-  let profile;
-  let appProc;
-  let cdp;
-  let tempBefore;
+describe('Pencere kapanınca', { skip: packaged }, () => {
+  const closeWindow = `electron.BrowserWindow.getAllWindows()[0].close()`;
+  const windows = `electron.BrowserWindow.getAllWindows().map((w) => w.isVisible())`;
 
-  before(async () => {
-    tempBefore = tempSnapshot();
-    profile = makeTempProfile('smoke');
-    const TRANSCRIPT =
-      'Synthetic transcript line one for the player fit test. Line two keeps going so the block wraps onto a second row. Line three makes sure it is not a one-liner.';
-    const seed = (id, fixture, fileName, format, title) => {
-      const file = path.join(profile.downloadRoot, fileName);
-      fs.copyFileSync(path.join(FIXTURE_DIR, fixture), file);
-      return {
-        id,
-        videoKey: `x:${id}`,
-        url: `https://x.com/seed/status/${id}`,
-        platform: 'x',
-        creatorHandle: '@seed',
-        creatorName: 'Seed',
-        title,
-        collection: 'Inbox',
-        tags: [],
-        format,
-        filePath: file,
-        fileName,
-        fileSize: fs.statSync(file).size,
-        duration: 2,
-        // A transcript is what pushes the video dialog past a 640 px window (a block under the trim bar).
-        transcript: TRANSCRIPT,
-        thumbnailUrl: null,
-        downloadedAt: new Date().toISOString(),
-        source: 'app'
-      };
-    };
-    fs.writeFileSync(
-      path.join(profile.userData, 'library.json'),
-      JSON.stringify([
-        seed('seed-vc072', 'portrait-270x480.mp4', 'portrait.mp4', 'mp4', 'Synthetic portrait clip for the player fit test'),
-        seed('seed-vc072-audio', 'tone.mp3', 'tone.mp3', 'mp3', 'Synthetic audio clip for the player fit test'),
-        seed('seed-vc072-gif', 'tall.gif', 'tall.gif', 'gif', 'Synthetic tall gif for the player fit test')
+  test('çalışmayı sürdür açıksa gizlenir, indirmeye devam eder ve geri gelir; kapalıysa uygulama biter', async () => {
+    const s = new Session('kapanis', { settings: { minimizeToTray: true }, mainPort: 39290 });
+    await s.start();
+    await s.inMain(closeWindow);
+    assert.deepEqual(await s.inMain(windows), [false]);
+    await s.cdp.evaluate(`window.vaultclip.enqueue({ url: 'https://x.com/a/status/1234567060', format: 'mp4' })`);
+    await jobDone(s.ui, '1234567060');
+    await s.inMain(`electron.app.emit('second-instance', {}, [], '')`);
+    await waitFor(async () => (await s.inMain(windows))[0] === true, { label: 'pencere geri geldi' });
+    await s.cdp.evaluate(`window.vaultclip.updateSettings({ minimizeToTray: false })`);
+    await s.inMain(closeWindow).catch(() => {}); // the answer can be lost with the app
+    if (process.platform === 'darwin') await waitFor(async () => (await s.inMain(windows).catch(() => [])).length === 0, { label: 'pencere kapandı' });
+    else await waitFor(() => s.app.proc.exitCode !== null, { label: 'uygulama kapandı' });
+    await s.end();
+  });
+});
+
+describe('Arşiv', () => {
+  const s = new Session('arsiv', {
+    settings: { collections: ['Inbox', 'Gezi', 'Tarifler'] },
+    seed: (p) =>
+      seedLibrary(p, [
+        { id: 'a', title: 'Kumulların üstünde sabah', creatorHandle: '@colyuruyus', platform: 'tiktok', daysAgo: 0 },
+        { id: 'b', title: 'Sütü tek seferde dök', creatorHandle: '@kahveci', platform: 'instagram', daysAgo: 1, transcript: 'önce suyu kaynat sonra bekle' },
+        { id: 'c', title: 'Şehrin ışıkları', creatorHandle: '@geceisi', daysAgo: 2 },
+        { id: 'd', title: 'Yalnız ses kaydı', creatorHandle: '@sesler', platform: 'youtube', format: 'mp3', daysAgo: 3 },
+        { id: 'e', title: 'Hareketli resim', creatorHandle: '@gifci', platform: 'reddit', format: 'gif', daysAgo: 4 },
+        { id: 'f', title: 'Kayıp dosya', creatorHandle: '@kahveci', platform: 'instagram', daysAgo: 45, missing: true },
+        { id: 'g', title: 'Silinecek video', creatorHandle: '@geceisi', daysAgo: 46 },
+        { id: 'h', title: 'Dosyası kalacak video', creatorHandle: '@geceisi', daysAgo: 47 }
       ])
-    );
-    const launched = launchApp({ userData: profile.userData, cdpPort: CDP_PORT_PLAYER });
-    appProc = launched.proc;
-    try {
-      cdp = await Cdp.connectPage(
-        CDP_PORT_PLAYER,
-        (target) => target.type === 'page' && typeof target.url === 'string' && target.url.includes('index.html')
-      );
-    } catch (err) {
-      console.log(`Uygulama penceresi yok. exitCode=${appProc.exitCode} günlük:\n${launched.logs.join('') || '(boş)'}`);
-      throw err;
+  });
+  let ui;
+  const ids = () => ui.run(() => [...document.querySelectorAll('[data-testid=clip]')].map((c) => c.dataset.id));
+  before(async () => {
+    ({ ui } = await s.start());
+    await ui.wait('$clip');
+  });
+  after(() => s.end());
+
+  test('videolar aylara ayrılır, dolu satırlar sağ kenarda biter', async () => {
+    const heads = await ui.run(() => [...document.querySelectorAll('.wall-head')].map((h) => h.innerText));
+    assert.ok(heads.length >= 2 && heads.every((h) => /^[A-ZŞİÇÜÖ].+ \d{4}$/.test(h)), heads.join());
+    assert.equal(await ui.text('$archive-count'), '8 video');
+    // Give the wall enough shapes for full rows: widths of every full row add up to the wall.
+    const off = await ui.run(() => {
+      const wall = document.querySelector('.wall').getBoundingClientRect();
+      return Math.max(...[...document.querySelectorAll('.wall-row')].map((r) => r.lastElementChild.getBoundingClientRect().right - wall.right));
+    });
+    assert.ok(off < 1, `satır taşıyor: ${off}`);
+  });
+
+  test('arama başlıkta, hesapta ve konuşmada bulur', async () => {
+    for (const [query, expected] of [['kumul', ['a']], ['kahveci', ['b', 'f']], ['suyu kaynat', ['b']], ['ŞEHRİN', ['c']]]) {
+      await ui.fill('#omnibox', query);
+      await waitFor(async () => (await ids()).join() === expected.join(), { label: `"${query}" sonuçları` });
+      if (query === 'suyu kaynat') {
+        assert.equal(await ui.text('$clip-found mark'), 'suyu kaynat');
+        assert.equal(await ui.text('$clip-found'), 'önce suyu kaynat sonra bekle');
+      }
+      if (query === 'kahveci') assert.equal(await ui.text('$clip-found'), 'Sütü tek seferde dök');
     }
+    await ui.fill('#omnibox', 'olmayan bir şey');
+    await ui.waitText('$empty', 'Bunu bulamadım');
+    await ui.click('$empty button');
+    await waitFor(async () => (await ids()).length > 5, { label: 'arama temizlenmeli' });
   });
 
+  test('site süzgeci ve sıralama', async () => {
+    await ui.click('$platforms [data-value=instagram]');
+    await waitFor(async () => (await ids()).join() === 'b,f', { label: 'yalnız Instagram' });
+    // The pill sits under the chosen option once it has glided there.
+    await waitFor(
+      () =>
+        ui.run(() => {
+          const box = document.querySelector('[data-testid=platforms]');
+          const a = box.querySelector('[data-on=true]').getBoundingClientRect();
+          const b = box.querySelector('.glide').getBoundingClientRect();
+          return Math.abs(a.x - b.x) < 1 && Math.abs(a.width - b.width) < 1;
+        }),
+      { label: 'gösterge seçimin altında' }
+    );
+    await ui.key('ArrowRight');
+    await waitFor(async () => (await ids()).join() !== 'b,f', { label: 'ok tuşu sonraki siteye geçer' });
+    await ui.click('$platforms [data-value=all]');
+    await ui.click('$sort');
+    await ui.click('$option-oldest');
+    await waitFor(async () => (await ids())[0] === 'h', { label: 'en eski başta' });
+    await ui.click('$sort');
+    await ui.key('Escape');
+    await ui.gone('.menu');
+    await ui.click('$sort');
+    await ui.click('$option-newest');
+  });
+
+  test('favori kalıcıdır ve Favoriler’de görünür', async () => {
+    await ui.hover('$clip[data-id=c]');
+    await ui.click('$clip[data-id=c] $clip-heart');
+    await waitFor(async () => (await libraryOf(ui)).find((i) => i.id === 'c').favorite === true, { label: 'favori kaydı' });
+    await ui.click('$nav-archive-favorites');
+    await waitFor(async () => (await ids()).join() === 'c', { label: 'favoriler' });
+    await ui.click('$nav-archive');
+  });
+
+  test('video oynar, yan bilgiler ve komşu geçişi çalışır', async () => {
+    await ui.click('$clip[data-id=a] .clip-open');
+    await ui.waitText('$clip-title', 'Kumulların');
+    await waitFor(() => s.cdp.evaluate(`document.querySelector('[data-testid=player]').currentTime > 0.2`), { label: 'oynuyor' });
+    await ui.click('$play');
+    await waitFor(() => s.cdp.evaluate(`document.querySelector('[data-testid=player]').paused`), { label: 'durdu' });
+    await ui.key('ArrowDown');
+    await ui.waitText('$clip-title', 'Sütü');
+    await ui.click('summary');
+    assert.match(await ui.text('.transcript'), /suyu kaynat/);
+    await ui.key('ArrowUp');
+    await ui.waitText('$clip-title', 'Kumulların');
+    await ui.key('Escape');
+    await ui.gone('$clipview');
+  });
+
+  test('ses ve GIF de açılır; dosyası olmayan video bunu söyler', async () => {
+    await ui.click('$clip[data-id=d] .clip-open');
+    await ui.wait('.player[data-sound=true]');
+    await ui.key('ArrowDown');
+    await waitFor(() => s.cdp.evaluate(`(document.querySelector('.clipview-stage > img')?.naturalWidth ?? 0) > 0`), { label: 'GIF' });
+    await ui.key('ArrowDown');
+    await ui.waitText('$missing', 'Dosya yerinde değil');
+    await ui.key('Escape');
+  });
+
+  test('sıradaki video ekrandaki sıraya uyar; kapanınca klavye o videoya döner', async () => {
+    await ui.click('$platforms [data-value=instagram]');
+    await waitFor(async () => (await ids()).join() === 'b,f', { label: 'yalnız Instagram' });
+    await ui.click('$clip[data-id=b] .clip-open');
+    await ui.waitText('$clip-title', 'Sütü');
+    assert.equal(await ui.run(() => document.querySelector('.topbar').inert), true, 'örtülen arama kutusuna sekmeyle gidilmez');
+    await ui.key('ArrowDown');
+    await ui.waitText('$clip-title', 'Kayıp dosya');
+    await ui.key('ArrowUp');
+    await ui.waitText('$clip-title', 'Sütü');
+    await ui.key('Escape');
+    await ui.gone('$clipview');
+    await waitFor(() => ui.run(() => document.activeElement?.closest('[data-testid=clip]')?.dataset.id === 'b'), { label: 'odak videoya döner' });
+    await ui.click('$platforms [data-value=all]');
+  });
+
+  test('dosyası kaybolan video yeniden inince eskisinin yerine geçer', { skip: packaged }, async () => {
+    await ui.click('$clip[data-id=f] .clip-open');
+    await ui.waitText('$missing', 'Dosya yerinde değil');
+    const { url } = (await libraryOf(ui)).find((i) => i.id === 'f');
+    await ui.click('$missing button');
+    await waitFor(async () => (await libraryOf(ui)).some((i) => i.url === url && i.id !== 'f'), { timeoutMs: 40000, label: 'yeniden inmeli' });
+    assert.equal((await libraryOf(ui)).filter((i) => i.url === url).length, 1, 'arşivde tek kayıt kalır');
+    await ui.click('$nav-archive');
+  });
+
+  test('bir parça kesilir ve yeni video olur', async () => {
+    await ui.click('$clip[data-id=a] .clip-open');
+    await waitFor(() => s.cdp.evaluate(`document.querySelector('[data-testid=player]').duration > 1`), { label: 'süre' });
+    await ui.click('$trim');
+    await ui.wait('$trim-bar');
+    await ui.key('Escape');
+    await ui.gone('$trim-bar');
+    assert.equal(await ui.count('$clipview'), 1, 'ilk Escape yalnız kesmeden çıkar');
+    assert.equal(await ui.run(() => document.activeElement?.dataset.testid), 'trim', 'odak pencerede kalır');
+    await ui.click('$trim');
+    await ui.wait('$trim-bar');
+    await ui.run(() => document.querySelector('[data-testid=trim-start]').focus());
+    const before = Number(await ui.attr('$trim-start', 'aria-valuenow'));
+    await ui.key('ArrowRight');
+    await ui.key('ArrowRight');
+    await waitFor(async () => Number(await ui.attr('$trim-start', 'aria-valuenow')) > before, { label: 'tutamak kaydı' });
+    await ui.click('$trim-save');
+    const made = await waitFor(async () => (await libraryOf(ui)).find((i) => i.source === 'trim'), { timeoutMs: 40000, label: 'kesilen parça' });
+    assert.ok(fs.existsSync(made.filePath));
+    assert.ok(made.duration >= 0 && made.duration < 3);
+    assert.ok(fs.existsSync(path.join(s.profile.downloadRoot, 'a.mp4')), 'asıl video değişmez');
+    await ui.click('$clip-close');
+  });
+
+  test('taşıma, kural önerisi ve kuralın uygulanması', { skip: packaged }, async () => {
+    await ui.click('$clip[data-id=c] .clip-open');
+    await ui.click('$clip-collection');
+    await ui.click('$option-Gezi');
+    await ui.waitText('$toast', '@geceisi videoları hep Gezi');
+    // The message covers neither the delete button nor the controls, also in the smallest window.
+    for (const [width, height] of [[920, 640], [1240, 820]]) {
+      await s.cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      for (const button of ['$view-delete', '$play', '$trim', '$clip-close']) await ui.at(button);
+    }
+    await s.cdp.send('Emulation.clearDeviceMetricsOverride');
+    await ui.click('$toast .toast-action');
+    await waitFor(async () => (await settingsOf(ui)).rules.length === 1, { label: 'kural' });
+    await ui.click('$clip-close');
+    await ui.paste('#omnibox', 'https://x.com/geceisi/status/1234567010');
+    await jobDone(ui, '1234567010');
+    assert.equal((await libraryOf(ui)).find((i) => i.url.includes('1234567010')).collection, 'Gezi');
+  });
+
+  test('koleksiyon eklenir, seçilen videolar taşınır, adı değişir, kaldırılınca videolar kalır', async () => {
+    await ui.click('$new-collection');
+    await ui.fill('$collection-name', 'Gezi');
+    await ui.waitText('.nav-field', 'Bu ad zaten var');
+    await ui.fill('$collection-name', 'Bitkiler');
+    await ui.key('Enter');
+    await ui.wait('$collection[data-name=Bitkiler]');
+    await ui.hover('$clip[data-id=a]');
+    await ui.click('$clip[data-id=a] $clip-check');
+    await ui.click('$clip[data-id=b] .clip-open');
+    await ui.waitText('$selection', '2 seçili');
+    await ui.click('$move-selected');
+    await ui.run(() => [...document.querySelectorAll('[data-testid=move-to]')].find((b) => b.innerText.includes('Bitkiler')).setAttribute('data-testid', 'move-here'));
+    await ui.click('$move-here');
+    await ui.gone('$selection');
+    await ui.click('$collection[data-name=Bitkiler]');
+    await waitFor(async () => (await ids()).join() === 'a,b', { label: 'koleksiyonda iki video' });
+    await waitFor(
+      () =>
+        ui.run(() => {
+          const row = document.querySelector('[data-testid=collection][data-name=Bitkiler]').getBoundingClientRect();
+          const pill = document.querySelector('.sidebar > .glide').getBoundingClientRect();
+          return Math.abs(row.y - pill.y) < 1 && Math.abs(row.width - pill.width) < 1;
+        }),
+      { label: 'gösterge koleksiyonun altında' }
+    );
+    await ui.hover('$collection[data-name=Bitkiler]');
+    await ui.click('.nav-row:has([data-name=Bitkiler]) $collection-more');
+    await ui.wait('$collection-remove');
+    await ui.key('End');
+    assert.equal(await ui.run(() => document.activeElement?.dataset.testid), 'collection-remove', 'kaldırma düğmesine ok tuşuyla ulaşılır');
+    await ui.click('$collection-rename');
+    await ui.fill('$collection-name', 'Balkon');
+    await ui.key('Enter');
+    await ui.waitText('$archive-title', 'Balkon');
+    assert.equal((await libraryOf(ui)).filter((i) => i.collection === 'Balkon').length, 2);
+    // A name as long as the field allows leaves the counts and menus where they are.
+    await ui.click('$new-collection');
+    await ui.fill('$collection-name', 'Yaz tatilinde tek tek denenecek uzun uzun tarifler ve fikirler');
+    await ui.key('Enter');
+    await ui.wait('$collection[data-name^="Yaz tatilinde"]');
+    const list = await ui.run(() => {
+      const el = document.querySelector('.collections');
+      const edge = document.querySelector('.sidebar').getBoundingClientRect().right;
+      return { wider: el.scrollWidth - el.clientWidth, shifted: el.scrollLeft, out: [...el.querySelectorAll('.nav-more, small')].filter((x) => x.getBoundingClientRect().right > edge).length };
+    });
+    assert.deepEqual(list, { wider: 0, shifted: 0, out: 0 });
+    await ui.hover('$collection[data-name=Balkon]');
+    await ui.click('.nav-row:has([data-name=Balkon]) $collection-more');
+    assert.match(await ui.text('$collection-remove'), /basılı tut/);
+    await ui.hold('$collection-remove');
+    await ui.gone('$collection[data-name=Balkon]');
+    const moved = (await libraryOf(ui)).filter((i) => ['a', 'b'].includes(i.id));
+    assert.ok(moved.every((i) => i.collection === 'Inbox' && fs.existsSync(i.filePath)));
+  });
+
+  test('silmek için basılı tutmak gerekir; dosya çöpe gider', async () => {
+    const file = path.join(s.profile.downloadRoot, 'g.mp4');
+    await ui.click('$nav-archive');
+    await ui.click('$clip[data-id=g] .clip-open');
+    await ui.hold('$view-delete', 250);
+    await new Promise((r) => setTimeout(r, 900));
+    assert.ok(fs.existsSync(file), 'kısa basış silmemeli');
+    await ui.hold('$view-delete');
+    await ui.waitText('$toast', 'taşındı');
+    assert.equal(fs.existsSync(file), false);
+    // The packaged app ignores the test's own trash folder and uses the system's; there only the file being gone is checked.
+    if (!process.env.VAULTCLIP_EXE) assert.equal(fs.readdirSync(s.trash).length, 1, 'dosya çöpte olmalı, yok olmamalı');
+    assert.equal((await libraryOf(ui)).some((i) => i.id === 'g'), false);
+  });
+
+  test('arşivden çıkarılan videonun dosyası kalır', async () => {
+    await ui.hover('$clip[data-id=h]');
+    await ui.click('$clip[data-id=h] $clip-more');
+    await ui.run(() => [...document.querySelectorAll('.menu button')].find((b) => b.innerText.startsWith('Arşivden çıkar')).setAttribute('data-testid', 'detach'));
+    await ui.click('$detach');
+    await waitFor(async () => !(await libraryOf(ui)).some((i) => i.id === 'h'), { label: 'kayıt silindi' });
+    assert.ok(fs.existsSync(path.join(s.profile.downloadRoot, 'h.mp4')));
+  });
+});
+
+describe('Ayarlar, dil, görünüm ve güvenlik', () => {
+  const s = new Session('ayar', { settings: { theme: 'light' }, seed: (p) => seedLibrary(p, [{ id: 'a' }, { id: 'b', platform: 'tiktok' }]) });
+  let ui;
+  before(async () => ({ ui } = await s.start()));
+  after(() => s.end());
+  const background = () => ui.run(() => getComputedStyle(document.body).backgroundColor);
+
+  test('dil hemen değişir, görünüm koyuya geçer, ikisi de yeniden açılışta kalır', async () => {
+    await ui.click('$nav-settings');
+    await ui.click('$language [data-value=en]');
+    await ui.waitText('$nav-archive', 'Archive');
+    assert.equal(await ui.run(() => document.documentElement.lang), 'en');
+    const light = await background();
+    await ui.click('$theme [data-value=dark]');
+    await waitFor(async () => (await background()) !== light, { label: 'koyu zemin' });
+    const dark = await background();
+    await ui.click('$watch-clipboard');
+    await waitFor(async () => (await settingsOf(ui)).autoWatchClipboard === true, { label: 'pano ayarı' });
+    await ui.click('$watch-clipboard');
+    await waitFor(async () => (await settingsOf(ui)).autoWatchClipboard === false, { label: 'pano ayarı kapandı' });
+    await s.stop();
+    ({ ui } = await s.start());
+    await ui.waitText('$nav-archive', 'Archive');
+    assert.equal(await background(), dark);
+    await ui.click('$nav-settings');
+    await ui.click('$language [data-value=tr]');
+    await ui.waitText('$nav-archive', 'Arşiv');
+  });
+
+  test('düzen ve kalite seçimleri kaydedilir', async () => {
+    await ui.click('$layout');
+    await ui.click('$option-date_platform');
+    await waitFor(async () => (await settingsOf(ui)).organizationPreset === 'date_platform', { label: 'klasör düzeni' });
+    await ui.waitText('$layout', 'Ay, site');
+    assert.equal(await ui.count('$licence'), 0, 'satış açılmadan lisans alanı görünmez');
+  });
+
+  test('en küçük pencerede hiçbir ekran yana taşmaz', async () => {
+    for (const lang of ['tr', 'en']) {
+      await s.cdp.evaluate(`window.vaultclip.updateSettings({ language: '${lang}' })`);
+      await s.cdp.send('Emulation.setDeviceMetricsOverride', { width: 920, height: 640, deviceScaleFactor: 1, mobile: false });
+      for (const view of ['archive', 'downloads', 'browse', 'follow', 'phone', 'settings']) {
+        await ui.click(`$nav-${view}`);
+        await ui.wait(`.stage[data-view=${view}]`);
+        const wide = await ui.run(() => {
+          const stage = document.querySelector('.stage');
+          const edge = stage.getBoundingClientRect().right;
+          return [...stage.querySelectorAll('button, input, h1, h2, p')].filter((el) => el.getBoundingClientRect().right > edge + 1).map((el) => el.outerHTML.slice(0, 90));
+        });
+        assert.deepEqual(wide, [], `${lang}/${view}`);
+      }
+    }
+    await s.cdp.send('Emulation.clearDeviceMetricsOverride');
+    await s.cdp.evaluate(`window.vaultclip.updateSettings({ language: 'tr' })`);
+  });
+
+  test('azaltılmış hareket isteyen için geçiş ve kayma yoktur', async () => {
+    await s.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await new Promise((r) => setTimeout(r, 400)); // what the test before this one set in motion
+    await ui.click('$nav-follow');
+    await ui.wait('.stage[data-view=follow]');
+    const running = await ui.run(() =>
+      document
+        .getAnimations()
+        .filter((a) => a.playState === 'running' && Number(a.effect.getComputedTiming().duration) > 20)
+        .map((a) => `${a.animationName ?? a.transitionProperty ?? 'animate'} ${a.effect.target.className} ${a.effect.getComputedTiming().duration}`)
+    );
+    assert.deepEqual(running, []);
+    // A menu is usable from the keyboard the moment it opens (Windows servers have animations off).
+    await ui.click('$nav-archive');
+    await ui.click('$sort');
+    assert.equal(await ui.run(() => document.activeElement.dataset.testid), 'option-newest', 'odak menüye geçmeli');
+    await ui.key('Escape');
+    await ui.gone('.menu', 2000);
+    await s.cdp.send('Emulation.setEmulatedMedia', { features: [] });
+  });
+
+  test('klavyeyle gezilir, her düğmenin adı vardır', async () => {
+    for (const view of ['archive', 'downloads', 'browse', 'follow', 'phone', 'settings']) {
+      await ui.click(`$nav-${view}`);
+      await ui.wait(`.stage[data-view=${view}]`);
+      const nameless = await ui.run(() =>
+        [...document.querySelectorAll('button, input, [role=switch]')].filter((el) => !(el.getAttribute('aria-label') || el.textContent || el.getAttribute('placeholder') || '').trim()).map((el) => el.outerHTML.slice(0, 120))
+      );
+      assert.deepEqual(nameless, [], view);
+    }
+    await ui.click('$nav-archive');
+    await ui.run(() => document.querySelector('.clip-open').focus());
+    await ui.key('Enter');
+    await ui.wait('$clipview');
+    await ui.key('Escape');
+    await ui.gone('$clipview');
+  });
+
+  test('pencere sıkı kapalıdır: CSP, yeni pencere ve dış adres engeli', async () => {
+    assert.match(await ui.run(() => document.querySelector('meta[http-equiv]').content), /default-src 'self'/);
+    assert.equal(await ui.run(() => String(window.open('https://example.com'))), 'null');
+    await s.cdp.evaluate(`location.href = 'https://example.com'; true`).catch(() => {});
+    await new Promise((r) => setTimeout(r, 500));
+    assert.match(await s.cdp.evaluate('location.href'), /index\.html/);
+    // The window can only ask for files the app knows.
+    assert.match(await s.cdp.evaluate(`window.vaultclip.openFile('/etc/hosts').then(() => 'açıldı', (e) => String(e))`), /File not found/);
+    await s.cdp.evaluate(`window.vaultclip.updateSettings({ downloadRoot: '/etc', cookiesFilePath: '/etc/hosts' })`);
+    const now = await settingsOf(ui);
+    assert.equal(now.downloadRoot, s.profile.downloadRoot);
+    assert.equal(now.cookiesFilePath, '');
+  });
+});
+
+describe('Büyük arşiv', () => {
+  const s = new Session('buyuk', { seed: (p) => seedLibrary(p, Array.from({ length: 4000 }, (_, i) => ({ shared: true, daysAgo: i / 8 }))) });
+  after(() => s.end());
+
+  test('4000 videoda yalnız görünen satırlar çizilir ve kaydırma sona ulaşır', async () => {
+    const { ui } = await s.start();
+    await ui.wait('$clip', 20000);
+    assert.equal(await ui.text('$archive-count'), '4.000 video');
+    assert.ok((await ui.count('$clip')) < 120);
+    await ui.run(() => document.querySelector('.stage').scrollTo(0, 1e7));
+    await ui.wait('$clip[data-id="clip-3999"]');
+    assert.ok((await ui.count('$clip')) < 120);
+  });
+});
+
+describe('Gez', { skip: packaged }, () => {
+  const s = new Session('gez');
+  let ui;
+  let page;
+  let asked;
+  before(async () => ({ ui } = await s.start()));
   after(async () => {
-    try {
-      if (cdp) cdp.close();
-    } catch {}
-    try {
-      if (appProc) await stopApp(appProc);
-    } catch {}
-    cleanupProfile(profile);
-    assertNoTempGrowth(tempBefore);
+    page?.cdp.close();
+    await s.end();
   });
 
-  // Opens the player of the library card whose text contains `needle` (the library lists all seeded items).
-  const openPlayerFor = async (needle) => {
-    await waitFor(() => cdp.evaluate(`document.querySelectorAll('.lib-card .lib-thumb-wrap').length >= 3`), { timeoutMs: 8000, label: 'kütüphane kartları' });
-    const ok = await cdp.evaluate(`(() => {
-      const card = [...document.querySelectorAll('.lib-card')].find((c) => c.innerText.includes(${JSON.stringify(needle)}));
-      if (!card) return false;
-      card.querySelector('.lib-thumb-wrap').click();
-      return true;
-    })()`);
-    assert.equal(ok, true, `${needle} kartı bulunamadı`);
+  const open = async (site) => {
+    await ui.click(page ? `$browse-site [data-value=${site}]` : `$browse-${site}`);
+    if (!page) {
+      const cdp = await Cdp.connectPage(s.port, (t) => t.type !== 'service_worker' && !t.url.includes('index.html') && !t.url.startsWith('devtools'));
+      asked = await serveSites(cdp);
+      page = new Ui(cdp);
+      await cdp.evaluate('1');
+    }
+    await waitFor(async () => (await s.cdp.evaluate('window.vaultclip.browse.state()')).site === site, { label: site });
+    // The first page was asked for before anyone could answer in the site's place.
+    await s.cdp.evaluate('window.vaultclip.browse.reload()');
+    await waitFor(() => page.cdp.evaluate(`document.title.toLowerCase() === '${site}' && document.readyState === 'complete'`), { label: `${site} sayfası` });
+    await page.wait('.vaultclip-save', 15000);
   };
 
-  test('1. Oynatıcı 920x640 ve daha geniş pencerede ekrana sığar, kontroller erişilebilir, görüntü oranı korunur', async () => {
-    await waitFor(() => cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn').length >= 3`), { timeoutMs: 15000, label: 'sekmeler' });
-    await cdp.evaluate(`document.querySelectorAll('nav.nav-tabs button.tab-btn')[1].click()`);
-    await openPlayerFor('portrait clip');
-    await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('.modal-box video'))`), { timeoutMs: 8000, label: 'oynatıcı penceresi' });
-    // The synthetic clip must really decode (its metadata gives the aspect ratio we assert on).
-    const intrinsic = await waitFor(
-      () => cdp.evaluate(`(() => { const v = document.querySelector('.modal-box video'); return v && v.videoWidth ? { w: v.videoWidth, h: v.videoHeight } : null; })()`),
-      { timeoutMs: 15000, label: 'video üst verisi' }
-    );
-    assert.deepEqual(intrinsic, { w: 270, h: 480 }, 'fixture 270x480 çözülmeli');
+  const saveHere = async (wantedUrl) => {
+    await page.click('.vaultclip-save');
+    await waitFor(async () => (await page.attr('.vaultclip-save', 'data-state')) === 'saved', { timeoutMs: 25000, label: 'düğme "kaydedildi" olmalı' });
+    const item = (await libraryOf(ui)).find((i) => i.url.includes(wantedUrl));
+    assert.ok(item, `${wantedUrl} arşivde olmalı`);
+    assert.equal(item.source, 'browse');
+    return item;
+  };
 
-    const measure = () =>
-      cdp.evaluate(`(() => {
-        const vw = window.innerWidth, vh = window.innerHeight;
-        const box = document.querySelector('.modal-box');
-        const b = box.getBoundingClientRect();
-        const video = box.querySelector('video');
-        const v = video.getBoundingClientRect();
-        const within = (el, outer) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.top >= outer.top - 0.5 && r.bottom <= outer.bottom + 0.5 && r.left >= outer.left - 0.5 && r.right <= outer.right + 0.5; };
-        const controls = [...box.querySelectorAll('.section-header button, .trim-bar input, .trim-bar button, .lib-footer button')];
-        const html = document.documentElement;
-        // object-fit: contain letterboxes inside the element, so the drawn picture keeps videoWidth/videoHeight.
-        const scale = Math.min(v.width / video.videoWidth, v.height / video.videoHeight);
-        const drawnRatio = (video.videoWidth * scale) / (video.videoHeight * scale);
-        return {
-          vw, vh,
-          boxTop: Math.round(b.top), boxBottom: Math.round(b.bottom),
-          boxFits: b.top >= 0 && b.bottom <= vh && b.left >= 0 && b.right <= vw,
-          boxScrolls: box.scrollHeight > box.clientHeight + 1,
-          pageFits: html.scrollWidth <= html.clientWidth && html.scrollHeight <= html.clientHeight,
-          videoInside: within(video, b),
-          videoHeight: Math.round(v.height),
-          objectFit: getComputedStyle(video).objectFit,
-          ratio: Math.round((intrinsicRatio => intrinsicRatio)(drawnRatio) * 1000) / 1000,
-          controlCount: controls.length,
-          controlsInside: controls.every((el) => within(el, b) && !el.disabled),
-          closeLabel: (box.querySelector('.section-header button').getAttribute('aria-label') || '').length > 0
-        };
-      })()`);
+  test('X: düğme Paylaş’ın yanında, gönderinin kendi linkini kaydeder, sonra videoyu açar', async () => {
+    await ui.click('$nav-browse');
+    await ui.wait('$browse-start');
+    await open('x');
+    assert.equal(await page.count('.vaultclip-save'), 2, 'her videolu gönderide bir düğme');
+    const near = await page.run(() => {
+      const mine = document.querySelector('.vaultclip-save').getBoundingClientRect();
+      const share = document.querySelector('[data-engagement-action=share]').getBoundingClientRect();
+      return { gap: Math.abs(mine.x - share.x), level: Math.abs(mine.y - share.y), size: Math.abs(mine.height - share.height) };
+    });
+    assert.ok(near.gap < 80 && near.level < 3 && near.size < 3, JSON.stringify(near));
+    await saveHere('/kaydeden/status/1234500001');
+    await page.click('.vaultclip-save');
+    await ui.waitText('$clip-title', '1234500001');
+    await ui.click('$clip-close');
+    await ui.click('$nav-browse');
+  });
 
-    const shotDir = process.env.VAULTCLIP_SHOT_DIR;
-    try {
-      for (const [width, height] of [[920, 640], [1180, 700]]) {
-        await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-        await new Promise((r) => setTimeout(r, 300));
-        const m = await measure();
-        const info = `${width}x${height}: ${JSON.stringify(m)}`;
-        if (shotDir) await screenshot(cdp, path.join(shotDir, `player-${width}x${height}.png`));
-        assert.equal(m.boxFits, true, `pencere ekrana sığmalı (alt kenar ${m.boxBottom} <= ${m.vh}) ${info}`);
-        assert.equal(m.pageFits, true, `sayfa kaymamalı ${info}`);
-        assert.equal(m.boxScrolls, false, `pencerenin içi kaymamalı (yedek kaydırma gerekmemeli) ${info}`);
-        assert.equal(m.videoInside, true, `video pencerenin içinde olmalı ${info}`);
-        assert.ok(m.videoHeight >= 200, `video kullanılabilir boyutta kalmalı ${info}`);
-        assert.equal(m.objectFit, 'contain', `video görüntü oranını korumalı ${info}`);
-        assert.equal(m.ratio, 0.563, `çizilen oran 270/480 olmalı ${info}`);
-        assert.ok(m.controlCount >= 6, `kapat, kırpma girişleri/düğmeleri, kopyala ve göster bulunmalı ${info}`);
-        assert.equal(m.controlsInside, true, `tüm kontroller pencerenin içinde ve etkin olmalı ${info}`);
-        assert.equal(m.closeLabel, true, `kapat düğmesinin erişilebilir adı olmalı ${info}`);
-      }
-    } finally {
-      await cdp.send('Emulation.clearDeviceMetricsOverride');
+  test('Instagram: düğme Kaydet simgesinin yanında', async () => {
+    await open('instagram');
+    await saveHere('/reel/DTESTreel01');
+  });
+
+  test('TikTok: düğme sağdaki sütunda, sütunu genişletmez', async () => {
+    await open('tiktok');
+    const width = () => page.run(() => document.querySelector('section').getBoundingClientRect().width);
+    const before = await width();
+    await saveHere('/@mavisu/video/7300000000000000001');
+    assert.ok((await width()) <= before + 1);
+  });
+
+  test('site dışına çıkan adres pencerede açılmaz, gerçek siteye istek gitmez', async () => {
+    await page.cdp.evaluate(`location.href = 'https://example.com/'; true`).catch(() => {});
+    await new Promise((r) => setTimeout(r, 400));
+    assert.match(await page.cdp.evaluate('location.href'), /tiktok\.com/);
+    assert.ok(asked.length > 0);
+  });
+
+  test('sayfa uygulamanın iç kapılarına ulaşamaz', async () => {
+    assert.equal(await page.cdp.evaluate('typeof window.vaultclip + typeof window.VaultClipHost + typeof window.require'), 'undefinedundefinedundefined');
+  });
+
+  test('giriş isteyen video, Gez’de oturum varken onunla iner', async () => {
+    await ui.paste('#omnibox', 'https://x.com/kapali/status/4030000001');
+    await jobDone(ui, '4030000001', 'failed');
+    await ui.click('$nav-downloads');
+    await ui.click('$job[data-status=failed] $job-sign-in');
+    await waitFor(async () => (await s.cdp.evaluate('window.vaultclip.browse.state()')).site === 'x', { label: 'Gez X’te açılmalı' });
+    // Signing in, as the site would do it.
+    await page.cdp.send('Network.setCookie', { name: 'auth_token', value: 'test', domain: '.x.com', path: '/', secure: true, httpOnly: true });
+    await page.cdp.send('Network.setCookie', { name: 'sessionid', value: 'baska', domain: '.instagram.com', path: '/', secure: true });
+    await waitFor(async () => (await s.cdp.evaluate('window.vaultclip.browse.state()')).signedIn.includes('x'), { label: 'oturum görülmeli' });
+    await ui.click('$nav-downloads');
+    await ui.click('$job[data-status=failed] $job-retry');
+    await jobDone(ui, '4030000001');
+    const withCookies = s.engineCalls().filter((a) => a.includes('--cookies') && a.at(-1).includes('4030000001'));
+    assert.ok(withCookies.length > 0);
+    assert.equal(fs.existsSync(withCookies[0][withCookies[0].indexOf('--cookies') + 1]), false, 'geçici oturum dosyası silinmeli');
+    assert.equal(s.engineCalls().some((a) => a.includes('--cookies') && !a.at(-1).includes('4030000001')), false, 'oturum yalnız gerektiğinde kullanılır');
+  });
+});
+
+describe('Takip', { skip: packaged }, () => {
+  const s = new Session('takip');
+  let ui;
+  before(async () => ({ ui } = await s.start()));
+  after(() => s.end());
+  const saved = async () => (await libraryOf(ui)).filter((i) => i.source === 'follow').length;
+
+  test('X ve Instagram profilleri nedeniyle reddedilir', async () => {
+    await ui.click('$nav-follow');
+    for (const [link, text] of [['https://x.com/naval', 'X profilleri'], ['instagram.com/nasa', 'Instagram profilleri'], ['merhaba', 'profil linki değil']]) {
+      await ui.fill('$follow-link', link);
+      await ui.click('$follow-add');
+      await ui.waitText('$follow-problem', text);
     }
   });
 
-  // Audio and gif dialogs share .modal-box / .modal-media; they must fit at 920x640 too (no regression from VC-072).
-  for (const [kind, needle, selector] of [['Ses', 'audio clip', 'audio'], ['GIF', 'tall gif', 'img.modal-media']]) {
-    test(`${kind === 'Ses' ? '2' : '3'}. ${kind} oynatıcısı 920x640 ve 1180x700'de ekrana sığar`, async () => {
-      await cdp.evaluate(`(() => { const b = document.querySelector('.modal-box .section-header button'); if (b) b.click(); })()`);
-      await new Promise((r) => setTimeout(r, 200));
-      await openPlayerFor(needle);
-      await waitFor(() => cdp.evaluate(`Boolean(document.querySelector('.modal-box ${selector}'))`), { timeoutMs: 8000, label: `${kind} oynatıcı` });
-      try {
-        for (const [width, height] of [[920, 640], [1180, 700]]) {
-          await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-          await new Promise((r) => setTimeout(r, 300));
-          const m = await cdp.evaluate(`(() => {
-            const box = document.querySelector('.modal-box');
-            const b = box.getBoundingClientRect();
-            const media = box.querySelector('${selector}').getBoundingClientRect();
-            const html = document.documentElement;
-            return {
-              boxFits: b.top >= 0 && b.bottom <= window.innerHeight,
-              boxBottom: Math.round(b.bottom), boxScrolls: box.scrollHeight > box.clientHeight + 1,
-              pageFits: html.scrollWidth <= html.clientWidth && html.scrollHeight <= html.clientHeight,
-              mediaInside: media.width > 0 && media.height > 0 && media.bottom <= b.bottom + 0.5 && media.right <= b.right + 0.5,
-              mediaHeight: Math.round(media.height), mediaWidth: Math.round(media.width)
-            };
-          })()`);
-          const info = `${kind} ${width}x${height}: ${JSON.stringify(m)}`;
-          if (process.env.VAULTCLIP_SHOT_DIR) await screenshot(cdp, path.join(process.env.VAULTCLIP_SHOT_DIR, `player-${kind}-${width}x${height}.png`));
-          assert.equal(m.boxFits, true, info);
-          assert.equal(m.boxScrolls, false, info);
-          assert.equal(m.pageFits, true, info);
-          assert.equal(m.mediaInside, true, info);
-          assert.ok(m.mediaHeight >= 40, info);
-        }
-      } finally {
-        await cdp.send('Emulation.clearDeviceMetricsOverride');
-      }
-    });
-  }
+  test('eski videolardan seçilen kadarı, sonra yalnız yeniler gelir', async () => {
+    fs.writeFileSync(s.profilesFile, '20');
+    await ui.fill('$follow-link', 'tiktok.com/@mavisu');
+    await ui.click('.follow-options [data-value="10"]');
+    await ui.click('$follow-add');
+    await ui.wait('$creator');
+    await waitFor(async () => (await saved()) === 10, { timeoutMs: 60000, label: '10 eski video' });
+    await ui.waitText('$creator', '10 video geldi');
+    fs.writeFileSync(s.profilesFile, '23');
+    await ui.click('$creator-more');
+    await ui.click('$creator-check');
+    await waitFor(async () => (await saved()) === 13, { timeoutMs: 40000, label: '3 yeni video' });
+    await ui.fill('$follow-link', 'https://www.tiktok.com/@mavisu?lang=tr');
+    await ui.click('$follow-add');
+    await ui.waitText('$follow-problem', 'zaten takip ediyorsun');
+  });
+
+  test('duraklatılır; bırakmak basılı tutmayı ister ve videolar kalır', async () => {
+    await ui.click('$creator-switch');
+    await ui.wait('$creator[data-enabled=false]');
+    await ui.click('$creator-more');
+    await ui.hold('$creator-remove');
+    await ui.wait('$follow-empty');
+    assert.equal(await saved(), 13);
+  });
 });
+
+describe('Lisans', { skip: packaged }, () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const s = new Session('lisans', { env: { VAULTCLIP_TEST_SALES: '1', VAULTCLIP_TEST_PUBLIC_KEY: publicKey.export({ format: 'jwk' }).x } });
+  let ui;
+  before(async () => ({ ui } = await s.start()));
+  after(() => s.end());
+
+  test('satış açıkken ücretsiz sınırlar geçerlidir, geçerli anahtar kaldırır', async () => {
+    const { issue } = await import('../../tools/license/issue.mjs');
+    await ui.click('$nav-phone');
+    assert.equal(await ui.count('$phone-switch'), 0, 'telefon Pro’ya ait');
+    await ui.click('.page.phone .btn-primary');
+    await ui.wait('$licence');
+    await ui.fill('$licence-key', 'VC2-uydurma.anahtar');
+    await ui.click('$licence-activate');
+    await ui.waitText('$licence', 'geçerli değil');
+    const other = crypto.generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' });
+    await ui.fill('$licence-key', issue(other, 'Sahte'));
+    await ui.click('$licence-activate');
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal((await s.cdp.evaluate('window.vaultclip.license.state()')).pro, false, 'başka anahtarla imzalanan kabul edilmez');
+    await new Promise((r) => setTimeout(r, 2600));
+    await ui.fill('$licence-key', issue(privateKey.export({ type: 'pkcs8', format: 'pem' }), 'Deneme Kullanıcısı'));
+    await ui.click('$licence-activate');
+    await ui.waitText('#settings-about', 'Deneme Kullanıcısı adına etkin');
+    await ui.click('$nav-phone');
+    await ui.wait('$phone-switch');
+  });
+});
+
+// The pull request workflow calls this file; there it brings the other offline suites along, so the phone
+// page, the website and the extension are tested on Windows too (steps of their own: backlog VC-077).
+if (process.env.CI && !packaged) for (const suite of ['phone', 'site', 'extension']) await import(`./${suite}.e2e.mjs`);

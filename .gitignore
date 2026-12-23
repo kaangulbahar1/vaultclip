@@ -5,3 +5,9 @@ app/dist-electron/
 app/release/
 .DS_Store
 *.log
+
+# Licence signing key (tools/license): never in this public repository
+*.pem
+
+# Business plans and drafts: this repository is public
+/business/

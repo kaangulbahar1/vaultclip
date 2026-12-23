@@ -90,6 +90,10 @@ describe('extractVideoKey', () => {
 });
 
 describe('sanitizeSegment', () => {
+  it('never cuts an emoji in half', () => {
+    expect(sanitizeSegment(`${'a'.repeat(59)}🎬 son`, 'x', 60)).toBe('a'.repeat(59));
+    expect(sanitizeSegment(`${'a'.repeat(58)}🎬 son`, 'x', 60)).toBe(`${'a'.repeat(58)}🎬`);
+  });
   it('removes illegal characters', () => {
     expect(sanitizeSegment('a<b>c:d/e\\f|g?h*i')).toBe('abcdefghi');
   });

@@ -1,0 +1,3 @@
+# Same bytes on every system: site.e2e.mjs compares built pages, and scripts run on macOS and Linux too.
+* text=auto eol=lf
+*.bat text eol=crlf

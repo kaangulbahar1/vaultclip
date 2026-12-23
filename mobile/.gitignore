@@ -1,0 +1,10 @@
+ios/*.xcodeproj
+ios/VaultClip/Info.plist
+ios/VaultClip/VaultClip.entitlements
+ios/Share/Info.plist
+ios/Share/Share.entitlements
+android/.gradle
+android/build
+android/app/build
+android/local.properties
+android/.kotlin

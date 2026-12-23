@@ -19,7 +19,9 @@ function usedKeys() {
     /__MSG_(\w+)__/g,
     /data-i18n="(\w+)"/g,
     /(?:msg|getMessage)\('(\w+)'/g,
-    /setState\([^,]+,\s*'[\w-]+',\s*'(\w+)'/g,
+    /setLink\([^,]+,\s*'\w+',\s*'(\w+)'/g,
+    /end\('\w+',\s*'(\w+)'/g,
+    /\?\s*'(\w+)'\s*:\s*'openApp'/g,
     /set(?:Pill|TabButton)\('[\w-]+',\s*'(\w+)'/g,
     /:\s*'(job\w+)'/g
   ];

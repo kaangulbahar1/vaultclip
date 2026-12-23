@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The computer on the same Wi-Fi has no certificate, and a rule can't name a range of addresses.
+     The app itself only talks to private addresses (PairingCode.isAtHome). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The desktop app's colours (app/src/styles/base.css). -->
+<resources>
+    <color name="background">#F7F8F6</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="sunk">#EEF1ED</color>
+    <color name="ink">#14201B</color>
+    <color name="quiet">#48554E</color>
+    <color name="accent">#17493A</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="danger">#B3261E</color>
+    <color name="mark_v">#17493A</color>
+    <color name="mark_clip">#C98A1B</color>
+    <color name="line">#2414201B</color>
+</resources>

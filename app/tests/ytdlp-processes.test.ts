@@ -162,4 +162,25 @@ describe('YtDlpProcesses (VC-065)', () => {
       vi.useRealTimers();
     }
   });
+
+  // yt-dlp's Mac build unpacks itself and starts a second process, like the Windows one (VC-065).
+  it.skipIf(process.platform === 'win32')('ends the second process too, on cancel and at quit', async () => {
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    for (const end of ['kill', 'stopAll'] as const) {
+      const procs = new YtDlpProcesses();
+      const child = procs.spawn('/bin/sh', ['-c', 'sleep 60 & echo $!; wait'], { stdio: ['ignore', 'pipe', 'ignore'] });
+      const second = Number(await new Promise((resolve) => child.stdout?.once('data', (d: Buffer) => resolve(String(d).trim()))));
+      expect(alive(second)).toBe(true);
+      if (end === 'kill') procs.kill(child);
+      else procs.stopAll();
+      await vi.waitFor(() => expect([alive(child.pid as number), alive(second)]).toEqual([false, false]), { timeout: 10000 });
+    }
+  });
 });

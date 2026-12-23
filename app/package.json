@@ -1,16 +1,18 @@
 {
   "name": "vaultclip-app",
-  "version": "1.2.3",
-  "description": "VaultClip — Organized Video Downloader for X, Instagram & TikTok",
+  "version": "2.0.0",
+  "description": "VaultClip: your saved videos from X, Instagram and TikTok, on your own computer.",
   "main": "dist-electron/electron/main.js",
   "scripts": {
     "dev": "vite",
-    "dev:electron": "tsc -p tsconfig.electron.json && electron .",
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.electron.json && vite build",
+    "dev:electron": "tsc -p tsconfig.electron.json && node scripts/build-browse.mjs && electron .",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.electron.json && node scripts/build-browse.mjs && vite build && vite build -c vite.phone.config.ts",
     "test": "npm run build && vitest run && node --test tests/unit.test.mjs tests/guards.test.mjs tests/extension-poll.test.mjs tests/e2e-harness.test.mjs tests/extension-i18n.test.mjs",
-    "test:smoke": "npm run build && node --test --test-concurrency=1 --test-timeout=300000 e2e/smoke.e2e.mjs",
+    "test:smoke": "npm run build && node --test --test-concurrency=1 --test-timeout=300000 e2e/smoke.e2e.mjs e2e/phone.e2e.mjs",
     "lint": "cd .. && node app/node_modules/eslint/bin/eslint.js .",
-    "test:e2e": "npm run build && node --test --test-concurrency=1 --test-timeout=900000 e2e/app.e2e.mjs e2e/extension.e2e.mjs",
+    "test:site": "npm run build && node --test --test-concurrency=1 --test-timeout=300000 e2e/site.e2e.mjs",
+    "test:extension": "npm run build && node --test --test-concurrency=1 --test-timeout=300000 e2e/extension.e2e.mjs",
+    "test:e2e": "npm run build && node --test --test-concurrency=1 --test-timeout=900000 e2e/app.e2e.mjs e2e/extension.e2e.mjs e2e/windows.e2e.mjs",
     "screens": "npm run build && node e2e/screens.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "test:real": "electron tests/e2e/real-run.cjs",
@@ -23,6 +25,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
@@ -33,6 +36,7 @@
     "eslint-plugin-react-hooks": "^5.2.0",
     "globals": "^17.15.0",
     "lucide-react": "^0.469.0",
+    "qrcode-generator": "^2.0.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "typescript": "^5.7.2",
@@ -67,7 +71,10 @@
     "mac": {
       "category": "public.app-category.utilities",
       "identity": null,
-      "icon": "build/icon.png",
+      "icon": "build/icon-mac.png",
+      "extendInfo": {
+        "NSAppSleepDisabled": true
+      },
       "target": [
         "dmg",
         "zip"

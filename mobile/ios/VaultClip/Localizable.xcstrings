@@ -1,0 +1,236 @@
+{
+  "sourceLanguage": "en",
+  "version": "1.0",
+  "strings": {
+    "Connect your computer.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilgisayarını bağla."
+          }
+        }
+      }
+    },
+    "Open VaultClip on your computer and go to Phone. Both must be on the same Wi-Fi.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilgisayarında VaultClip’i aç, Telefon ekranına gel. İkisi de aynı Wi-Fi’de olmalı."
+          }
+        }
+      }
+    },
+    "Scan the code": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kodu okut"
+          }
+        }
+      }
+    },
+    "Connecting": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlanıyor"
+          }
+        }
+      }
+    },
+    "Connect": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlan"
+          }
+        }
+      }
+    },
+    "Type it instead": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elle yaz"
+          }
+        }
+      }
+    },
+    "Address": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adres"
+          }
+        }
+      }
+    },
+    "Code": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kod"
+          }
+        }
+      }
+    },
+    "That code didn’t match. Check the one on your computer.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kod tutmadı. Bilgisayardaki kodu kontrol et."
+          }
+        }
+      }
+    },
+    "This code has expired. Get a new one on your computer.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu kodun süresi doldu. Bilgisayarda yeni kod al."
+          }
+        }
+      }
+    },
+    "Too many tries. Wait a minute.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çok sık denendi. Bir dakika bekle."
+          }
+        }
+      }
+    },
+    "Your computer didn’t answer. Check that both are on the same Wi-Fi and that VaultClip may use your local network in Settings.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilgisayarın yanıt vermedi. İkisi aynı Wi-Fi’de mi, Ayarlar’da VaultClip’in yerel ağ izni açık mı, kontrol et."
+          }
+        }
+      }
+    },
+    "Your computer can’t be reached.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilgisayarına ulaşılamıyor."
+          }
+        }
+      }
+    },
+    "The computer must be awake, VaultClip running, and both on the same Wi-Fi.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilgisayarın açık, VaultClip çalışıyor ve ikisi aynı Wi-Fi’de olmalı."
+          }
+        }
+      }
+    },
+    "Try again": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tekrar dene"
+          }
+        }
+      }
+    },
+    "Connect another computer": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bilgisayar bağla"
+          }
+        }
+      }
+    },
+    "Forget this computer? You can scan its code again later.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu bilgisayar unutulsun mu? Kodunu sonra yeniden okutabilirsin."
+          }
+        }
+      }
+    },
+    "Forget it": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unut"
+          }
+        }
+      }
+    },
+    "That isn’t VaultClip’s code. It’s on your computer, under Phone.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu VaultClip’in kodu değil. Bilgisayarında, Telefon ekranında."
+          }
+        }
+      }
+    },
+    "VaultClip can’t use the camera. Allow it in Settings, or type the code.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VaultClip kamerayı kullanamıyor. Ayarlar’dan izin ver ya da kodu elle yaz."
+          }
+        }
+      }
+    },
+    "Point it at the code on your computer’s screen.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilgisayarının ekranındaki koda tut."
+          }
+        }
+      }
+    },
+    "Close": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapat"
+          }
+        }
+      }
+    },
+    "192.168.1.4:47830": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "192.168.1.4:47830"
+          }
+        }
+      }
+    }
+  }
+}

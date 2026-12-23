@@ -1,0 +1,9 @@
+{
+  "name": "VaultClip",
+  "short_name": "VaultClip",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#17493a",
+  "theme_color": "#17493a",
+  "icons": [{ "src": "/phone-icon.png", "sizes": "512x512", "type": "image/png" }]
+}

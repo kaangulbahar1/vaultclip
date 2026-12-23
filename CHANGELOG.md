@@ -5,9 +5,32 @@ The section for a version is used as its GitHub release notes (`app/scripts/rele
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-23
+
+A new VaultClip: your saved videos are the first thing you see, saving works where you watch, and the archive opens on your phone. Your library, folders and settings from 1.x are kept.
+
+### New
+- **Archive.** Clips lie in rows at their real proportions, grouped by month. Point at one to play it silently, drag it straight into another program, mark favourites. Search also reads the captions of a video that came with them and shows the sentence it found.
+- **Browse.** X, Instagram and TikTok open inside VaultClip, with a save button in the site's own row of buttons. No extension needed. If you sign in there, posts that need a login can be saved too, without exporting cookies.
+- **Follow.** Follow a TikTok account or a YouTube channel; new videos arrive by themselves.
+- **Phone.** Scan a code and watch your archive on your phone, send links to your computer and copy a video to the phone, all over your own Wi-Fi. Nothing goes through a server. Off until you turn it on.
+- **Trim on the timeline.** Drag the two handles in the player and save the part you need as a new clip.
+- New name mark, new colours, light and dark. VaultClip starts in Turkish on a Turkish system and in English elsewhere.
+- Download rows show speed and time left. Collections can be removed.
+- Tells you when a new version is out (asks GitHub once a day, sends nothing about you).
+- The computer no longer falls asleep in the middle of a download.
+
+### Changed
+- Removing a clip moves the file to the Recycle Bin instead of deleting it.
+- The browser extension's buttons are drawn like each site's own icons and sit in the site's own row.
+- Pasting a link always starts the download. "Download copied links" moved to Settings.
+- When you move a clip into a collection, VaultClip offers to do the same for that account from now on. This replaces the rule form in Settings.
+
 ### Fixed
-- The video player dialog is no longer taller than the window: at 920x640 its bottom border was cut off when the item had a transcript. The dialog is capped to the window height, the video shrinks first and keeps its aspect ratio, and the close button now has an accessible name ("Close" / "Kapat").
-- A failed download that can never succeed (a link that is not a video, an unsupported site, or an invalid link) no longer shows a "Retry" button; only "Remove" is left. Temporary and ambiguous failures (offline, rate limit, unknown, and "no video found", which can also be a timeout) keep Retry.
+- The video player no longer exceeds the window at the minimum size.
+- A failed download that can never succeed (not a video, unsupported site, invalid link) no longer offers "Retry".
+- Long collection names no longer push buttons out of place.
+- Screen readers now read the English interface as English.
 
 ## [1.2.3] - 2026-12-19
 

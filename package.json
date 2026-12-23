@@ -1,8 +1,8 @@
 {
   "name": "vaultclip",
-  "version": "1.2.3",
+  "version": "2.0.0",
   "private": true,
-  "description": "Organized cross-platform video downloader for X/Twitter, Instagram, and TikTok with browser extension.",
+  "description": "VaultClip: your saved videos from X, Instagram and TikTok, on your own computer.",
   "scripts": {
     "dev": "npm --prefix app run dev",
     "build:app": "npm --prefix app run build",

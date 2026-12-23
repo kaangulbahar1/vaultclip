@@ -2,7 +2,7 @@ import { app } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AppSettings, LibraryItem } from '../shared/types';
+import { AppSettings, Creator, EnqueueRequest, LibraryItem } from '../shared/types';
 
 function getDefaultDownloadRoot(): string {
   try {
@@ -16,13 +16,28 @@ function getDefaultDownloadRoot(): string {
   return path.join(os.homedir(), 'Videos', 'VaultClip');
 }
 
+/** New profiles start in the system's language: Turkish on a Turkish system, English elsewhere (D-047). */
+export function defaultLanguage(locale: string | undefined): AppSettings['language'] {
+  return !locale || /^tr(?:[-_]|$)/i.test(locale) ? 'tr' : 'en';
+}
+
+function systemLocale(): string | undefined {
+  try {
+    return app.getPreferredSystemLanguages()[0] || app.getLocale();
+  } catch {
+    return undefined;
+  }
+}
+
 export function getDefaultSettings(): AppSettings {
+  const language = defaultLanguage(systemLocale());
   return {
     downloadRoot: getDefaultDownloadRoot(),
     organizationPreset: 'platform_creator_month',
     defaultCollection: 'Inbox',
     defaultFormat: 'mp4',
-    collections: ['Inbox', 'Inspiration', 'Memes', 'Edits', 'Reference'],
+    // `Inbox` is the internal name of the default collection; the window shows it translated.
+    collections: language === 'tr' ? ['Inbox', 'İlham', 'Kurgu', 'Referans'] : ['Inbox', 'Inspiration', 'Edits', 'Reference'],
     rules: [],
     autoWatchClipboard: false,
     autoDownloadOnPaste: true,
@@ -33,7 +48,11 @@ export function getDefaultSettings(): AppSettings {
     cookiesFilePath: '',
     quality: 'best',
     bridgePort: 47821,
-    language: 'tr'
+    language,
+    theme: 'system',
+    syncEnabled: true,
+    syncIntervalHours: 6,
+    phoneEnabled: false
   };
 }
 
@@ -47,6 +66,14 @@ export interface RecoveryEvent {
   corruptName?: string;
 }
 
+/** A followed creator plus the video ids it already dealt with (never sent to the window). */
+export interface StoredCreator extends Creator {
+  /** Ids already listed: a video that is here is not new. */
+  seen: string[];
+  /** The profile's lists (a channel has two) that answered at least once. */
+  listed?: string[];
+}
+
 export class AppStore {
   readonly recoveryEvents: RecoveryEvent[] = [];
   private readonly protectedPaths = new Set<string>();
@@ -54,6 +81,10 @@ export class AppStore {
   private libraryPath: string;
   private settings: AppSettings;
   private library: LibraryItem[];
+  private readonly creatorsPath: string;
+  private readonly queuePath: string;
+  private readonly licensePath: string;
+  private creators: StoredCreator[];
 
   constructor() {
     const userData = app.getPath('userData');
@@ -62,6 +93,15 @@ export class AppStore {
     this.libraryPath = path.join(userData, 'library.json');
     this.settings = this.loadSettings();
     this.library = this.loadLibrary();
+    this.creatorsPath = path.join(userData, 'creators.json');
+    this.queuePath = path.join(userData, 'queue.json');
+    this.licensePath = path.join(userData, 'license.txt');
+    const saved = this.readJsonWithRecovery(this.creatorsPath, (value) => Array.isArray(value)).data;
+    this.creators = Array.isArray(saved)
+      ? (saved as StoredCreator[])
+          .filter((c) => c && typeof c.id === 'string' && typeof c.profileUrl === 'string')
+          .map((c) => ({ ...c, seen: Array.isArray(c.seen) ? c.seen : [] }))
+      : [];
   }
 
   private loadSettings(): AppSettings {
@@ -231,24 +271,87 @@ export class AppStore {
     return this.library[idx];
   }
 
-  removeLibraryItem(id: string, deleteFile = false): LibraryItem[] {
-    const target = this.library.find((item) => item.id === id);
-    if (target && deleteFile && fs.existsSync(target.filePath)) {
-      try {
-        fs.unlinkSync(target.filePath);
-      } catch {
-        // ignore unlink error
-      }
+  /** Several items in one write (thumbnail sizes, moving a selection). */
+  patchLibrary(patches: ReadonlyMap<string, Partial<LibraryItem>>): LibraryItem[] {
+    if (patches.size > 0) {
+      this.library = this.library.map((item) => (patches.has(item.id) ? { ...item, ...patches.get(item.id) } : item));
+      this.writeJson(this.libraryPath, this.library);
     }
-    if (target?.thumbnailPath && fs.existsSync(target.thumbnailPath)) {
-      try {
-        fs.unlinkSync(target.thumbnailPath);
-      } catch {
-        // ignore thumbnail unlink error
-      }
-    }
-    this.library = this.library.filter((item) => item.id !== id);
-    this.writeJson(this.libraryPath, this.library);
     return this.getLibrary();
+  }
+
+  /** Takes clips out of the library, with their thumbnails. Their files are the caller's business. */
+  removeLibraryItems(ids: ReadonlySet<string>): void {
+    if (ids.size === 0) return;
+    for (const item of this.library) {
+      if (ids.has(item.id) && item.thumbnailPath) {
+        try {
+          fs.rmSync(item.thumbnailPath, { force: true });
+        } catch {
+          // a thumbnail left behind harms nothing
+        }
+      }
+    }
+    this.library = this.library.filter((item) => !ids.has(item.id));
+    this.writeJson(this.libraryPath, this.library);
+  }
+
+  getCreators(): StoredCreator[] {
+    return this.creators.map((c) => ({ ...c, seen: [...c.seen] }));
+  }
+
+  saveCreators(creators: StoredCreator[]): void {
+    this.creators = creators.map((c) => ({ ...c, seen: [...c.seen] }));
+    this.writeJson(this.creatorsPath, this.creators);
+  }
+
+  /** Links that were still waiting when the app closed. */
+  readQueue(): EnqueueRequest[] {
+    try {
+      const data = JSON.parse(fs.readFileSync(this.queuePath, 'utf-8')) as unknown;
+      return Array.isArray(data) ? (data as EnqueueRequest[]).filter((r) => r && typeof r.url === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
+  writeQueue(queue: EnqueueRequest[]): void {
+    try {
+      if (queue.length === 0) fs.rmSync(this.queuePath, { force: true });
+      else this.writeJson(this.queuePath, queue);
+    } catch {
+      // the queue file only saves a restart; a full disk must not stop the download itself
+    }
+  }
+
+  readLicenseKey(): string {
+    try {
+      return fs.readFileSync(this.licensePath, 'utf-8').trim();
+    } catch {
+      return '';
+    }
+  }
+
+  writeLicenseKey(key: string): void {
+    if (key) fs.writeFileSync(this.licensePath, `${key}\n`, 'utf-8');
+    else fs.rmSync(this.licensePath, { force: true });
+  }
+
+  /** Renames or removes a collection everywhere it is used. `to` null = move its clips to Inbox. */
+  replaceCollection(from: string, to: string | null): void {
+    const target = to ?? 'Inbox';
+    const s = this.settings;
+    const names = [...s.collections.map((c) => (c === from ? target : c)), target];
+    this.settings = {
+      ...s,
+      collections: Array.from(new Set(names)),
+      defaultCollection: s.defaultCollection === from ? target : s.defaultCollection,
+      rules: to === null ? s.rules.filter((r) => r.collection !== from) : s.rules.map((r) => (r.collection === from ? { ...r, collection: target } : r))
+    };
+    this.library = this.library.map((item) => (item.collection === from ? { ...item, collection: target } : item));
+    this.creators = this.creators.map((c) => (c.collection === from ? { ...c, collection: target } : c));
+    this.writeJson(this.settingsPath, this.settings);
+    this.writeJson(this.libraryPath, this.library);
+    this.writeJson(this.creatorsPath, this.creators);
   }
 }

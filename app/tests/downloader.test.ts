@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppSettings, DownloadJob, LibraryItem } from '../shared/types';
 import type { DownloadEngine, VideoMetadata } from '../electron/engine';
-import { DownloadManager, findExistingDownload } from '../electron/downloader';
+import { DownloadManager, findExistingDownload, trimJobs } from '../electron/downloader';
 import { AppQuittingError } from '../electron/ytdlpProcesses';
 import type { AppStore } from '../electron/store';
 
@@ -70,6 +70,9 @@ function createFakeStore(downloadRoot: string, initial: LibraryItem[] = []): Fak
       if (idx === -1) return null;
       library[idx] = { ...library[idx], ...patch };
       return library[idx];
+    },
+    removeLibraryItems: (ids: ReadonlySet<string>) => {
+      library.splice(0, library.length, ...library.filter((item) => !ids.has(item.id)));
     }
   };
   return store as unknown as FakeStore;
@@ -79,6 +82,7 @@ interface FakeEngine {
   fetchMetadata: () => Promise<VideoMetadata>;
   downloadToDir: ReturnType<typeof vi.fn>;
   extractFrame: ReturnType<typeof vi.fn>;
+  readDuration: ReturnType<typeof vi.fn>;
 }
 
 function createFakeEngine(meta: VideoMetadata, withThumbnail: boolean): FakeEngine {
@@ -105,7 +109,8 @@ function createFakeEngine(meta: VideoMetadata, withThumbnail: boolean): FakeEngi
   return {
     fetchMetadata: async () => meta,
     downloadToDir,
-    extractFrame
+    extractFrame,
+    readDuration: vi.fn(async () => 12)
   };
 }
 
@@ -252,6 +257,46 @@ describe('DownloadManager', () => {
     expect(engine.downloadToDir).toHaveBeenCalledTimes(1);
   });
 
+  it('puts a clip downloaded again in the place of the one whose file is gone', async () => {
+    const lost = makeItem({ id: 'lost', videoKey: 'tiktok:7300000000000000001:mp4', filePath: path.join(tmpDir, 'gone.mp4'), favorite: true });
+    const store = createFakeStore(tmpDir, [lost]);
+    const engine = createFakeEngine(makeMeta('7300000000000000001'), true);
+    const manager = new DownloadManager(store, engine as unknown as DownloadEngine, path.join(tmpDir, 'thumbs'));
+
+    const queued = manager.enqueue({ url: 'https://www.tiktok.com/@a/video/7300000000000000001', source: 'app' });
+    expect((await waitForJob(manager, queued.id)).status).toBe('completed');
+    expect(store.library).toHaveLength(1);
+    expect(store.library[0].id).not.toBe('lost');
+    expect(store.library[0].favorite).toBe(true);
+  });
+
+  it('keeps the record of a lost clip when downloading it again fails', async () => {
+    const lost = makeItem({ id: 'lost', videoKey: 'tiktok:7300000000000000001:mp4', filePath: path.join(tmpDir, 'gone.mp4') });
+    const store = createFakeStore(tmpDir, [lost]);
+    const engine = createFakeEngine(makeMeta('7300000000000000001'), true);
+    engine.downloadToDir.mockRejectedValue(new Error('ERROR: Video unavailable'));
+    const manager = new DownloadManager(store, engine as unknown as DownloadEngine, path.join(tmpDir, 'thumbs'));
+
+    const queued = manager.enqueue({ url: 'https://www.tiktok.com/@a/video/7300000000000000001', source: 'app' });
+    expect((await waitForJob(manager, queued.id)).status).toBe('failed');
+    expect(store.library.map((x) => x.id)).toEqual(['lost']);
+  });
+
+  it.each([
+    ['@tester', 'Tarif'], // the account itself
+    ['@test', 'Inbox'], // a rule made for another account whose name starts the same
+    ['test', 'Tarif'] // a plain word also matches a part of a name
+  ])('rule "%s" sends a clip of @tester to %s', async (match, expected) => {
+    const store = createFakeStore(tmpDir);
+    const settings = store.getSettings();
+    store.getSettings = () => ({ ...settings, collections: ['Inbox', 'Tarif'], rules: [{ id: 'r', match, collection: 'Tarif' }] });
+    const manager = new DownloadManager(store, createFakeEngine(makeMeta('5'), true) as unknown as DownloadEngine, path.join(tmpDir, 'thumbs'));
+
+    const queued = manager.enqueue({ url: 'https://x.com/tester/status/5', source: 'app' });
+    expect((await waitForJob(manager, queued.id)).status).toBe('completed');
+    expect(store.library[0].collection).toBe(expected);
+  });
+
   it('stores the yt-dlp thumbnail for a fresh download without calling extractFrame', async () => {
     const thumbsDir = path.join(tmpDir, 'thumbs');
     const store = createFakeStore(tmpDir);
@@ -381,5 +426,84 @@ describe('DownloadManager', () => {
     expect(job.errorDetail).toMatch(/settings unreadable/);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(calls).toBeLessThan(10);
+  });
+
+  const idle = () => new Promise((r) => setTimeout(r, 20));
+  const loginError = new Error('ERROR: [twitter] Login required. Use --cookies');
+
+  it('reads a post without the account first, and lends the session only when it is refused', async () => {
+    const store = createFakeStore(tmpDir);
+    const engine = createFakeEngine(makeMeta('9001'), true);
+    const metadata = vi.fn(async (_u: string, _s: unknown, o: { cookiesFile?: string }) => {
+      if (!o.cookiesFile) throw loginError;
+      return makeMeta('9001');
+    });
+    const release = vi.fn();
+    const lend = vi.fn(async () => ({ file: '/tmp/session.txt', release }));
+    const manager = new DownloadManager(store, { ...engine, fetchMetadata: metadata } as unknown as DownloadEngine, path.join(tmpDir, 'thumbs'), lend);
+    const job = await waitForJob(manager, manager.enqueue({ url: 'https://x.com/a/status/9001' }).id);
+    expect(job.status).toBe('completed');
+    expect(metadata.mock.calls.map((c) => c[2].cookiesFile)).toEqual([undefined, '/tmp/session.txt']);
+    expect(engine.downloadToDir.mock.calls[0].at(-1)).toMatchObject({ cookiesFile: '/tmp/session.txt' });
+    expect(lend).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a login is needed when nobody signed in, and never lends for another error', async () => {
+    const store = createFakeStore(tmpDir);
+    const lend = vi.fn(async () => null);
+    const failing = (err: Error) => ({ ...createFakeEngine(makeMeta('1'), true), fetchMetadata: async () => { throw err; }, downloadToDir: vi.fn(async () => { throw err; }) }) as unknown as DownloadEngine;
+    const needs = new DownloadManager(store, failing(loginError), path.join(tmpDir, 'thumbs'), lend);
+    expect(await waitForJob(needs, needs.enqueue({ url: 'https://x.com/a/status/9002' }).id)).toMatchObject({ status: 'failed', errorCode: 'login_required' });
+    expect(lend).toHaveBeenCalledTimes(1);
+    const gone = new DownloadManager(store, failing(new Error('HTTP Error 404: Not Found')), path.join(tmpDir, 'thumbs'), lend);
+    expect(await waitForJob(gone, gone.enqueue({ url: 'https://x.com/a/status/9003' }).id)).toMatchObject({ status: 'failed', errorCode: 'not_found' });
+    expect(lend).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels a running job for good and frees its place in the queue', async () => {
+    const store = createFakeStore(tmpDir);
+    const engine = createFakeEngine(makeMeta('1'), true);
+    let progress!: (p: number) => void;
+    const hanging = vi.fn((_u: string, _d: string, _f: string, _s: unknown, onProgress: (p: number) => void, o: { signal: AbortSignal }) => {
+      progress = onProgress;
+      return new Promise((_resolve, reject) => o.signal.addEventListener('abort', () => reject(new Error('killed'))));
+    });
+    const manager = new DownloadManager(store, { ...engine, downloadToDir: hanging } as unknown as DownloadEngine, path.join(tmpDir, 'thumbs'));
+    const ids = [1, 2, 3].map((n) => manager.enqueue({ url: `https://x.com/a/status/${n}000000` }).id);
+    await vi.waitFor(() => expect(hanging).toHaveBeenCalledTimes(2));
+    manager.cancelJob(ids[0]);
+    progress(50);
+    await vi.waitFor(() => expect(hanging).toHaveBeenCalledTimes(3));
+    const byId = (id: string) => manager.getJobs().find((j) => j.id === id)!;
+    expect(byId(ids[0]).status).toBe('cancelled');
+    manager.cancelJob(ids[2]);
+    manager.cancelJob(ids[1]);
+    await idle();
+    expect(manager.getJobs().map((j) => j.status)).toEqual(['cancelled', 'cancelled', 'cancelled']);
+    expect(store.library).toEqual([]);
+    expect(fs.existsSync(path.join(tmpDir, '.tmp', ids[0]))).toBe(false);
+    expect(manager.retryJob(ids[0])?.status).toBe('queued');
+    expect(manager.getJobs()).toHaveLength(3);
+  });
+
+  it('writes waiting links down and queues them again in the same order', async () => {
+    let file: { url: string }[] = [];
+    const store = Object.assign(createFakeStore(tmpDir), { writeQueue: (q: { url: string }[]) => { file = q; }, readQueue: () => file });
+    const never = { ...createFakeEngine(makeMeta('1'), true), fetchMetadata: () => new Promise(() => {}) } as unknown as DownloadEngine;
+    const first = new DownloadManager(store as unknown as AppStore, never, path.join(tmpDir, 'thumbs'));
+    for (const n of [1, 2, 3]) first.enqueue({ url: `https://x.com/a/status/${n}000000` });
+    first.stop();
+    expect(file.map((q) => q.url.slice(-7))).toEqual(['3000000', '2000000', '1000000']);
+    const second = new DownloadManager(store as unknown as AppStore, never, path.join(tmpDir, 'thumbs'));
+    expect(second.resumeQueue()).toBe(3);
+    expect(second.getJobs().map((j) => j.url.slice(-7))).toEqual(['3000000', '2000000', '1000000']);
+    second.stop();
+  });
+
+  it('keeps every waiting job when the list is shortened', () => {
+    const jobs = Array.from({ length: 10 }, (_, i) => ({ id: String(i), status: i % 2 ? 'completed' : 'queued' })) as DownloadJob[];
+    expect(trimJobs(jobs, 7).map((j) => j.id)).toEqual(['0', '1', '2', '3', '4', '6', '8']);
+    expect(trimJobs(jobs, 2).every((j) => j.status === 'queued')).toBe(true);
   });
 });

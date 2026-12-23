@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VaultClip: beğendiğin videolar kaybolmasın</title>
+<meta name="description" content="VaultClip kısa videoları tek tıkla kendi bilgisayarına kaydeder. Başlığından, hesabından ya da altyazısında geçen bir sözden bulursun. Hesap yok, hiçbir şey yüklenmez.">
+<meta name="theme-color" content="#0e2a22">
+<link rel="canonical" href="/tr/">
+<link rel="alternate" hreflang="en" href="/">
+<link rel="alternate" hreflang="tr" href="/tr/">
+<link rel="alternate" hreflang="x-default" href="/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="VaultClip: beğendiğin videolar kaybolmasın">
+<meta property="og:description" content="VaultClip kısa videoları tek tıkla kendi bilgisayarına kaydeder. Başlığından, hesabından ya da altyazısında geçen bir sözden bulursun. Hesap yok, hiçbir şey yüklenmez.">
+<meta property="og:image" content="/og-tr.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<a class="skip" href="#main">İçeriğe geç</a>
+<header class="opening">
+  <nav class="menu" aria-label="Ana menü">
+    <a class="brand" href="/tr/" aria-label="VaultClip"><img src="/mark-on-dark.svg" alt="" width="37" height="32"><span>VaultClip</span></a>
+    <a href="#archive">Arşiv</a>
+    <a href="#files">Dosyalar</a>
+    <a href="#phone">Telefon</a>
+    <a href="#download">Fiyat</a>
+    <a href="/" lang="en" hreflang="en">English</a>
+  </nav>
+  <h1>Beğendiğin videolar kaybolmasın.</h1>
+  <p class="lead">VaultClip kısa videoları tek tıkla bilgisayarına kaydeder. Sonra başlığından, hesabından ya da altyazısında geçen bir sözden bulursun.</p>
+  <p class="act"><a class="cta" data-magnet href="https://github.com/kaangulbahar1/vaultclip/releases/latest">Windows için indir</a></p>
+  <div class="slot" id="slot">
+    <video id="hero" muted loop playsinline autoplay preload="auto" poster="/clips/sea-large.webp" width="720" height="1280" aria-label="Bugünün son dakikası"><source src="/clips/sea.mp4" type="video/mp4"></video>
+    <button type="button" class="hold" id="hero-toggle" data-pause="Klibi durdur" data-play="Klibi oynat" aria-label="Klibi durdur"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6v12M15 6v12"/></svg><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5.500v13l10.500-6.500Z"/></svg></button>
+  </div>
+</header>
+<main id="main">
+<section class="archive" id="archive" aria-labelledby="archive-h">
+  <div class="archive-head">
+    <h2 id="archive-h">Altyazının içinde bile ara</h2>
+    <p>Dene. Bu, 14 örnek klipten oluşan küçük bir arşiv. Başlığa, hesaba ve videoyla gelen altyazıya bakar.</p>
+  </div>
+  <form class="find" role="search" id="find">
+    <label for="q" class="sr">Örnek arşivde ara</label>
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.500"/><path d="m16 16 4.500 4.500"/></svg>
+    <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Bir kelime, bir ad, bir cümle">
+    <output id="count" for="q" data-all="14 klip" data-one="1 klip" data-many="# klip" data-none="Bu örnek arşivde buna uyan bir şey yok.">14 klip</output>
+  </form>
+  <div class="tries"><button type="button" data-try="suya">suya</button><button type="button" data-try="güneş">güneş</button><button type="button" data-try="@kuzeyde">@kuzeyde</button><button type="button" id="clear" hidden>Temizle</button></div>
+  <ul class="wall" id="wall">
+    <li class="tile" id="clip-dunes" data-scene="dunes" data-ratio="0.5625" style="--r:0.5625">
+      <button type="button" class="media" aria-label="Sabah altıda kumulların üstünde, @colyuruyus">
+        <video muted loop playsinline preload="none" poster="/clips/dunes.webp" data-src="/clips/dunes.mp4" width="360" height="640" tabindex="-1"></video>
+      </button>
+      <p class="who">@colyuruyus</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Sabah altıda kumulların üstünde&quot;,&quot;@colyuruyus&quot;,&quot;Çadırdan beşte çıktık. Bu saatte kum hâlâ soğuk.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-coffee" data-scene="coffee" data-ratio="1" style="--r:1.0000">
+      <button type="button" class="media" aria-label="Sütü tek seferde dök, bardağı çevir, @kahveci.mert">
+        <video muted loop playsinline preload="none" poster="/clips/coffee.webp" data-src="/clips/coffee.mp4" width="40" height="40" tabindex="-1"></video>
+      </button>
+      <p class="who">@kahveci.mert</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Sütü tek seferde dök, bardağı çevir&quot;,&quot;@kahveci.mert&quot;,&quot;Sürahiyi yakın tut, bardağı kendine doğru eğ.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-stairs" data-scene="stairs" data-ratio="0.5625" style="--r:0.5625">
+      <button type="button" class="media" aria-label="Öğle güneşi merdivende, @duvarlar">
+        <video muted loop playsinline preload="none" poster="/clips/stairs.webp" data-src="/clips/stairs.mp4" width="360" height="640" tabindex="-1"></video>
+      </button>
+      <p class="who">@duvarlar</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Öğle güneşi merdivende&quot;,&quot;@duvarlar&quot;,&quot;Öğlen gölge merdiveni ikiye bölüyor.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-sea" data-scene="sea" data-ratio="0.5625" style="--r:0.5625">
+      <button type="button" class="media" aria-label="Bugünün son dakikası, @kiyida">
+        <video muted loop playsinline preload="none" poster="/clips/sea.webp" data-src="/clips/sea.mp4" width="360" height="640" tabindex="-1"></video>
+      </button>
+      <p class="who">@kiyida</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Bugünün son dakikası&quot;,&quot;@kiyida&quot;,&quot;Bir dakika daha bekle, renk güneşten sonra geliyor.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-peaks" data-scene="peaks" data-ratio="1.7777777777777777" style="--r:1.7778">
+      <button type="button" class="media" aria-label="Dört günde Kaçkar geçişi, @zirvenotlari">
+        <video muted loop playsinline preload="none" poster="/clips/peaks.webp" data-src="/clips/peaks.mp4" width="640" height="360" tabindex="-1"></video>
+      </button>
+      <p class="who">@zirvenotlari</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Dört günde Kaçkar geçişi&quot;,&quot;@zirvenotlari&quot;,&quot;Üçüncü gün suyumuz bitti, dereyi takip ettik.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-pool" data-scene="pool" data-ratio="0.5625" style="--r:0.5625">
+      <button type="button" class="media" aria-label="Havuz dibindeki ışığı böyle çektim, @mavisu">
+        <video muted loop playsinline preload="none" poster="/clips/pool.webp" data-src="/clips/pool.mp4" width="360" height="640" tabindex="-1"></video>
+      </button>
+      <p class="who">@mavisu</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Havuz dibindeki ışığı böyle çektim&quot;,&quot;@mavisu&quot;,&quot;Lambayı suya sokmadım, üstüne koydum.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-night" data-scene="night" data-ratio="0.5625" style="--r:0.5625">
+      <button type="button" class="media" aria-label="Şehrin ışıkları on ikide, @geceisi">
+        <video muted loop playsinline preload="none" poster="/clips/night.webp" data-src="/clips/night.mp4" width="360" height="640" tabindex="-1"></video>
+      </button>
+      <p class="who">@geceisi</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Şehrin ışıkları on ikide&quot;,&quot;@geceisi&quot;,&quot;Son vapur kalkıyor, pencereler açık kalıyor.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-disc" data-scene="disc" data-ratio="0.5625" style="--r:0.5625">
+      <button type="button" class="media" aria-label="Yan B, üçüncü parça, @plakodasi">
+        <video muted loop playsinline preload="none" poster="/clips/disc.webp" data-src="/clips/disc.mp4" width="360" height="640" tabindex="-1"></video>
+      </button>
+      <p class="who">@plakodasi</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Yan B, üçüncü parça&quot;,&quot;@plakodasi&quot;,&quot;Bu plakta çizik var, böyle daha çok seviyorum.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-field" data-scene="field" data-ratio="1.7777777777777777" style="--r:1.7778">
+      <button type="button" class="media" aria-label="Gelincik zamanı, @tarladan">
+        <video muted loop playsinline preload="none" poster="/clips/field.webp" data-src="/clips/field.mp4" width="640" height="360" tabindex="-1"></video>
+      </button>
+      <p class="who">@tarladan</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Gelincik zamanı&quot;,&quot;@tarladan&quot;,&quot;Yalnız iki hafta açık kalıyorlar.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-lamp" data-scene="lamp" data-ratio="0.5625" style="--r:0.5625">
+      <button type="button" class="media" aria-label="On dakika hiçbir şey yapma, @yavasseyler">
+        <video muted loop playsinline preload="none" poster="/clips/lamp.webp" data-src="/clips/lamp.mp4" width="360" height="640" tabindex="-1"></video>
+      </button>
+      <p class="who">@yavasseyler</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;On dakika hiçbir şey yapma&quot;,&quot;@yavasseyler&quot;,&quot;&quot;]</span>
+    </li>
+    <li class="tile" id="clip-leaf" data-scene="leaf" data-ratio="1" style="--r:1.0000">
+      <button type="button" class="media" aria-label="Yaprağı ne zaman sulamalı, @balkonda">
+        <video muted loop playsinline preload="none" poster="/clips/leaf.webp" data-src="/clips/leaf.mp4" width="40" height="40" tabindex="-1"></video>
+      </button>
+      <p class="who">@balkonda</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Yaprağı ne zaman sulamalı&quot;,&quot;@balkonda&quot;,&quot;Parmağını toprağa sok. Kuruysa suya ihtiyacı var.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-snow" data-scene="snow" data-ratio="0.5625" style="--r:0.5625">
+      <button type="button" class="media" aria-label="İlk kar, telefonu cebine koy, @kuzeyde">
+        <video muted loop playsinline preload="none" poster="/clips/snow.webp" data-src="/clips/snow.mp4" width="360" height="640" tabindex="-1"></video>
+      </button>
+      <p class="who">@kuzeyde</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;İlk kar, telefonu cebine koy&quot;,&quot;@kuzeyde&quot;,&quot;Dinle, düştüğünü duyabiliyorsun.&quot;]</span>
+    </li>
+    <li class="tile" id="clip-aurora" data-scene="aurora" data-ratio="1.7777777777777777" style="--r:1.7778">
+      <button type="button" class="media" aria-label="Bir saatlik gökyüzü, @kuzeyde">
+        <video muted loop playsinline preload="none" poster="/clips/aurora.webp" data-src="/clips/aurora.mp4" width="640" height="360" tabindex="-1"></video>
+      </button>
+      <p class="who">@kuzeyde</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Bir saatlik gökyüzü&quot;,&quot;@kuzeyde&quot;,&quot;&quot;]</span>
+    </li>
+    <li class="tile" id="clip-ink" data-scene="ink" data-ratio="0.5625" style="--r:0.5625">
+      <button type="button" class="media" aria-label="Bardakta iki renk, @murekkep">
+        <video muted loop playsinline preload="none" poster="/clips/ink.webp" data-src="/clips/ink.mp4" width="360" height="640" tabindex="-1"></video>
+      </button>
+      <p class="who">@murekkep</p>
+      <p class="hit" hidden></p>
+      <span hidden class="words">[&quot;Bardakta iki renk&quot;,&quot;@murekkep&quot;,&quot;İki damla yeter, sonra suya dokunma.&quot;]</span>
+    </li>
+  </ul>
+  <p class="note">Klipler VaultClip için çizildi, adlar uydurma.</p>
+</section>
+
+<section class="save" id="save" aria-labelledby="save-h">
+  <div class="save-text">
+    <h2 id="save-h">Kaydet düğmesi ötekilerin yanında</h2>
+    <p>X, Instagram ve TikTok’ta sitenin kendi düğmelerinin boyunu, rengini ve aralığını alır. Siteyi VaultClip’in içinde aç ya da eklentiyi Chrome’a, Edge’e ekle.</p>
+  </div>
+  <figure class="post">
+    <figcaption>Örnek gönderi</figcaption>
+    <p class="post-by"><img src="/clips/ink.webp" alt="" width="44" height="44"><span><strong>Mavi Su</strong> @mavisu, 3 sa</span></p>
+    <p class="post-text">Havuz dibindeki ışığı böyle çektim</p>
+    <img class="post-clip" src="/clips/pool.webp" alt="" width="360" height="640" loading="lazy">
+    <div class="post-row">
+      <span class="like-real" title="Yanıtla"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11.5a7.5 7.5 0 0 1-7.5 7.5H9l-4.5 2.5V15A7.5 7.5 0 0 1 11 4h2a7.5 7.5 0 0 1 7.5 7.5Z"/></svg>12</span>
+      <span class="like-real" title="Yeniden paylaş"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5 7 5.5l3 3M7 6v8.5a3 3 0 0 0 3 3h3M20 15.5l-3 3-3-3M17 18V9.5a3 3 0 0 0-3-3h-3"/></svg>4</span>
+      <span class="like-real" title="Beğen"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7.5-4.4-7.5-10A4.2 4.2 0 0 1 12 7.3 4.2 4.2 0 0 1 19.5 10c0 5.6-7.5 10-7.5 10Z"/></svg>86</span>
+      <button type="button" id="save-button" data-state="idle" aria-label="VaultClip’e kaydet" data-busy="Kaydediliyor" data-done="Işık koleksiyonuna kaydedildi" data-again="Zaten arşivinde">
+        <svg class="ring" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" pathLength="100"/></svg><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11.200M7.400 10.100l4.600 4.600 4.600-4.600M4.500 15.500v2.900c0 1.200.900 2.100 2.100 2.100h10.800c1.200 0 2.100-.900 2.100-2.100v-2.900"/></svg><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg>
+      </button>
+    </div>
+    <p class="post-say" id="save-say" role="status">Son düğmeye bas.</p>
+  </figure>
+</section>
+
+<section class="files" id="files" aria-labelledby="files-h">
+  <h2 id="files-h">Seçtiğin klasörlerde sıradan dosyalar</h2>
+  <p>Her video diskinde bir MP4. VaultClip’i bıraksan da klasörlerin olduğu gibi kalır.</p>
+  <fieldset class="layouts" id="layouts">
+    <legend class="sr">Klasör düzeni</legend>
+    <span class="pill" aria-hidden="true"></span>
+    <label><input type="radio" name="layout" value="a" checked><span>Site, hesap, ay</span></label>
+    <label><input type="radio" name="layout" value="b"><span>Site, hesap</span></label>
+    <label><input type="radio" name="layout" value="c"><span>Önce koleksiyon</span></label>
+    <label><input type="radio" name="layout" value="d"><span>Ay, site</span></label>
+  </fieldset>
+  <ol class="tree" id="tree" data-files="[{&quot;scene&quot;:&quot;dunes&quot;,&quot;site&quot;:&quot;TikTok&quot;,&quot;who&quot;:&quot;@colyuruyus&quot;,&quot;where&quot;:&quot;Gezi&quot;,&quot;month&quot;:&quot;2026-12&quot;,&quot;name&quot;:&quot;2026-12-22_Sabah altıda kumulların üstünde_7c1a.mp4&quot;},{&quot;scene&quot;:&quot;coffee&quot;,&quot;site&quot;:&quot;Instagram&quot;,&quot;who&quot;:&quot;@kahveci.mert&quot;,&quot;where&quot;:&quot;Tarifler&quot;,&quot;month&quot;:&quot;2026-12&quot;,&quot;name&quot;:&quot;2026-12-22_Sütü tek seferde dök bardağı çevir_9f02.mp4&quot;},{&quot;scene&quot;:&quot;sea&quot;,&quot;site&quot;:&quot;Instagram&quot;,&quot;who&quot;:&quot;@kiyida&quot;,&quot;where&quot;:&quot;Gezi&quot;,&quot;month&quot;:&quot;2026-12&quot;,&quot;name&quot;:&quot;2026-12-15_Bugünün son dakikası_b7d3.mp4&quot;},{&quot;scene&quot;:&quot;pool&quot;,&quot;site&quot;:&quot;TikTok&quot;,&quot;who&quot;:&quot;@mavisu&quot;,&quot;where&quot;:&quot;Işık&quot;,&quot;month&quot;:&quot;2026-12&quot;,&quot;name&quot;:&quot;2026-12-19_Havuz dibindeki ışığı böyle çektim_c2a6.mp4&quot;},{&quot;scene&quot;:&quot;night&quot;,&quot;site&quot;:&quot;X-Twitter&quot;,&quot;who&quot;:&quot;@geceisi&quot;,&quot;where&quot;:&quot;Işık&quot;,&quot;month&quot;:&quot;2026-12&quot;,&quot;name&quot;:&quot;2026-12-17_Şehrin ışıkları on ikide_5d90.mp4&quot;},{&quot;scene&quot;:&quot;snow&quot;,&quot;site&quot;:&quot;TikTok&quot;,&quot;who&quot;:&quot;@kuzeyde&quot;,&quot;where&quot;:&quot;Gezi&quot;,&quot;month&quot;:&quot;2026-11&quot;,&quot;name&quot;:&quot;2026-11-23_İlk kar telefonu cebine koy_63d9.mp4&quot;}]" aria-live="polite"></ol>
+</section>
+
+<section class="trim" id="trim" aria-labelledby="trim-h">
+  <h2 id="trim-h">Yalnız sana gereken kısmı al</h2>
+  <p class="trim-text">Uçlarından çek. Aslı yerinde kalır, kestiğin parça arşive yeni bir klip olarak girer.</p>
+  <video id="cut" muted playsinline preload="metadata" poster="/clips/aurora.webp" width="960" height="540" aria-label="Bir saatlik gökyüzü"><source src="/clips/aurora-large.mp4" type="video/mp4"></video>
+  <div class="strip" id="strip">
+    <span class="shade a"></span><span class="shade b"></span><span class="frame"></span><span class="head"></span>
+    <input type="range" id="cut-a" min="0" max="6" step="0.1" value="1.2" aria-label="Başlangıç">
+    <input type="range" id="cut-b" min="0" max="6" step="0.1" value="4.4" aria-label="Bitiş">
+  </div>
+  <output class="cut-say" id="cut-say" for="cut-a cut-b" data-template="{a} ile {b} arası, {d} saniye" data-lang="tr"></output>
+</section>
+
+<section class="follow" id="follow" aria-labelledby="follow-h">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="/app/follow-tr-dark.webp">
+    <img src="/app/follow-tr-light.webp" alt="Takip sayfası: örnek hesaplar, her birinin koleksiyonu, son bakılan zaman ve açma kapama düğmesi." width="1700" height="600" loading="lazy">
+  </picture>
+  <h2 id="follow-h">Yeni videolar kendiliğinden gelir</h2>
+  <p>Bir TikTok hesabını takip et, koleksiyonunu seç. VaultClip açıkken günde birkaç kez yeni video var mı diye bakar, site yavaşla derse daha uzun bekler.</p>
+</section>
+
+<section class="phone" id="phone" aria-labelledby="phone-h">
+  <div class="phone-text">
+    <h2 id="phone-h">Evdeyken arşivin telefonunda</h2>
+    <p>Bir kez kod okut. Sonrasında telefonun videoları doğrudan bilgisayarından, kendi Wi-Fi’n üzerinden oynatır. Telefonda bulduğun linkler de bilgisayara gider.</p>
+    <ul><li>Kurulum yok, telefonun tarayıcısında açılır</li><li>Yanında götürmek istediğin videoyu telefona alırsın</li><li>Bir telefonu istediğin an bilgisayardan çıkarırsın</li></ul>
+  </div>
+  <img class="shot one" src="/app/mobile-archive-tr-light.webp" alt="Telefonda arşiv, aylara göre dizilmiş örnek klipler." width="390" height="844" loading="lazy">
+  <img class="shot two" src="/app/mobile-feed-tr-dark.webp" alt="Telefonda tam ekran oynayan örnek bir klip." width="390" height="844" loading="lazy">
+</section>
+
+<section class="leaves" id="privacy" aria-labelledby="privacy-h">
+  <h2 id="privacy-h">Bilgisayarından ne çıkar</h2>
+  <dl><div><dt>Videoların</dt><dd>Hiçbir şey. VaultClip’in sunucusu yok.</dd></div><div><dt>Ne kaydettiğin, ne aradığın</dt><dd>Hiçbir şey. Uygulama seni ölçmez.</dd></div><div><dt>Hesap</dt><dd>Yok.</dd></div><div><dt>Kaydettiğin link</dt><dd>Tarayıcıda olduğu gibi, geldiği siteye gider.</dd></div><div><dt>Güncellemeler</dt><dd>Uygulama, kendisinin ve indirme motorunun yeni sürümü var mı diye GitHub’a sorar.</dd></div></dl>
+  <p><a href="/tr/privacy/">Gizlilik sayfasını oku</a></p>
+</section>
+
+<section class="get" id="download" aria-labelledby="get-h">
+  <h2 id="get-h">Yeniyken ücretsiz</h2>
+  <p class="get-text">Erken erişim boyunca her şey açık. Sonra da kaydetmek, arşiv ve eklenti ücretsiz kalacak. Birden çok hesabı takip etmek ve arşivi telefonda açmak tek seferlik ödeme olacak, abonelik olmayacak.</p>
+  <div class="get-act">
+    <a class="cta" data-magnet href="https://github.com/kaangulbahar1/vaultclip/releases/latest">Windows için indir</a>
+    
+    <p>Windows 10 ve 11, 64 bit. Mac sürümü yolda. <a href="https://github.com/kaangulbahar1/vaultclip/releases">Bütün sürümler</a></p>
+    <p>Kurulum dosyası henüz imzalı olmadığı için Windows “Bilgisayarınızı korudu” diyebilir. “Ek bilgi”, sonra “Yine de çalıştır” de.</p>
+  </div>
+  <p class="rights">Kendi çektiğin ya da saklama izni aldığın videoları kaydet. VaultClip kopya korumalı videoları ve senin göremediğin hesapları açmaz.</p>
+</section>
+</main>
+<footer class="foot">
+  <img src="/mark-on-dark.svg" alt="VaultClip" width="46" height="40">
+  <p>VaultClip bağımsızdır. X, Instagram ya da TikTok ile bağlantısı yoktur.</p>
+  <nav aria-label="VaultClip">
+    <a href="/tr/privacy/">Gizlilik</a>
+    <a href="/tr/terms/">Koşullar</a>
+    <a href="https://github.com/kaangulbahar1/vaultclip/issues">Sorun bildir</a>
+    <a href="/" lang="en" hreflang="en">English</a>
+  </nav>
+</footer>
+<script src="/site.js" defer></script>
+</body>
+</html>
