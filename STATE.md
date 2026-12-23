@@ -25,11 +25,11 @@ Yön: `docs/V2.md`. Kararlar ve nedenleri: `docs/DECISIONS.md` D-045..D-062. Kul
 - **Paketli Mac uygulaması:** 22 (test motoru gerektiren 9 test pakette atlanır).
 - **iPhone simülatörü:** 6 akış ve bilgisayar tarafındaki denetimler geçti (`mobile/e2e/ios.mjs`).
 - **Android emülatörü:** 9/9 (`mobile/e2e/android.mjs`): kodla bağlanma, oynatma, galeriye kaydetme, link gönderme, bilgisayar kapalıyken saklama, bağlantıyı kesme.
-- **Windows, GitHub makinesinde:** kurulum dosyaları derlendi, paketli uygulama testi geçti. Sürüm kapısı (`windows.e2e.mjs` + `app.e2e.mjs`) __WINGATE__
+- **Windows, GitHub makinesinde:** kurulum dosyaları derlendi, paketli uygulama testi geçti. Sürüm kapısı (`windows.e2e.mjs` + `app.e2e.mjs`) 19 testten 17: başlangıç kaydı, motor artıkları, kapanışta süreç kalmaması, X, TikTok ve Instagram indirmesi, takip, X ve Instagram düğmesi. Kalan ikisi sunucu adresine özgü: YouTube giriş istedi, TikTok sayfanın üstüne kendi penceresini açtı; ikisi de ev bağlantısından geçiyor.
 - **Bağımsız ilk kullanıcı denemesi:** `docs/qa/2026-12-23-v2.0.0.md`. P0 yok; iki P1, iki P2 ve beş P3 düzeltildi, düzeltmeler ayrıca incelendi (5 bulgu, hepsi giderildi).
 - **Yalnız Windows makinesinde çıkan iki hata:** azaltılmış harekette menü odağı almıyordu; bildirim silme düğmesini örtüyordu. İkisi de giderildi ve testli.
 
-**Test edilemeyen:** kamerayla kare kod okutma ve gerçek Wi-Fi'da gerçek telefon (simülatör bilgisayara doğrudan ulaşıyor); macOS güvenlik duvarının izin penceresi; oturum açılmış X, Instagram ve TikTok akışları (hesap gerekir); satın alma (sağlayıcı yok).
+**Test edilemeyen:** Windows masaüstünde elle kullanım (makine yok; yerine GitHub'ın Windows makinesi); kamerayla kare kod okutma ve gerçek Wi-Fi'da gerçek telefon (simülatör bilgisayara doğrudan ulaşıyor); macOS güvenlik duvarının izin penceresi; oturum açılmış X, Instagram ve TikTok akışları (hesap gerekir); satın alma (sağlayıcı yok).
 
 ## Sıradaki 3 adım
 1. VC-073: siteyi yayına almak (Kaan: alan adı, yasal ad, e-posta), sonra `business/istemler/` sırası.
