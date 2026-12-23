@@ -91,10 +91,15 @@ export class Ui {
     await this.mouse('mouseReleased', spot, { modifiers: options.modifiers ?? 0 });
   }
 
-  async hold(selector, ms = 1300) {
+  /** Holds a button for `ms`, or like a person: until its bar is full (later than usual on a busy computer). */
+  async hold(selector, ms = 0) {
     const spot = await this.hover(selector);
     await this.mouse('mousePressed', spot);
-    await new Promise((r) => setTimeout(r, ms));
+    if (ms) await new Promise((r) => setTimeout(r, ms));
+    else {
+      await waitFor(() => this.run((s) => document.querySelector(s)?.dataset.holding === 'true', this.css(selector)), { timeoutMs: 3000, intervalMs: 30, label: `${selector} basılı` });
+      await waitFor(() => this.run((s) => document.querySelector(s)?.dataset.holding !== 'true', this.css(selector)), { timeoutMs: 15000, intervalMs: 30, label: `${selector} doldu` });
+    }
     await this.mouse('mouseReleased', spot);
   }
 

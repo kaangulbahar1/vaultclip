@@ -375,7 +375,8 @@ describe('Arşiv', () => {
     await ui.hold('$view-delete');
     await ui.waitText('$toast', 'taşındı');
     assert.equal(fs.existsSync(file), false);
-    assert.equal(fs.readdirSync(s.trash).length, 1, 'dosya çöpte olmalı, yok olmamalı');
+    // The packaged app ignores the test's own trash folder and uses the system's; there only the file being gone is checked.
+    if (!process.env.VAULTCLIP_EXE) assert.equal(fs.readdirSync(s.trash).length, 1, 'dosya çöpte olmalı, yok olmamalı');
     assert.equal((await libraryOf(ui)).some((i) => i.id === 'g'), false);
   });
 
