@@ -5,8 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { effectiveCookieBrowser } from '../shared/cookies';
+import { classifyError } from '../shared/errors';
 import { AppSettings, DownloadFormat, EngineStatus } from '../shared/types';
-import { createLineBuffer, extractHashtags, isThumbnailFile, parseVttToText } from './parse';
+import { createLineBuffer, extractHashtags, isThumbnailFile, parseProgressLine, parseVttToText, ProgressLine } from './parse';
 import { buildDownloadArgs, isSubtitleFailureLine } from './ytdlpArgs';
 import { IN_SESSION_MIN_AGE_MS, STARTUP_MIN_AGE_MS, sweepUnpackDirs, ytDlpEnv, ytDlpTempDir } from './ytdlpTemp';
 import { AppQuittingError, YtDlpProcesses } from './ytdlpProcesses';
@@ -37,6 +38,31 @@ export interface DownloadDirResult {
   transcript: string;
 }
 
+/** Per-run options: a cancel signal, and a cookie file that replaces the one from Settings. */
+export interface RunOptions {
+  signal?: AbortSignal;
+  cookiesFile?: string;
+}
+
+export interface ProfileVideo {
+  id: string;
+  url: string;
+  title: string;
+}
+
+export interface ProfileListing {
+  displayName: string;
+  /** Newest first. */
+  videos: ProfileVideo[];
+}
+
+export class JobCancelledError extends Error {
+  constructor() {
+    super('Cancelled by the user.');
+    this.name = 'JobCancelledError';
+  }
+}
+
 export function findChecksum(sums: string, assetName: string): string | null {
   for (const rawLine of sums.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -51,8 +77,38 @@ export function findChecksum(sums: string, assetName: string): string | null {
   return null;
 }
 
+/**
+ * yt-dlp's flat playlist JSON as a list of videos. A YouTube channel page nests its tabs (Videos,
+ * Shorts) as playlists inside the playlist; everything that is not a video is skipped.
+ */
+export function parseProfileListing(data: Record<string, unknown>): ProfileListing {
+  const videos: ProfileVideo[] = [];
+  const seen = new Set<string>();
+  const walk = (entries: unknown): void => {
+    if (!Array.isArray(entries)) return;
+    for (const raw of entries) {
+      if (!raw || typeof raw !== 'object') continue;
+      const e = raw as Record<string, unknown>;
+      if (Array.isArray(e.entries)) {
+        walk(e.entries);
+        continue;
+      }
+      const id = typeof e.id === 'string' ? e.id : '';
+      const url = [e.webpage_url, e.url].find((u): u is string => typeof u === 'string' && /^https?:\/\//.test(u));
+      if (!id || !url || seen.has(id)) continue;
+      seen.add(id);
+      videos.push({ id, url, title: typeof e.title === 'string' ? e.title : '' });
+    }
+  };
+  walk(data.entries);
+  const name = [data.channel, data.uploader, data.title].find((n): n is string => typeof n === 'string' && n.trim() !== '');
+  return { displayName: (name || '').trim(), videos };
+}
+
 // The metadata run of one link: a timeout ends the whole yt-dlp tree (VC-065).
 const METADATA_TIMEOUT_MS = 30000;
+// Listing a profile reads several pages of it.
+const LISTING_TIMEOUT_MS = 90000;
 
 export class DownloadEngine {
   // Every yt-dlp process (version, self-update, metadata, download); main.ts ends them all at quit.
@@ -364,12 +420,14 @@ export class DownloadEngine {
     });
   }
 
-  private buildCommonArgs(settings: AppSettings, ffmpegPath: string | null): string[] {
+  private buildCommonArgs(settings: AppSettings, ffmpegPath: string | null, cookiesFile?: string): string[] {
     const args: string[] = ['--no-warnings'];
     if (ffmpegPath) {
       args.push('--ffmpeg-location', path.dirname(ffmpegPath));
     }
-    if (settings.cookiesFilePath && fs.existsSync(settings.cookiesFilePath)) {
+    if (cookiesFile) {
+      args.push('--cookies', cookiesFile);
+    } else if (settings.cookiesFilePath && fs.existsSync(settings.cookiesFilePath)) {
       args.push('--cookies', settings.cookiesFilePath);
     } else {
       const browser = effectiveCookieBrowser(settings.cookiesBrowser, process.platform);
@@ -378,11 +436,36 @@ export class DownloadEngine {
     return args;
   }
 
-  async fetchMetadata(url: string, settings: AppSettings): Promise<VideoMetadata> {
+  /** The newest videos of a profile page, without downloading anything (docs/chunks/07). */
+  async listProfile(profileUrl: string, limit: number, settings: AppSettings, options: RunOptions = {}): Promise<ProfileListing> {
+    const ytDlpPath = await this.ensureYtDlp();
+    const args = [
+      ...this.buildCommonArgs(settings, null, options.cookiesFile),
+      '--flat-playlist',
+      '--dump-single-json',
+      '--playlist-end',
+      String(Math.max(1, Math.floor(limit))),
+      '--',
+      profileUrl
+    ];
+    try {
+      const { stdout } = await this.processes.run(ytDlpPath, args, {
+        timeoutMs: LISTING_TIMEOUT_MS,
+        maxBuffer: 30 * 1024 * 1024,
+        env: this.ytDlpEnv(),
+        signal: options.signal
+      });
+      return parseProfileListing(JSON.parse(stdout) as Record<string, unknown>);
+    } finally {
+      this.sweepAfterRun();
+    }
+  }
+
+  async fetchMetadata(url: string, settings: AppSettings, options: RunOptions = {}): Promise<VideoMetadata> {
     const ytDlpPath = await this.ensureYtDlp();
     const ffmpegPath = await this.findFfmpeg();
     const args = [
-      ...this.buildCommonArgs(settings, ffmpegPath),
+      ...this.buildCommonArgs(settings, ffmpegPath, options.cookiesFile),
       '--no-playlist',
       '--dump-single-json',
       '--skip-download',
@@ -394,7 +477,8 @@ export class DownloadEngine {
       this.processes.run(ytDlpPath, args, {
         timeoutMs: METADATA_TIMEOUT_MS,
         maxBuffer: 10 * 1024 * 1024,
-        env: this.ytDlpEnv()
+        env: this.ytDlpEnv(),
+        signal: options.signal
       });
 
     let stdout: string;
@@ -403,6 +487,9 @@ export class DownloadEngine {
     } catch (err) {
       // No second try while the app quits: it would start a process the quit no longer sees.
       if (err instanceof AppQuittingError || this.processes.isStopping) throw err;
+      if (options.signal?.aborted) throw new JobCancelledError();
+      // Asking again cannot make a post public.
+      if (['login_required', 'private', 'no_video'].includes(classifyError(err instanceof Error ? err.message : String(err)))) throw err;
       await new Promise<void>((resolve) => setTimeout(resolve, 1000));
       ({ stdout } = await runYtDlp());
     } finally {
@@ -462,7 +549,8 @@ export class DownloadEngine {
     stagingDir: string,
     format: DownloadFormat,
     settings: AppSettings,
-    onProgress: (percent: number) => void
+    onProgress: (percent: number, info?: ProgressLine) => void,
+    options: RunOptions = {}
   ): Promise<DownloadDirResult> {
     const ytDlpPath = await this.ensureYtDlp();
     const ffmpegPath = await this.findFfmpeg();
@@ -474,7 +562,7 @@ export class DownloadEngine {
     const outputTemplate = path.join(stagingDir, '%(id)s_%(autonumber)s.%(ext)s');
     const argsFor = (subtitles: boolean) =>
       buildDownloadArgs({
-        commonArgs: this.buildCommonArgs(settings, ffmpegPath),
+        commonArgs: this.buildCommonArgs(settings, ffmpegPath, options.cookiesFile),
         outputTemplate,
         format,
         quality: settings.quality,
@@ -486,6 +574,10 @@ export class DownloadEngine {
     let subtitleFailure = false;
     const run = (args: string[]) =>
       new Promise<void>((resolve, reject) => {
+        if (options.signal?.aborted) {
+          reject(new JobCancelledError());
+          return;
+        }
         let child: ReturnType<YtDlpProcesses['spawn']>;
         try {
           child = this.processes.spawn(ytDlpPath, args, { env: this.ytDlpEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
@@ -493,15 +585,14 @@ export class DownloadEngine {
           reject(e);
           return;
         }
+        const cancel = () => this.processes.kill(child);
+        options.signal?.addEventListener('abort', cancel, { once: true });
         let stderrTail = '';
         subtitleFailure = false;
 
         const handleLine = (line: string) => {
-          const match = line.match(/\[download\]\s+(\d+(?:\.\d+)?)%/);
-          if (match) {
-            const pct = Math.min(100, Math.max(0, Math.round(Number(match[1]))));
-            onProgress(pct);
-          }
+          const progress = parseProgressLine(line);
+          if (progress) onProgress(Math.round(progress.percent), progress);
         };
 
         const out = createLineBuffer(handleLine);
@@ -521,8 +612,11 @@ export class DownloadEngine {
         child.on('close', (code) => {
           out.flush();
           err.flush();
+          options.signal?.removeEventListener('abort', cancel);
           this.sweepAfterRun();
-          if (code === 0) {
+          if (options.signal?.aborted) {
+            reject(new JobCancelledError());
+          } else if (code === 0) {
             resolve();
           } else if (this.processes.isStopping) {
             reject(new AppQuittingError());
@@ -536,7 +630,7 @@ export class DownloadEngine {
     try {
       await run(argsFor(true));
     } catch (err) {
-      if (!subtitleFailure || this.processes.isStopping) throw err;
+      if (!subtitleFailure || this.processes.isStopping || err instanceof JobCancelledError) throw err;
       // A subtitle failed (VC-008): the video matters, the transcript does not. One more run without
       // subtitles. Start clean so no half-written file of the first run is taken for the result;
       // the staging dir is this job's own (<downloadRoot>/.tmp/<jobId>, downloader.ts).

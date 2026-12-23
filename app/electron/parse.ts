@@ -93,3 +93,28 @@ export function createProgressTracker(): (percent: number) => number {
     return shown;
   };
 }
+
+export interface ProgressLine {
+  percent: number;
+  /** Bytes per second. */
+  speed?: number;
+  /** Seconds left. */
+  eta?: number;
+}
+
+const SIZE_UNITS: Record<string, number> = { B: 1, KiB: 1024, MiB: 1024 ** 2, GiB: 1024 ** 3, TiB: 1024 ** 4 };
+
+/**
+ * One yt-dlp progress line (`[download]  45.3% of 10.00MiB at 2.50MiB/s ETA 00:03`), or null.
+ * Speed and time left are missing when yt-dlp does not know them ("Unknown B/s", "ETA Unknown").
+ */
+export function parseProgressLine(line: string): ProgressLine | null {
+  const m = /\[download\]\s+(\d+(?:\.\d+)?)%/.exec(line);
+  if (!m) return null;
+  const out: ProgressLine = { percent: Math.min(100, Math.max(0, Number(m[1]))) };
+  const speed = /\bat\s+(\d+(?:\.\d+)?)\s*([KMGT]iB|B)\/s/.exec(line);
+  if (speed) out.speed = Math.round(Number(speed[1]) * SIZE_UNITS[speed[2]]);
+  const eta = /\bETA\s+((?:\d+:)?\d{1,2}:\d{2})\b/.exec(line);
+  if (eta) out.eta = eta[1].split(':').reduce((total, part) => total * 60 + Number(part), 0);
+  return out;
+}

@@ -1,0 +1,260 @@
+import crypto from 'node:crypto';
+import { classifyError } from '../shared/errors';
+import { parseProfileInput, profileListUrls } from '../shared/profiles';
+import type { AddCreatorResult, AppSettings, Creator, CreatorStatus, EnqueueRequest } from '../shared/types';
+import type { ProfileListing, ProfileVideo } from './engine';
+import type { StoredCreator } from './store';
+
+// Followed creators (roadmap chunks 07 and 08): list a profile, queue the videos not seen before,
+// remember what was seen. One creator is checked at a time; a check that the site refuses because of
+// too many requests puts that platform on hold.
+
+export const CHECK_LIMIT = 30;
+const MAX_SEEN = 600;
+export const COOLDOWN_MS = 2 * 60 * 60 * 1000;
+export const TICK_MS = 5 * 60 * 1000;
+/** A check that failed is not repeated on its own before this. */
+export const RETRY_MS = 60 * 60 * 1000;
+export const INTERVAL_CHOICES = [3, 6, 12, 24] as const;
+export const BACKFILL_CHOICES = [0, 10, 30] as const;
+
+export interface CreatorStore {
+  getSettings(): AppSettings;
+  getCreators(): StoredCreator[];
+  saveCreators(creators: StoredCreator[]): void;
+}
+
+export interface ProfileLister {
+  listProfile(url: string, limit: number, settings: AppSettings): Promise<ProfileListing>;
+}
+
+type Enqueue = (req: EnqueueRequest) => unknown;
+
+/** Same creator, same offset: checks spread out instead of all falling due in one tick (±20 %). */
+export function jitter(id: string): number {
+  const n = crypto.createHash('sha1').update(id).digest().readUInt16BE(0) / 0xffff;
+  return 0.8 + n * 0.4;
+}
+
+/** The creators whose next check is due now, longest waiting first. */
+export function computeDue(
+  now: number,
+  creators: readonly Creator[],
+  intervalHours: number,
+  cooldowns: ReadonlyMap<string, number>,
+  lastTried: ReadonlyMap<string, number> = new Map()
+): Creator[] {
+  const interval = Math.max(1, intervalHours) * 60 * 60 * 1000;
+  const last = (c: Creator) => (c.lastCheckedAt ? Date.parse(c.lastCheckedAt) || 0 : 0);
+  return creators
+    .filter((c) => {
+      if (!c.enabled || c.status === 'not_found') return false;
+      if ((cooldowns.get(c.platform) ?? 0) > now) return false;
+      if (now - (lastTried.get(c.id) ?? 0) < RETRY_MS) return false;
+      return now - last(c) >= interval * jitter(c.id);
+    })
+    .sort((a, b) => last(a) - last(b));
+}
+
+/** Videos of a listing that were not seen before; on the first check only the newest `backfill`. */
+export function pickNew(videos: readonly ProfileVideo[], seen: ReadonlySet<string>, firstCheck: boolean, backfill: number): ProfileVideo[] {
+  const fresh = videos.filter((v) => !seen.has(v.id));
+  return firstCheck ? fresh.slice(0, Math.max(0, backfill)) : fresh;
+}
+
+function statusFor(err: unknown): CreatorStatus {
+  const code = classifyError(err instanceof Error ? err.message : String(err));
+  if (code === 'login_required' || code === 'private') return 'needs_login';
+  if (code === 'rate_limited' || code === 'blocked') return 'rate_limited';
+  if (code === 'not_found') return 'not_found';
+  return 'error';
+}
+
+export class CreatorService {
+  private readonly checking = new Set<string>();
+  private readonly cooldowns = new Map<string, number>();
+  private readonly lastTried = new Map<string, number>();
+  private readonly listeners = new Set<() => void>();
+  private readonly newListeners = new Set<(creator: Creator, count: number) => void>();
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private chain: Promise<unknown> = Promise.resolve();
+  private stopped = false;
+
+  constructor(
+    private readonly store: CreatorStore,
+    private readonly lister: ProfileLister,
+    private readonly enqueue: Enqueue,
+    /** False pauses the automatic checks (disk almost full). Checks the user starts still run. */
+    private readonly canRun: () => boolean = () => true
+  ) {}
+
+  list(): Creator[] {
+    return this.store.getCreators().map((c) => {
+      const { seen: _seen, ...creator } = c;
+      return { ...creator, checking: this.checking.has(c.id) };
+    });
+  }
+
+  onChange(cb: () => void): () => void {
+    this.listeners.add(cb);
+    return () => this.listeners.delete(cb);
+  }
+
+  /** Called once per check that found something, never once per video. */
+  onNewVideos(cb: (creator: Creator, count: number) => void): () => void {
+    this.newListeners.add(cb);
+    return () => this.newListeners.delete(cb);
+  }
+
+  private emit(): void {
+    for (const cb of this.listeners) cb();
+  }
+
+  private patch(id: string, patch: Partial<StoredCreator>): StoredCreator | null {
+    const all = this.store.getCreators();
+    const idx = all.findIndex((c) => c.id === id);
+    if (idx === -1) return null;
+    all[idx] = { ...all[idx], ...patch };
+    this.store.saveCreators(all);
+    this.emit();
+    return all[idx];
+  }
+
+  add(input: string, options: { collection?: string; backfill?: number } = {}): AddCreatorResult {
+    const parsed = parseProfileInput(input);
+    if (!parsed.ok) return parsed;
+    const { platform, handle, profileUrl } = parsed.profile;
+    const all = this.store.getCreators();
+    if (all.some((c) => c.profileUrl.toLowerCase() === profileUrl.toLowerCase())) return { ok: false, problem: 'already_followed' };
+    const settings = this.store.getSettings();
+    const collection = options.collection && settings.collections.includes(options.collection) ? options.collection : settings.defaultCollection;
+    const creator: StoredCreator = {
+      id: crypto.randomUUID(),
+      platform,
+      handle,
+      displayName: handle.replace(/^@/, ''),
+      profileUrl,
+      collection,
+      enabled: true,
+      status: 'new',
+      lastCheckedAt: null,
+      createdAt: new Date().toISOString(),
+      backfill: (BACKFILL_CHOICES as readonly number[]).includes(options.backfill ?? 0) ? (options.backfill ?? 0) : 0,
+      savedCount: 0,
+      lastNewCount: 0,
+      seen: []
+    };
+    this.store.saveCreators([creator, ...all]);
+    this.emit();
+    void this.check(creator.id);
+    const { seen: _seen, ...visible } = creator;
+    return { ok: true, creator: visible };
+  }
+
+  update(id: string, patch: { enabled?: unknown; collection?: unknown }): void {
+    const clean: Partial<StoredCreator> = {};
+    if (typeof patch.enabled === 'boolean') clean.enabled = patch.enabled;
+    if (typeof patch.collection === 'string' && this.store.getSettings().collections.includes(patch.collection)) {
+      clean.collection = patch.collection;
+    }
+    this.patch(id, clean);
+  }
+
+  /** Stops following. Saved videos stay in the archive. */
+  remove(id: string): void {
+    this.store.saveCreators(this.store.getCreators().filter((c) => c.id !== id));
+    this.emit();
+  }
+
+  /** Checks one creator after any check already running. Resolves with the number of queued videos. */
+  check(id: string): Promise<number> {
+    if (this.checking.has(id)) return Promise.resolve(0);
+    this.checking.add(id);
+    this.emit();
+    const run = this.chain.then(() => this.runCheck(id));
+    this.chain = run.catch(() => {});
+    return run;
+  }
+
+  async checkAll(): Promise<void> {
+    await Promise.all(this.list().filter((c) => c.enabled).map((c) => this.check(c.id)));
+  }
+
+  private async runCheck(id: string): Promise<number> {
+    try {
+      const creator = this.store.getCreators().find((c) => c.id === id);
+      if (!creator || this.stopped) return 0;
+      this.lastTried.set(id, Date.now());
+      const settings = this.store.getSettings();
+      const firstCheck = creator.lastCheckedAt === null;
+      const pages: ProfileVideo[][] = [];
+      let displayName = '';
+      let failure: unknown = null;
+      for (const url of profileListUrls(creator)) {
+        try {
+          const listing = await this.lister.listProfile(url, CHECK_LIMIT, settings);
+          pages.push(listing.videos);
+          displayName ||= listing.displayName.replace(/ - (?:Shorts|Videos)$/, '');
+        } catch (err) {
+          // A channel without Shorts has no Shorts page; that is only a failure when nothing works.
+          failure = err;
+        }
+      }
+      const now = new Date().toISOString();
+      if (pages.length === 0) {
+        const status = statusFor(failure);
+        if (status === 'rate_limited') this.cooldowns.set(creator.platform, Date.now() + COOLDOWN_MS);
+        // A first check that failed stays "first", so the chosen older videos still come next time.
+        this.patch(id, { status, lastNewCount: 0, ...(firstCheck ? {} : { lastCheckedAt: now }) });
+        return 0;
+      }
+      // Newest of every tab first, so a backfill of 10 is not ten Shorts and no video.
+      const videos: ProfileVideo[] = [];
+      for (let i = 0; pages.some((p) => i < p.length); i += 1) {
+        for (const page of pages) if (page[i]) videos.push(page[i]);
+      }
+      // Unfollowed while the list was loading.
+      const current = this.store.getCreators().find((c) => c.id === id);
+      if (!current || this.stopped) return 0;
+      const fresh = pickNew(videos, new Set(current.seen), firstCheck, current.backfill);
+      // Oldest first into the queue, so the archive ends up in the order they were posted.
+      for (const video of [...fresh].reverse()) {
+        this.enqueue({ url: video.url, collection: current.collection, format: 'mp4', source: 'follow' });
+      }
+      const updated = this.patch(id, {
+        status: 'ok',
+        displayName: displayName || current.displayName,
+        lastCheckedAt: now,
+        lastNewCount: fresh.length,
+        savedCount: current.savedCount + fresh.length,
+        seen: Array.from(new Set([...videos.map((v) => v.id), ...current.seen])).slice(0, MAX_SEEN)
+      });
+      if (updated && fresh.length > 0) for (const cb of this.newListeners) cb(updated, fresh.length);
+      return fresh.length;
+    } finally {
+      this.checking.delete(id);
+      this.emit();
+    }
+  }
+
+  /** One scheduler step: checks the creator that has waited longest, if any is due. */
+  async tick(now: number = Date.now()): Promise<void> {
+    if (this.stopped || this.checking.size > 0) return;
+    const settings = this.store.getSettings();
+    if (!settings.syncEnabled || !this.canRun()) return;
+    const [next] = computeDue(now, this.list(), settings.syncIntervalHours, this.cooldowns, this.lastTried);
+    if (next) await this.check(next.id);
+  }
+
+  start(): void {
+    if (this.timer) return;
+    this.timer = setInterval(() => void this.tick().catch(() => {}), TICK_MS);
+    this.timer.unref?.();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+}

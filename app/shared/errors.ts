@@ -114,16 +114,18 @@ export function errorText(code: JobErrorCode, lang: 'tr' | 'en'): string {
   switch (code) {
     case 'engine_missing':
       return tr
-        ? "İndirme motoru kurulamadı. İnternet bağlantını kontrol edip Tekrar dene'ye bas; sorun sürerse Ayarlar › Motoru kur."
-        : "The download engine couldn't be installed. Check your internet connection and press Retry; if it keeps failing, use Settings › Install engine.";
+        ? "İndirme motoru kurulamadı. İnternet bağlantını kontrol edip Tekrar dene'ye bas; sorun sürerse Ayarlar › Hakkında'dan motoru yeniden kur."
+        : "The download engine couldn't be installed. Check your internet connection and press Retry; if it keeps failing, reinstall the engine in Settings › About.";
     case 'login_required':
       return tr
-        ? 'Bu gönderi yalnız giriş yapınca görünüyor. Ayarlar › Çerez dosyası (cookies.txt) ile hesabını ekleyebilirsin.'
-        : 'This post is only visible when logged in. Add your account in Settings › Cookies file (cookies.txt).';
+        ? "Bu gönderi yalnız giriş yapınca görünüyor. Gez'de hesabına giriş yap, sonra Tekrar dene'ye bas."
+        : 'This post is only visible when signed in. Sign in under Browse, then press Retry.';
     case 'no_video':
       return tr ? 'Bu gönderide video yok.' : 'No video found in this post.';
     case 'private':
-      return tr ? 'Bu gönderi gizli ya da yalnız takipçilere açık.' : 'This post is private or followers-only.';
+      return tr
+        ? "Bu gönderi gizli ya da yalnız takipçilere açık. Hesabın görebiliyorsa Gez'de giriş yapıp Tekrar dene'ye bas."
+        : 'This post is private or followers-only. If your account can see it, sign in under Browse and press Retry.';
     case 'offline':
       return tr
         ? "İnternete bağlanılamadı. Bağlantını kontrol edip Tekrar dene'ye bas."

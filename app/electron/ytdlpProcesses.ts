@@ -121,9 +121,18 @@ export class YtDlpProcesses {
   run(
     command: string,
     args: string[],
-    { timeoutMs, maxBuffer = 10 * 1024 * 1024, env }: { timeoutMs: number; maxBuffer?: number; env?: NodeJS.ProcessEnv }
+    {
+      timeoutMs,
+      maxBuffer = 10 * 1024 * 1024,
+      env,
+      signal
+    }: { timeoutMs: number; maxBuffer?: number; env?: NodeJS.ProcessEnv; signal?: AbortSignal }
   ): Promise<RunResult> {
     return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new Error('Cancelled'));
+        return;
+      }
       let child: ChildProcess;
       try {
         child = this.spawn(command, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -142,6 +151,7 @@ export class YtDlpProcesses {
         settled = true;
         clearTimeout(timer);
         if (giveUp) clearTimeout(giveUp);
+        signal?.removeEventListener('abort', onAbort);
         fn();
       };
       // Ends the run with `err`: kill the tree, and if it still has not closed after a while, reject anyway.
@@ -152,6 +162,8 @@ export class YtDlpProcesses {
         giveUp.unref?.();
         this.kill(child);
       };
+      const onAbort = () => abort(new Error('Cancelled'));
+      signal?.addEventListener('abort', onAbort, { once: true });
       const timer = setTimeout(() => abort(new Error(`yt-dlp timed out after ${Math.round(timeoutMs / 1000)} s`)), timeoutMs);
       child.stdout?.on('data', (chunk: Buffer) => {
         if (failure) return;

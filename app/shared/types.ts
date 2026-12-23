@@ -20,6 +20,11 @@ export interface CreatorRule {
   collection: string;
 }
 
+export type ThemeChoice = 'system' | 'light' | 'dark';
+
+/** Where a save came from. `follow` = a followed creator's new video, `browse` = the in-app browser. */
+export type SaveSource = 'app' | 'clipboard' | 'extension' | 'browse' | 'phone' | 'follow';
+
 export interface AppSettings {
   downloadRoot: string;
   organizationPreset: OrganizationPreset;
@@ -37,6 +42,12 @@ export interface AppSettings {
   quality: VideoQuality;
   bridgePort: number;
   language: 'tr' | 'en';
+  theme: ThemeChoice;
+  /** Check followed creators while the app runs. */
+  syncEnabled: boolean;
+  syncIntervalHours: number;
+  /** Let phones on the same network reach the archive. Off until the user turns it on. */
+  phoneEnabled: boolean;
 }
 
 export interface LibraryItem {
@@ -57,8 +68,12 @@ export interface LibraryItem {
   duration: number | null;
   thumbnailUrl: string | null;
   thumbnailPath?: string;
+  /** Pixel size of the local thumbnail, so the archive can lay out a row before the image loads. */
+  thumbWidth?: number;
+  thumbHeight?: number;
+  favorite?: boolean;
   downloadedAt: string;
-  source: 'app' | 'clipboard' | 'extension' | 'trim';
+  source: SaveSource | 'trim';
 }
 
 export type JobStatus =
@@ -68,7 +83,8 @@ export type JobStatus =
   | 'organizing'
   | 'completed'
   | 'duplicate'
-  | 'failed';
+  | 'failed'
+  | 'cancelled';
 
 export interface DownloadJob {
   id: string;
@@ -77,12 +93,17 @@ export interface DownloadJob {
   collection: string;
   format: DownloadFormat;
   tags: string[];
-  source: 'app' | 'clipboard' | 'extension';
+  source: SaveSource;
   status: JobStatus;
   progress: number;
+  /** Bytes per second and seconds left, only while downloading and only when yt-dlp knows them. */
+  speed?: number;
+  eta?: number;
   title?: string;
   creatorHandle?: string;
   filePath?: string;
+  /** The library item this job produced (or already had). */
+  itemId?: string;
   error?: string;
   /** What went wrong, so the window can show `error` in its current language (VC-068). */
   errorCode?: JobErrorCode;
@@ -106,6 +127,66 @@ export interface EnqueueRequest {
   collection?: string;
   format?: DownloadFormat;
   tags?: string[];
-  source?: 'app' | 'clipboard' | 'extension';
+  source?: SaveSource;
   force?: boolean;
+}
+
+export type CreatorPlatform = 'tiktok' | 'youtube';
+export type CreatorStatus = 'new' | 'ok' | 'needs_login' | 'rate_limited' | 'not_found' | 'error';
+
+export interface Creator {
+  id: string;
+  platform: CreatorPlatform;
+  handle: string;
+  displayName: string;
+  profileUrl: string;
+  collection: string;
+  enabled: boolean;
+  status: CreatorStatus;
+  lastCheckedAt: string | null;
+  createdAt: string;
+  /** How many older videos the first check may save. */
+  backfill: number;
+  /** Videos queued because of this follow, in total and by the last check. */
+  savedCount: number;
+  lastNewCount: number;
+  checking?: boolean;
+}
+
+export type ProfileProblem = 'not_a_profile' | 'unsupported_x' | 'unsupported_instagram' | 'unsupported_site' | 'already_followed';
+
+export type AddCreatorResult = { ok: true; creator: Creator } | { ok: false; problem: ProfileProblem };
+
+export type BrowseSite = 'x' | 'instagram' | 'tiktok';
+
+export interface BrowseState {
+  site: BrowseSite | null;
+  url: string;
+  title: string;
+  loading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  /** Sites with a signed-in session inside the app. */
+  signedIn: BrowseSite[];
+  error: string | null;
+}
+
+export interface PhoneDevice {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastSeenAt: string | null;
+}
+
+export interface PhoneState {
+  enabled: boolean;
+  running: boolean;
+  port: number | null;
+  /** Addresses a phone can use, best guess first. */
+  addresses: string[];
+  /** One-time code of the shown QR, and when it stops working. */
+  pairCode: string | null;
+  pairExpiresAt: string | null;
+  devices: PhoneDevice[];
+  error: string | null;
 }

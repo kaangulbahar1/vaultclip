@@ -4,12 +4,12 @@ import path from 'node:path';
 import { classifyError, errorText, JobErrorCode } from '../shared/errors';
 import { AppSettings, DownloadFormat, DownloadJob, EnqueueRequest, LibraryItem } from '../shared/types';
 import { cleanCollection, cleanFormat, cleanTags } from './guards';
-import type { DownloadEngine, VideoMetadata } from './engine';
+import { JobCancelledError, type DownloadEngine, type VideoMetadata } from './engine';
 import { buildOrganizedPath, detectPlatform, extractVideoKey, isSupportedSocialUrl } from './organizer';
 import { createProgressTracker, matchThumbnail } from './parse';
 import type { AppStore } from './store';
 import { AppQuittingError } from './ytdlpProcesses';
-import { thumbPathFor } from './thumbs';
+import { readJpegSize, thumbPathFor } from './thumbs';
 
 type Listener = () => void;
 type CompleteListener = (item: LibraryItem) => void;
@@ -120,6 +120,25 @@ function resolveCollectionByRules(
 }
 
 const ACTIVE_STATUSES = new Set(['queued', 'fetching_info', 'downloading', 'organizing']);
+const MAX_JOBS = 200;
+
+/** Keeps the list short by dropping the oldest finished rows; a waiting job is never dropped. */
+export function trimJobs(jobs: DownloadJob[], max = MAX_JOBS): DownloadJob[] {
+  let extra = jobs.length - max;
+  if (extra <= 0) return jobs;
+  const kept: DownloadJob[] = [];
+  for (let i = jobs.length - 1; i >= 0; i -= 1) {
+    if (extra > 0 && !ACTIVE_STATUSES.has(jobs[i].status)) extra -= 1;
+    else kept.push(jobs[i]);
+  }
+  return kept.reverse();
+}
+
+/** Lends a cookie file of the in-app session for one run; `release` deletes it. Null = not signed in. */
+export type SessionCookies = (platform: DownloadJob['platform']) => Promise<{ file: string; release: () => void } | null>;
+
+// Errors a signed-in session can fix. Everything else fails the same way with or without cookies.
+const LOGIN_CODES = new Set<JobErrorCode>(['login_required', 'private']);
 
 export class DownloadManager {
   private jobs: DownloadJob[] = [];
@@ -128,11 +147,14 @@ export class DownloadManager {
   private listeners = new Set<Listener>();
   private completeListeners = new Set<CompleteListener>();
   private stopped = false;
+  private readonly running = new Map<string, AbortController>();
+  private savedQueue = '';
 
   constructor(
     private readonly store: AppStore,
     private readonly engine: DownloadEngine,
-    private readonly thumbsDir: string
+    private readonly thumbsDir: string,
+    private readonly sessionCookies: SessionCookies = async () => null
   ) {}
 
   subscribe(listener: Listener): () => void {
@@ -150,9 +172,31 @@ export class DownloadManager {
   }
 
   private emit(): void {
+    this.saveQueue();
     for (const listener of this.listeners) {
       listener();
     }
+  }
+
+  // Waiting and running links survive a quit or a crash: they are written down whenever the set
+  // changes (not on every progress step) and queued again at the next start.
+  private saveQueue(): void {
+    if (this.stopped || typeof this.store.writeQueue !== 'function') return;
+    const queue = this.jobs
+      .filter((j) => ACTIVE_STATUSES.has(j.status))
+      .map((j) => ({ url: j.url, collection: j.collection, format: j.format, tags: j.tags, source: j.source, force: Boolean(j.force) }));
+    const key = JSON.stringify(queue);
+    if (key === this.savedQueue) return;
+    this.savedQueue = key;
+    this.store.writeQueue(queue);
+  }
+
+  /** Queues what was still waiting when the app last closed. */
+  resumeQueue(): number {
+    const queue = this.store.readQueue();
+    // Newest first in the file; enqueue puts each new job on top.
+    for (const req of [...queue].reverse()) this.enqueue(req);
+    return queue.length;
   }
 
   /** At quit (VC-065): no queued job starts any more. */
@@ -182,11 +226,20 @@ export class DownloadManager {
     this.emit();
   }
 
+  /** Stops a waiting or running job. Its staging folder is removed when the run ends. */
+  cancelJob(id: string): void {
+    const job = this.jobs.find((j) => j.id === id);
+    if (!job || !ACTIVE_STATUSES.has(job.status)) return;
+    const controller = this.running.get(id);
+    this.updateJob(id, { status: 'cancelled', speed: undefined, eta: undefined });
+    controller?.abort();
+  }
+
   retryJob(id: string): DownloadJob | null {
     const idx = this.jobs.findIndex((j) => j.id === id);
     if (idx === -1) return null;
     const oldJob = this.jobs[idx];
-    if (oldJob.status !== 'failed') return null;
+    if (oldJob.status !== 'failed' && oldJob.status !== 'cancelled') return null;
     this.jobs.splice(idx, 1);
     return this.enqueue({
       url: oldJob.url,
@@ -232,7 +285,7 @@ export class DownloadManager {
         errorCode: invalidCode,
         createdAt: new Date().toISOString()
       };
-      this.jobs = [failedJob, ...this.jobs].slice(0, 100);
+      this.jobs = trimJobs([failedJob, ...this.jobs]);
       this.emit();
       return failedJob;
     }
@@ -254,9 +307,10 @@ export class DownloadManager {
           title: existing.title,
           creatorHandle: existing.creatorHandle,
           filePath: existing.filePath,
+          itemId: existing.id,
           createdAt: new Date().toISOString()
         };
-        this.jobs = [dupJob, ...this.jobs].slice(0, 100);
+        this.jobs = trimJobs([dupJob, ...this.jobs]);
         this.emit();
         return dupJob;
       }
@@ -286,7 +340,7 @@ export class DownloadManager {
       createdAt: new Date().toISOString()
     };
 
-    this.jobs = [job, ...this.jobs].slice(0, 100);
+    this.jobs = trimJobs([job, ...this.jobs]);
     this.emit();
     this.processQueue();
     return job;
@@ -295,6 +349,8 @@ export class DownloadManager {
   private updateJob(id: string, patch: Partial<DownloadJob>): void {
     const idx = this.jobs.findIndex((j) => j.id === id);
     if (idx === -1) return;
+    // A cancelled job is over: late progress lines or the kill's own error must not revive it.
+    if (this.jobs[idx].status === 'cancelled') return;
     this.jobs[idx] = { ...this.jobs[idx], ...patch };
     this.emit();
   }
@@ -334,13 +390,31 @@ export class DownloadManager {
   private async runJob(job: DownloadJob): Promise<void> {
     const settings = this.store.getSettings();
     const stagingDir = path.join(settings.downloadRoot, '.tmp', job.id);
+    const controller = new AbortController();
+    this.running.set(job.id, controller);
+    let cookies: Awaited<ReturnType<SessionCookies>> = null;
+    // Public posts are always read without the user's account. Only when a post turns out to need a
+    // login, and the user signed in inside the app, the run is repeated with that session (D-049).
+    const withSession = async <T>(attempt: (cookiesFile?: string) => Promise<T>): Promise<T> => {
+      try {
+        return await attempt(cookies?.file);
+      } catch (err) {
+        if (cookies || controller.signal.aborted || this.stopped) throw err;
+        if (!LOGIN_CODES.has(classifyError(err instanceof Error ? err.message : String(err)))) throw err;
+        cookies = await this.sessionCookies(job.platform).catch(() => null);
+        if (!cookies) throw err;
+        return attempt(cookies.file);
+      }
+    };
 
     try {
       this.updateJob(job.id, { status: 'fetching_info', progress: 5 });
 
       let meta: VideoMetadata | null = null;
       try {
-        meta = await this.engine.fetchMetadata(job.url, settings);
+        meta = await withSession((cookiesFile) =>
+          this.engine.fetchMetadata(job.url, settings, { signal: controller.signal, cookiesFile })
+        );
         this.updateJob(job.id, {
           title: meta.title,
           creatorHandle: meta.creatorHandle
@@ -348,6 +422,10 @@ export class DownloadManager {
       } catch (err) {
         // The app is quitting: no direct-download fallback (VC-065).
         if (err instanceof AppQuittingError || this.stopped) throw err;
+        if (controller.signal.aborted) throw new JobCancelledError();
+        // A post that needs a login or has no video fails the same way when downloaded directly.
+        const code = classifyError(err instanceof Error ? err.message : String(err));
+        if (LOGIN_CODES.has(code) || code === 'no_video') throw err;
         // Fallback to direct download if metadata pre-fetch fails
       }
 
@@ -362,7 +440,8 @@ export class DownloadManager {
             progress: 100,
             title: existing.title,
             creatorHandle: existing.creatorHandle,
-            filePath: existing.filePath
+            filePath: existing.filePath,
+            itemId: existing.id
           });
           return;
         }
@@ -371,14 +450,30 @@ export class DownloadManager {
       this.updateJob(job.id, { status: 'downloading', progress: 10 });
       const track = createProgressTracker();
       let shownProgress = 10;
-      const result = await this.engine.downloadToDir(job.url, stagingDir, job.format, settings, (pct) => {
-        const mapped = 10 + Math.round(track(pct) * 0.8);
-        if (mapped <= shownProgress) return;
-        shownProgress = mapped;
-        this.updateJob(job.id, { progress: mapped });
-      });
+      let lastRateAt = 0;
+      const result = await withSession((cookiesFile) =>
+        this.engine.downloadToDir(
+          job.url,
+          stagingDir,
+          job.format,
+          settings,
+          (pct, info) => {
+            const mapped = Math.max(shownProgress, 10 + Math.round(track(pct) * 0.8));
+            // The rate line changes many times a second; twice a second is enough to read.
+            const now = Date.now();
+            const showRate = info !== undefined && now - lastRateAt >= 500;
+            if (mapped === shownProgress && !showRate) return;
+            shownProgress = mapped;
+            if (showRate) lastRateAt = now;
+            this.updateJob(job.id, showRate ? { progress: mapped, speed: info.speed, eta: info.eta } : { progress: mapped });
+          },
+          { signal: controller.signal, cookiesFile }
+        )
+      );
+      // Cancelled in the moment the download finished: keep nothing.
+      if (controller.signal.aborted) throw new JobCancelledError();
 
-      this.updateJob(job.id, { status: 'organizing', progress: 95 });
+      this.updateJob(job.id, { status: 'organizing', progress: 95, speed: undefined, eta: undefined });
 
       const creatorHandle = meta?.creatorHandle || `${job.platform}_user`;
       const creatorName = meta?.creatorName || creatorHandle;
@@ -456,6 +551,11 @@ export class DownloadManager {
 
         if (thumbnailPath) {
           item.thumbnailPath = thumbnailPath;
+          const size = readJpegSize(thumbnailPath);
+          if (size) {
+            item.thumbWidth = size.width;
+            item.thumbHeight = size.height;
+          }
         }
 
         this.store.addLibraryItem(item);
@@ -468,22 +568,29 @@ export class DownloadManager {
           progress: 100,
           title: lastItem.title,
           creatorHandle: lastItem.creatorHandle,
-          filePath: lastItem.filePath
+          filePath: lastItem.filePath,
+          itemId: lastItem.id
         });
         for (const cb of this.completeListeners) {
           cb(lastItem);
         }
       }
     } catch (err: unknown) {
+      if (controller.signal.aborted) return;
       const rawMessage = err instanceof Error ? err.message : String(err);
       const code = classifyError(rawMessage);
       this.updateJob(job.id, {
         status: 'failed',
+        speed: undefined,
+        eta: undefined,
         error: errorText(code, this.store.getSettings().language),
         errorCode: code,
         errorDetail: errorDetail(rawMessage)
       });
     } finally {
+      this.running.delete(job.id);
+      // `let` assigned inside a closure: TypeScript cannot see that it may be set here.
+      (cookies as Awaited<ReturnType<SessionCookies>>)?.release();
       try {
         fs.rmSync(stagingDir, { recursive: true, force: true });
       } catch {
