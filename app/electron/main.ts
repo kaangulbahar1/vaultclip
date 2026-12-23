@@ -273,6 +273,7 @@ function start(): void {
     stateFile: path.join(app.getPath('userData'), 'phones.json'),
     webDir: path.join(__dirname, '..', '..', 'dist', 'phone'),
     version: readAppVersion(),
+    host: testHook('PHONE_HOST'),
     onChange: (state) => send('phone:changed', state),
     onLibraryChange: broadcastLibrary
   });

@@ -188,6 +188,8 @@ export interface PhoneState {
   pairCode: string | null;
   pairExpiresAt: string | null;
   devices: PhoneDevice[];
+  /** This computer's firewall turns connections away, so no phone can get in. */
+  blocked: boolean;
   error: string | null;
 }
 

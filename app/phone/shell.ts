@@ -1,0 +1,47 @@
+// The iOS and Android apps show this same page and add what a page cannot do: the share sheet and saving
+// into the photo library. They are told things by message and answer through window.vaultclipShell.
+
+type Message =
+  | { type: 'paired'; token: string; hosts: string[] }
+  | { type: 'left' }
+  | { type: 'save'; id: string; name: string; format: string };
+
+interface ShellWindow extends Window {
+  webkit?: { messageHandlers?: { vaultclip?: { postMessage(message: Message): void } } };
+  VaultClipAndroid?: { post(message: string): void };
+  vaultclipShell?: { saved(id: string, ok: boolean): void };
+}
+
+const w = window as unknown as ShellWindow;
+const waiting = new Map<string, (ok: boolean) => void>();
+
+export const inShell = (): boolean => Boolean(w.webkit?.messageHandlers?.vaultclip || w.VaultClipAndroid);
+
+export function tell(message: Message): void {
+  if (w.webkit?.messageHandlers?.vaultclip) w.webkit.messageHandlers.vaultclip.postMessage(message);
+  else w.VaultClipAndroid?.post(JSON.stringify(message));
+}
+
+w.vaultclipShell = {
+  saved(id, ok) {
+    waiting.get(id)?.(ok);
+    waiting.delete(id);
+  }
+};
+
+/** Puts a clip into the phone: the app saves it to the photo library, a browser downloads it. */
+export function saveToPhone(id: string, name: string, format: string): Promise<boolean> {
+  if (inShell()) {
+    return new Promise((resolve) => {
+      waiting.set(id, resolve);
+      tell({ type: 'save', id, name, format });
+    });
+  }
+  const link = document.createElement('a');
+  link.href = `/api/media/${id}?download`;
+  link.download = '';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  return Promise.resolve(true);
+}

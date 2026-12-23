@@ -99,6 +99,10 @@ async function main() {
   const macIcon = await renderSvgToDataUrl(win.webContents, 'build/icon-mac.svg', 1024);
   writeOutput('build/icon-mac.png', dataUrlToBuffer(macIcon));
 
+  // Phones round the corners themselves: a full square, no transparency.
+  writeOutput('phone/public/phone-icon.png', dataUrlToBuffer(await renderSvgToDataUrl(win.webContents, 'build/icon-phone.svg', 512)));
+  writeOutput('../mobile/ios/VaultClip/Assets.xcassets/AppIcon.appiconset/icon-1024.png', dataUrlToBuffer(await renderSvgToDataUrl(win.webContents, 'build/icon-phone.svg', 1024)));
+
   const extension16 = pngBySize.get(16);
   const extension32 = pngBySize.get(32);
   const extension48 = pngBySize.get(48);

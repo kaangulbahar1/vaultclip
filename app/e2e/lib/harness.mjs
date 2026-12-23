@@ -12,7 +12,7 @@ export const repoRoot = path.resolve(here, '..', '..', '..');
 export const appDir = path.join(repoRoot, 'app');
 const isWindows = process.platform === 'win32';
 export const ffmpegPath = path.join(appDir, 'node_modules', 'ffmpeg-static', isWindows ? 'ffmpeg.exe' : 'ffmpeg');
-// A Chromium that still accepts --load-extension: Edge on Windows; elsewhere name one (branded Chrome refuses).
+// Edge on Windows, Chrome elsewhere; VAULTCLIP_CHROMIUM names another one.
 export const browserPath =
   process.env.VAULTCLIP_CHROMIUM ||
   (isWindows
@@ -626,10 +626,10 @@ export async function waitJob(cdp, url, { timeoutMs = 300000 } = {}) {
   );
 }
 
-// lang: the browser UI language, which the extension's texts follow (chrome.i18n, VC-002).
 /**
- * A headless Chrome or Edge with its own profile and the unpacked extension. Current browsers ignore
- * --load-extension, so it is loaded over the debugging pipe; the tests then use the usual port.
+ * A headless Chrome or Edge with its own profile and, if asked, the unpacked extension. Current browsers
+ * ignore --load-extension, so it is loaded over the debugging pipe; the tests then use the usual port.
+ * lang: the browser's own language, which the extension and the phone page follow.
  */
 export async function startBrowser({ extensionDir, profileDir, port, lang = 'tr' }) {
   fs.mkdirSync(profileDir, { recursive: true });
@@ -667,10 +667,30 @@ export async function startBrowser({ extensionDir, profileDir, port, lang = 'tr'
     setTimeout(() => reject(new Error('tarayıcı eklentiyi yüklemedi (30 sn)')), 30000).unref();
   });
   proc.stdio[3].on('error', () => {});
+  if (!extensionDir) {
+    answer.catch(() => {});
+    return { proc, port, extensionId: null };
+  }
   proc.stdio[3].write(`${JSON.stringify({ id: 1, method: 'Extensions.loadUnpacked', params: { path: extensionDir } })}\0`);
   const { result, error } = await answer;
   if (error) throw new Error(`Eklenti yüklenemedi: ${error.message}`);
   return { proc, port, extensionId: result.id };
+}
+
+/** A tab that looks and feels like a phone: small screen, touch, a phone's user agent. */
+export async function openPhoneTab(port, url, { width = 390, height = 844, scale = 2, dark = false, lang = 'tr' } = {}) {
+  await waitFor(() => fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.ok), { label: 'tarayıcı hazır olmalı', intervalMs: 100 });
+  const cdp = await openTab(port, 'about:blank');
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: true });
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await cdp.send('Emulation.setUserAgentOverride', {
+    userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 9 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36',
+    acceptLanguage: lang
+  });
+  await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] });
+  await cdp.send('Page.enable');
+  await cdp.send('Page.navigate', { url });
+  return cdp;
 }
 
 export async function openTab(port, url) {

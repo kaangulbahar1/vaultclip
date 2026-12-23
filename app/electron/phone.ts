@@ -20,6 +20,7 @@ const CODE_LENGTH = 8;
 const MAX_WRONG_CODES = 10;
 const COOKIE = 'vaultclip';
 const PAGE = 60;
+const KNOCK_MS = 2_500;
 
 interface StoredDevice extends PhoneDevice {
   tokenHash: string;
@@ -45,6 +46,8 @@ export interface PhoneOptions {
   onChange: (state: PhoneState) => void;
   onLibraryChange: () => void;
   ports?: number[];
+  /** Listen on this address only (tests); all of the computer's addresses otherwise. */
+  host?: string;
   now?: () => number;
 }
 
@@ -122,6 +125,8 @@ export class PhoneServer {
   private server: http.Server | null = null;
   private port: number | null = null;
   private error: string | null = null;
+  private blocked = false;
+  private knocking: NodeJS.Timeout | null = null;
   private devices: StoredDevice[];
   private code: { text: string; expiresAt: number; wrong: number } | null = null;
   private readonly pairLimiter = new RateLimiter(10, 60_000);
@@ -158,12 +163,48 @@ export class PhoneServer {
       enabled: this.server !== null,
       running: this.port !== null,
       port: this.port,
-      addresses: this.port === null ? [] : lanAddresses(),
+      addresses: this.addresses(),
       pairCode: code?.text ?? null,
       pairExpiresAt: code ? new Date(code.expiresAt).toISOString() : null,
       devices: this.devices.map(({ tokenHash: _hash, ...device }) => device),
+      blocked: this.blocked,
       error: this.error
     };
+  }
+
+  private addresses(): string[] {
+    if (this.port === null) return [];
+    return this.options.host ? [this.options.host] : lanAddresses();
+  }
+
+  /**
+   * Knocks on this computer's own network address. A firewall that waits for the user's permission (macOS)
+   * lets nothing through and says nothing, so without this the phone would just spin.
+   */
+  private knock(): void {
+    if (this.knocking) clearTimeout(this.knocking);
+    this.knocking = null;
+    const host = this.addresses()[0];
+    const server = this.server;
+    if (!host || !server || this.port === null) return;
+    const settle = (blocked: boolean) => {
+      if (this.server !== server) return;
+      if (blocked !== this.blocked) {
+        this.blocked = blocked;
+        this.changed();
+      }
+      if (blocked) this.knocking = setTimeout(() => this.knock(), 3_000).unref();
+    };
+    const req = http.get({ host, port: this.port, path: '/', timeout: KNOCK_MS, agent: false }, (res) => {
+      res.resume();
+      settle(false);
+    });
+    req.on('timeout', () => {
+      req.destroy();
+      settle(true);
+    });
+    // Refused or unreachable: the network changed, which is not the firewall.
+    req.on('error', () => {});
   }
 
   private changed(): void {
@@ -173,6 +214,7 @@ export class PhoneServer {
   start(): Promise<PhoneState> {
     if (this.server) return Promise.resolve(this.state());
     const ports = this.options.ports ?? PHONE_PORTS;
+    const host = this.options.host ?? '0.0.0.0';
     let index = 0;
     this.error = null;
     const server = http.createServer((req, res) => {
@@ -189,7 +231,7 @@ export class PhoneServer {
       server.on('error', (err: NodeJS.ErrnoException) => {
         if (this.port === null && (err.code === 'EADDRINUSE' || err.code === 'EACCES') && index + 1 < ports.length) {
           index += 1;
-          server.listen(ports[index], '0.0.0.0');
+          server.listen(ports[index], host);
           return;
         }
         this.error = err.code ?? err.message;
@@ -201,16 +243,20 @@ export class PhoneServer {
       server.on('listening', () => {
         const address = server.address();
         this.port = address && typeof address === 'object' ? address.port : ports[index];
+        this.knock();
         this.changed();
         resolve(this.state());
       });
-      server.listen(ports[0], '0.0.0.0');
+      server.listen(ports[0], host);
     });
   }
 
   stop(): void {
     this.code = null;
     this.port = null;
+    this.blocked = false;
+    if (this.knocking) clearTimeout(this.knocking);
+    this.knocking = null;
     const server = this.server;
     this.server = null;
     server?.close();
@@ -222,6 +268,7 @@ export class PhoneServer {
   newCode(): PhoneState {
     const text = Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)]).join('');
     this.code = { text, expiresAt: this.now() + CODE_TTL_MS, wrong: 0 };
+    this.knock();
     this.changed();
     return this.state();
   }
@@ -316,8 +363,15 @@ export class PhoneServer {
       res.setHeader('Set-Cookie', `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`);
       this.changed();
       // The phone apps keep the token themselves (their share sheet has no cookies).
-      this.json(res, 200, { ok: true, token });
+      this.json(res, 200, { ok: true, token, hosts: this.hosts() });
     });
+  }
+
+  /** Every address this computer answers to. Routers hand out new numbers; the .local name stays. */
+  private hosts(): string[] {
+    const name = os.hostname().replace(/\.local$/i, '');
+    const local = /^[a-z0-9-]{1,63}$/i.test(name) ? [`${name.toLowerCase()}.local`] : [];
+    return [...this.addresses(), ...local].map((host) => `${host}:${this.port}`);
   }
 
   private api(req: http.IncomingMessage, res: http.ServerResponse, url: URL, device: StoredDevice): void {
@@ -349,7 +403,8 @@ export class PhoneServer {
         version: this.options.version,
         language: settings.language,
         device: device.name,
-        collections: settings.collections
+        collections: settings.collections,
+        hosts: this.hosts()
       });
       return;
     }
@@ -376,6 +431,13 @@ export class PhoneServer {
         if (updated) this.options.onLibraryChange();
         this.json(res, updated ? 200 : 404, { ok: Boolean(updated) });
       });
+      return;
+    }
+    // A phone app opens the page with the token it kept and trades it for the page's cookie.
+    if (req.method === 'POST' && url.pathname === '/api/session') {
+      const token = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.authorization ?? '')?.[1];
+      if (token) res.setHeader('Set-Cookie', `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`);
+      this.json(res, token ? 200 : 400, { ok: Boolean(token) });
       return;
     }
     if (req.method === 'POST' && url.pathname === '/api/leave') {

@@ -106,6 +106,18 @@ describe('phone server', () => {
     for (const bad of ['192.168.1.20:1', 'evil.example:47830', 'a.local.evil.example:47830', undefined, '192.168.1.20']) expect(isLanHost(bad, 47830), String(bad)).toBe(false);
   });
 
+  it('trades the token a phone app kept for the cookie of its page', async () => {
+    const kept = await pair();
+    const { hosts } = (await (await fetch(`${base}/api/me`, { headers: kept })).json()) as { hosts: string[] };
+    expect(hosts.every((h) => h.endsWith(`:${phone.state().port}`))).toBe(true);
+    const res = await fetch(`${base}/api/session`, { method: 'POST', headers: kept });
+    expect(res.status).toBe(200);
+    const cookie = res.headers.get('set-cookie')!;
+    expect(cookie).toMatch(/HttpOnly; SameSite=Strict/);
+    expect((await fetch(`${base}/api/me`, { headers: { Cookie: cookie.split(';')[0] } })).status).toBe(200);
+    expect((await fetch(`${base}/api/session`, { method: 'POST', headers: { Authorization: `Bearer ${'0'.repeat(64)}` } })).status).toBe(401);
+  });
+
   it('uses a code once, for ten minutes, for ten wrong tries', async () => {
     const { pairCode } = phone.newCode();
     expect(pairCode).toMatch(/^[A-HJKMNP-Z2-9]{8}$/);

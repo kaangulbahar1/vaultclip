@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Cdp, cleanupProfile, launchApp, makeTempProfile, screenshot, stopApp } from './lib/harness.mjs';
+import { Cdp, cleanupProfile, launchApp, makeTempProfile, openPhoneTab, screenshot, startBrowser, stopApp, stopBrowser, waitFor } from './lib/harness.mjs';
 import { ensureDemoClips, seedDemo } from './lib/demo.mjs';
 import { Ui } from './lib/ui.mjs';
 
@@ -18,12 +18,49 @@ const clips = ensureDemoClips(process.env.VAULTCLIP_DEMO_CLIPS || path.join(os.t
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 fs.mkdirSync(out, { recursive: true });
 
+/** The phone page, paired with the running app, in a phone-sized browser. */
+async function mobile(ui, profile, lang, theme) {
+  await ui.click('$nav-phone');
+  if ((await ui.count('$phone-code')) === 0) await ui.click('$phone-switch');
+  await ui.wait('$phone-code');
+  const code = await ui.text('$phone-code');
+  const address = (await ui.attr('$qr', 'data-text')).split('#')[0];
+  const browser = await startBrowser({ profileDir: path.join(profile.root, 'browser'), port: ++port, lang });
+  try {
+    const cdp = await openPhoneTab(browser.port, address, { scale: 3, dark: theme === 'dark', lang });
+    const page = new Ui(cdp);
+    const shot = async (name) => {
+      await pause(900);
+      const file = path.join(out, `mobile-${name}-${lang}-${theme}.png`);
+      await screenshot(cdp, file);
+      console.log(file);
+    };
+    await page.wait('$connect');
+    await shot('connect');
+    await page.fill('#code', code);
+    await page.click('$connect-button');
+    await page.wait('$tile');
+    await waitFor(() => page.run(() => [...document.images].every((i) => i.complete)), { label: 'resimler' });
+    await shot('archive');
+    await page.click('$tile[data-id=demo-sea]');
+    await page.wait('$feed-video');
+    await pause(1500);
+    await shot('feed');
+    await page.click('$feed-close');
+    await page.click('$tab-send');
+    await shot('send');
+    cdp.close();
+  } finally {
+    await stopBrowser(browser);
+  }
+}
+
 let port = 39700;
 for (const lang of option('lang', 'tr').split(',')) {
   for (const theme of option('theme', 'light').split(',')) {
     const profile = makeTempProfile('screens', { theme });
     seedDemo(profile, clips, { lang });
-    const app = launchApp({ userData: profile.userData, cdpPort: ++port, offline: true });
+    const app = launchApp({ userData: profile.userData, cdpPort: ++port, offline: true, env: { VAULTCLIP_TEST_PHONE_HOST: '127.0.0.1' } });
     try {
       const cdp = await Cdp.connectPage(port, (t) => t.type === 'page' && t.url.includes('index.html'));
       const ui = new Ui(cdp);
@@ -47,9 +84,14 @@ for (const lang of option('lang', 'tr').split(',')) {
       for (const view of ['downloads', 'browse', 'follow', 'phone', 'settings']) {
         if (!wanted(view)) continue;
         await ui.click(`$nav-${view}`);
-        if (view === 'phone') await ui.click('$phone-switch');
+        if (view === 'phone') {
+          await ui.click('$phone-switch');
+          await ui.wait('$phone-address');
+          await ui.run(() => (document.querySelector('[data-testid=phone-address]').textContent = '192.168.1.24:47830'));
+        }
         await shot(view);
       }
+      if (wanted('mobile')) await mobile(ui, profile, lang, theme);
       cdp.close();
     } finally {
       await stopApp(app.proc);

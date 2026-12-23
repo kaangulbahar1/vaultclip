@@ -57,6 +57,7 @@ export function PhoneView() {
       )}
       {phone.enabled && phone.error && <p className="form-problem" role="alert">{t.phoneError}</p>}
       {phone.running && phone.addresses.length === 0 && <p className="form-problem">{t.phoneNoNetwork}</p>}
+      {phone.running && phone.blocked && <p className="form-problem" role="alert" data-testid="phone-blocked">{t.phoneBlocked}</p>}
       {showCode && (
         <div className="pair" data-testid="pair">
           {phone.pairCode && left > 0 ? (

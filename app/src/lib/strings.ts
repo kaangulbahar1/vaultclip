@@ -200,6 +200,7 @@ const tr = {
   phoneNetwork: 'Ev ağında kullan. Kafe ve otel gibi ortak ağlarda kapat.',
   phoneNoNetwork: 'Bu bilgisayar bir ağa bağlı değil.',
   phoneError: 'Bağlantı açılamadı. Bilgisayarı yeniden başlatıp tekrar dene.',
+  phoneBlocked: 'Bu bilgisayarın güvenlik duvarı telefonları içeri almıyor. Bir izin sorusu çıktıysa izin ver. Çıkmadıysa sistem ayarlarındaki güvenlik duvarından VaultClip’e izin ver.',
   phoneAddress: 'Adres',
 
   // settings
@@ -469,6 +470,7 @@ const en: Strings = {
   phoneNetwork: 'Use it at home. Turn it off on shared networks such as cafés and hotels.',
   phoneNoNetwork: 'This computer isn’t connected to a network.',
   phoneError: 'Phone access didn’t start. Restart the computer and try again.',
+  phoneBlocked: 'This computer’s firewall is turning phones away. If it asked for permission, allow it. If it didn’t, allow VaultClip under Firewall in the system settings.',
   phoneAddress: 'Address',
 
   general: 'General',
