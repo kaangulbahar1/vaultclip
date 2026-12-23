@@ -287,3 +287,6 @@ It was a small card over a dimmed background. iOS shows a share extension as a p
 
 ## D-060 · 2026-12-23 · Awake while it works
 While a download runs, the app asks the system not to sleep (the screen still may turn off). On the Mac it also opts out of App Nap (`NSAppSleepDisabled`): with its window closed it still answers the extension and the phone, and macOS slows down an app it believes idle. **Not done:** keeping the computer awake whenever phone access is on. That would drain a laptop for something used a few minutes a day; the phone says that the computer is asleep instead.
+
+## D-061 · 2026-12-23 · The workflow files stay as they are in 2.0
+The finished change to `ci.yml` (macOS, a step for each offline suite) could not be pushed: GitHub refuses workflow changes from a sign-in without the `workflow` scope, and granting it is up to the account's owner. So it waits as VC-077, and `smoke.e2e.mjs`, which CI already calls, brings the phone, site and extension suites along on Windows.

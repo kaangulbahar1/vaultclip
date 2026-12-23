@@ -677,3 +677,7 @@ describe('Lisans', { skip: packaged }, () => {
     await ui.wait('$phone-switch');
   });
 });
+
+// The pull request workflow calls this file; there it brings the other offline suites along, so the phone
+// page, the website and the extension are tested on Windows too (steps of their own: backlog VC-077).
+if (process.env.CI && !packaged) for (const suite of ['phone', 'site', 'extension']) await import(`./${suite}.e2e.mjs`);

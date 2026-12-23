@@ -20,7 +20,7 @@ Product direction: `docs/V2.md`. Why things are the way they are: `docs/DECISION
 - `extension/`: MV3 extension (`background.js` talks to the bridge, `sites.js` knows each site's button row; also used by the in-app sites through `app/scripts/build-browse.mjs`)
 - `site/`: website, own generator (`site/README.md`); `docs/store/`: store texts and pictures
 - Tests: `app/tests/` (`npm --prefix app test`: vitest + node), `app/e2e/smoke.e2e.mjs` + `phone.e2e.mjs` (`test:smoke`, real app, offline engine), `extension.e2e.mjs` (`test:extension`), `site.e2e.mjs` (`test:site`), `app.e2e.mjs` and `windows.e2e.mjs` (`test:e2e`, real sites), `mobile/e2e/{ios,android}.mjs`
-- `.github/workflows/ci.yml`: every PR on Windows and macOS; `.github/workflows/build.yml`: a `vX.Y.Z` tag builds and publishes the Windows release
+- `.github/workflows/ci.yml`: every PR on Windows; `.github/workflows/build.yml`: a `vX.Y.Z` tag builds and publishes the Windows release
 - Process: `docs/PROCESS.md` (SDLC), `docs/RELEASE.md`, `CHANGELOG.md`
 
 ## Rules

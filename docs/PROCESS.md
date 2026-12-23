@@ -21,7 +21,7 @@ Roles: **Hermes** is the PM/product owner. Coding agents are the developers. A *
 - **Code review**: before merge an independent reviewer checks correctness, security, readability and scope creep:
   `codex exec "review the diff of branch <branch> vs main: correctness, security, scope, dead code; list findings"`.
   Fix the findings (or record why not in the PR) before merging. Merge with a merge commit.
-- **CI** (`.github/workflows/ci.yml`) runs on every PR and must be green: lint, typecheck, unit tests, build, and the offline e2e suites (smoke, phone, site, extension) on Windows and macOS.
+- **CI** (`.github/workflows/ci.yml`) runs on every PR and must be green: lint, typecheck, unit tests, build, and the offline e2e suites (smoke, which brings phone, site and extension along on CI) on Windows. macOS joins with VC-077; until then the same suites run on a Mac before a release.
 
 ## 3. Hardening sprint (every 3rd sprint, or before a big release)
 - **Cleanup**: dead code, unused files and dependencies, debug leftovers (`console.log`), commented-out blocks; consistent naming.
