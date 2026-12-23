@@ -32,7 +32,7 @@ export default tseslint.config(
   {
     // Functions handed to a page through CDP run there, not in Node.
     files: ['app/e2e/**/*.mjs'],
-    languageOptions: { globals: { ...globals.node, ...globals.browser } }
+    languageOptions: { globals: { ...globals.node, ...globals.browser, chrome: 'readonly' } }
   },
   {
     files: ['app/src/**/*.{ts,tsx}'],

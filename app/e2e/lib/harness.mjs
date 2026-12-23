@@ -13,12 +13,13 @@ export const appDir = path.join(repoRoot, 'app');
 const isWindows = process.platform === 'win32';
 export const ffmpegPath = path.join(appDir, 'node_modules', 'ffmpeg-static', isWindows ? 'ffmpeg.exe' : 'ffmpeg');
 // A Chromium that still accepts --load-extension: Edge on Windows; elsewhere name one (branded Chrome refuses).
-export const edgePath =
-  process.env.VAULTCLIP_CHROMIUM || (isWindows ? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' : '');
-
-const BRIDGE_PORTS = [47821, 38421, 29421];
-// The bridge only answers extension origins (chunk 01); tests call it the way the extension does.
-export const EXTENSION_ORIGIN_HEADERS = { Origin: 'chrome-extension://vaultclip-e2e' };
+export const browserPath =
+  process.env.VAULTCLIP_CHROMIUM ||
+  (isWindows
+    ? path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft', 'Edge', 'Application', 'msedge.exe')
+    : process.platform === 'darwin'
+      ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+      : '/usr/bin/google-chrome');
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function spawnLogged(exe, args, extraEnv) {
@@ -362,9 +363,10 @@ export async function stopApp(proc, { closeWindow = null, finalWaitMs = 30000 } 
   throw new Error(`Süreç durdurulamadı (pid ${proc.pid}). ${detail}`);
 }
 
-// Stops a headless Edge started by startEdge: asks it to close over CDP (Browser.close, a normal
+// Stops a browser started by startBrowser: asks it to close over CDP (Browser.close, a normal
 // shutdown that ends all its processes), then falls back to stopApp's tree kill.
-export async function stopEdge(edge, port) {
+export async function stopBrowser(edge) {
+  const port = edge?.port;
   if (!edge || !edge.proc || edge.proc.exitCode !== null) return;
   const exited = new Promise((resolve) => edge.proc.once('exit', () => resolve(true)));
   try {
@@ -381,33 +383,6 @@ export async function stopEdge(edge, port) {
     // CDP not reachable: kill below
   }
   await stopApp(edge.proc, { finalWaitMs: 120000 });
-}
-
-export async function findBridge(timeoutMs = 60000) {
-  const deadline = Date.now() + timeoutMs;
-  let lastError = '';
-  while (Date.now() < deadline) {
-    for (const port of BRIDGE_PORTS) {
-      try {
-        const res = await fetch(`http://127.0.0.1:${port}/health`, {
-          headers: EXTENSION_ORIGIN_HEADERS,
-          signal: AbortSignal.timeout(1000)
-        });
-        if (!res.ok) continue;
-        const health = await res.json();
-        if (health && health.app === 'VaultClip') {
-          return { base: `http://127.0.0.1:${port}`, health };
-        }
-      } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
-      }
-    }
-    if (Date.now() >= deadline) break;
-    await delay(300);
-  }
-  throw new Error(
-    `VaultClip köprüsü bulunamadı (${BRIDGE_PORTS.join(', ')}). Son hata: ${lastError || 'yok'}`
-  );
 }
 
 export async function waitFor(fn, { timeoutMs = 30000, intervalMs = 250, label = 'koşul' } = {}) {
@@ -652,73 +627,50 @@ export async function waitJob(cdp, url, { timeoutMs = 300000 } = {}) {
 }
 
 // lang: the browser UI language, which the extension's texts follow (chrome.i18n, VC-002).
-export function startEdge({ extensionDir, profileDir, port, lang = 'tr' }) {
+/**
+ * A headless Chrome or Edge with its own profile and the unpacked extension. Current browsers ignore
+ * --load-extension, so it is loaded over the debugging pipe; the tests then use the usual port.
+ */
+export async function startBrowser({ extensionDir, profileDir, port, lang = 'tr' }) {
   fs.mkdirSync(profileDir, { recursive: true });
   const args = [
     '--headless=new',
     `--lang=${lang}`,
     `--remote-debugging-port=${port}`,
+    '--remote-debugging-pipe',
+    '--enable-unsafe-extension-debugging',
     `--user-data-dir=${profileDir}`,
     '--no-first-run',
+    '--no-default-browser-check',
     // Background services (component updates, sync, telemetry) made a headless Edge take 40-50 s to
     // exit; the tests need none of them.
     '--disable-background-networking',
     '--disable-component-update',
     '--disable-sync',
-    '--no-default-browser-check',
     '--window-size=1280,900',
-    '--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0',
-    `--disable-extensions-except=${extensionDir}`,
-    `--load-extension=${extensionDir}`,
     'about:blank'
   ];
-  return spawnLogged(edgePath, args, tempEnvFor(profileDir) || undefined);
-}
-
-export async function findExtensionId(port) {
-  return waitFor(
-    async () => {
-      let list;
-      try {
-        const res = await fetch(`http://127.0.0.1:${port}/json/list`, {
-          signal: AbortSignal.timeout(1000)
-        });
-        if (!res.ok) return null;
-        list = await res.json();
-      } catch {
-        return null;
-      }
-      if (!Array.isArray(list)) return null;
-      const workers = list.filter(
-        (t) =>
-          t &&
-          t.type === 'service_worker' &&
-          typeof t.url === 'string' &&
-          t.url.startsWith('chrome-extension://')
-      );
-      for (const worker of workers) {
-        const match = worker.url.match(/^chrome-extension:\/\/([^/]+)\//);
-        if (!match || !worker.webSocketDebuggerUrl) continue;
-        let cdp = null;
-        try {
-          cdp = await Cdp.connectUrl(worker.webSocketDebuggerUrl);
-          const name = await cdp.evaluate(
-            // The manifest name is a __MSG_extName__ key since the extension is localized (VC-002).
-            `chrome.i18n.getMessage('extName') || chrome.runtime.getManifest().name`
-          );
-          if (typeof name === 'string' && name.startsWith('VaultClip')) {
-            return match[1];
-          }
-        } catch {
-          // başka bir servis çalışanı ya da geçici hata; sıradakini dene
-        } finally {
-          if (cdp) cdp.close();
-        }
-      }
-      return null;
-    },
-    { timeoutMs: 30000, intervalMs: 500, label: 'VaultClip eklenti servis çalışanı' }
-  );
+  const proc = spawn(browserPath, args, {
+    // macOS takes the interface language from the user's settings; this overrides it for one process.
+    env: { ...process.env, ...(tempEnvFor(profileDir) || {}), LANGUAGE: lang },
+    stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
+    windowsHide: true
+  });
+  const answer = new Promise((resolve, reject) => {
+    let text = '';
+    proc.stdio[4].on('data', (chunk) => {
+      text += chunk.toString('utf-8');
+      const end = text.indexOf('\0');
+      if (end >= 0) resolve(JSON.parse(text.slice(0, end)));
+    });
+    proc.once('exit', (code) => reject(new Error(`tarayıcı kapandı (${code})`)));
+    setTimeout(() => reject(new Error('tarayıcı eklentiyi yüklemedi (30 sn)')), 30000).unref();
+  });
+  proc.stdio[3].on('error', () => {});
+  proc.stdio[3].write(`${JSON.stringify({ id: 1, method: 'Extensions.loadUnpacked', params: { path: extensionDir } })}\0`);
+  const { result, error } = await answer;
+  if (error) throw new Error(`Eklenti yüklenemedi: ${error.message}`);
+  return { proc, port, extensionId: result.id };
 }
 
 export async function openTab(port, url) {

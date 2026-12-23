@@ -4,6 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { appDir } from './harness.mjs';
 
+// The same people, named for an English audience.
+const EN_CREATORS = {
+  '@colyuruyus': '@dunewalk', '@kahveci.mert': '@slowpour', '@duvarlar': '@plainwalls', '@zirvenotlari': '@ridgenotes', '@mavisu': '@bluewater', '@geceisi': '@nightshift',
+  '@kiyida': '@byshore', '@plakodasi': '@recordroom', '@tarladan': '@fieldside', '@yavasseyler': '@slowthings', '@balkonda': '@onmybalcony', '@kuzeyde': '@farnorth', '@murekkep': '@inkandwater'
+};
+
 const CLIPS = [
   // scene, platform, creator, title (tr), title (en), collection, days ago, favourite
   ['dunes', 'tiktok', '@colyuruyus', 'Sabah altıda kumulların üstünde', 'Six in the morning on the dunes', 'Gezi', 1, true],
@@ -36,8 +42,10 @@ export function seedDemo(profile, clipsDir, { lang = 'tr', now = Date.now() } = 
   fs.mkdirSync(thumbs, { recursive: true });
   const names = { Gezi: 'Travel', Tarifler: 'Recipes', Işık: 'Light', Bitkiler: 'Plants' };
   const collection = (name) => (lang === 'en' ? (names[name] ?? name) : name);
-  const items = CLIPS.map(([scene, platform, creator, tr, en, where, days, favorite], i) => {
+  const person = (handle) => (lang === 'en' ? (EN_CREATORS[handle] ?? handle) : handle);
+  const items = CLIPS.map(([scene, platform, handle, tr, en, where, days, favorite], i) => {
     const title = lang === 'en' ? en : tr;
+    const creator = person(handle);
     const file = path.join(profile.downloadRoot, `${title}.mp4`);
     fs.copyFileSync(path.join(clipsDir, `${scene}.mp4`), file);
     const id = `demo-${scene}`;
@@ -73,7 +81,7 @@ export function seedDemo(profile, clipsDir, { lang = 'tr', now = Date.now() } = 
     ['@kuzeyde', 'tiktok', collection('Gezi'), 12],
     ['@zirvenotlari', 'youtube', collection('Gezi'), 4],
     ['@mavisu', 'tiktok', collection('Işık'), 7]
-  ].map(([handle, platform, where, saved], i) => ({
+  ].map(([name, platform, where, saved], i) => [person(name), platform, where, saved, i]).map(([handle, platform, where, saved, i]) => ({
     id: `creator-${i}`,
     platform,
     handle,
