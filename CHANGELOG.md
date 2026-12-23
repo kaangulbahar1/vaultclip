@@ -10,7 +10,7 @@ The section for a version is used as its GitHub release notes (`app/scripts/rele
 A new VaultClip: your saved videos are the first thing you see, saving works where you watch, and the archive opens on your phone. Your library, folders and settings from 1.x are kept.
 
 ### New
-- **Archive.** Clips lie in rows at their real proportions, grouped by month. Point at one to play it silently, drag it straight into another program, mark favourites. Search also reads what is said in a clip and shows the sentence it found.
+- **Archive.** Clips lie in rows at their real proportions, grouped by month. Point at one to play it silently, drag it straight into another program, mark favourites. Search also reads the captions of a video that came with them and shows the sentence it found.
 - **Browse.** X, Instagram and TikTok open inside VaultClip, with a save button in the site's own row of buttons. No extension needed. If you sign in there, posts that need a login can be saved too, without exporting cookies.
 - **Follow.** Follow a TikTok account or a YouTube channel; new videos arrive by themselves.
 - **Phone.** Scan a code and watch your archive on your phone, send links to your computer and copy a video to the phone, all over your own Wi-Fi. Nothing goes through a server. Off until you turn it on.

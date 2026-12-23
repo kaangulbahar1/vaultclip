@@ -255,6 +255,7 @@ A download starts without cookies. Only when the site answers that a login is ne
 ## D-050 · 2026-12-23 · Phone: straight to the computer, no server
 The app can serve the archive to phones on the same Wi-Fi: off by default, an eight-character code that expires, a key per phone that can be revoked, private addresses only, rate limits. The phone page works in any phone browser; the iPhone and Android apps add the scanner, the share sheet and saving into the gallery. Downloading on the phone itself was rejected: iOS doesn't allow the engine, and both stores reject downloaders of other people's sites. **Why:** "never host users' media" is a rule of this project, and a relay server would cost money for every user forever.
 On a Mac with the firewall on, an unsigned app can be blocked silently; the app checks whether it can reach itself over the network address and says so.
+The connection is plain HTTP: no certificate can be made for a home address that phones accept without warnings. Someone already on the same Wi-Fi could read along, so the Phone screen says it is for the home network. Before a phone app shows its key to an address it knows, the computer has to prove it is the one that was paired (`/api/hello`, a signed answer), because on another network a stranger's device can have the same address.
 
 ## D-051 · 2026-12-23 · Licences: built, tested, not switched on
 Pro (following more than one account, phone) is checked offline with an Ed25519 signature; the signing key is not in this repository. `SALES_OPEN` is `false`, so everything is unlocked. **Why:** selling needs a written yes from a payment provider first; locking features before that would only annoy people. Business plans are kept outside this repository because it is public.
@@ -269,7 +270,7 @@ X, Instagram and TikTok open inside VaultClip, in a separate session, with the s
 Removing a clip moves its file to the system's trash instead of deleting it. **Why:** an archive that can lose the only copy of a deleted post by one press isn't one.
 
 ## D-055 · 2026-12-23 · Search shows the sentence
-While searching, each result shows the spoken sentence it was found in, or its title. **Why:** search reads what is said in the clip; without the sentence a hit looks like a mistake.
+While searching, each result shows the spoken sentence it was found in, or its title. **Why:** search reads the captions of the clip; without the sentence a hit looks like a mistake. Only videos that come with captions have any (YouTube and TikTok often, X and Instagram rarely), so the texts say "captions", not "everything that is said".
 
 ## D-056 · 2026-12-23 · Website: ready, not online
 `site/` is a static site in English and Turkish, without cookies, analytics or requests to others. `node site/build.mjs --release` refuses to build until the address, the owner's legal name and a contact e-mail are filled in. **Why:** those belong to Kaan and the legal pages are wrong without them.
