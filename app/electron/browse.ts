@@ -237,8 +237,8 @@ export class BrowseManager {
     return { file, release: () => fs.rmSync(file, { force: true }) };
   }
 
-  // A crash or kill in the middle of a run can leave one behind.
-  private removeLeftoverCookieFiles(): void {
+  /** At the start, because a crash can leave one behind, and at quit, when a run may not get to its end. */
+  removeLeftoverCookieFiles(): void {
     try {
       for (const name of fs.readdirSync(this.cookieDir)) {
         if (COOKIE_FILE.test(name)) fs.rmSync(path.join(this.cookieDir, name), { force: true });
@@ -284,8 +284,9 @@ export class BrowseManager {
       return { ok: true, data: { ok: true, exists: Boolean(existing), itemId: existing?.id ?? null } };
     });
     ipcMain.handle('page:open', (event, itemId: unknown) => {
-      if (fromPage(event) && typeof itemId === 'string') this.openArchiveItem(itemId);
-      return { ok: true };
+      const known = fromPage(event) && this.store.getLibrary().some((x) => x.id === itemId);
+      if (known) this.openArchiveItem(itemId as string);
+      return { ok: known };
     });
     ipcMain.on('page:language', (event) => {
       event.returnValue = language();

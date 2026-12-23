@@ -56,10 +56,27 @@ export function computeDue(
     .sort((a, b) => last(a) - last(b));
 }
 
-/** Videos of a listing that were not seen before; on the first check only the newest `backfill`. */
-export function pickNew(videos: readonly ProfileVideo[], seen: ReadonlySet<string>, firstCheck: boolean, backfill: number): ProfileVideo[] {
-  const fresh = videos.filter((v) => !seen.has(v.id));
-  return firstCheck ? fresh.slice(0, Math.max(0, backfill)) : fresh;
+/** More than a profile can pin to its top: that many known videos mean the listing overlaps the last one. */
+const OVERLAP = 4;
+
+/**
+ * Videos of a listing posted since the last check. A listing is a window on the newest videos: when the
+ * creator deletes one, an old video slides in at its end. What stands below the last known video is
+ * therefore old, unless so much was posted that the window has moved past everything known.
+ */
+export function pickNew(videos: readonly ProfileVideo[], seen: ReadonlySet<string>): ProfileVideo[] {
+  const known = videos.flatMap((v, i) => (seen.has(v.id) ? [i] : []));
+  const end = videos.length >= CHECK_LIMIT && known.length >= OVERLAP ? known[known.length - 1] : videos.length;
+  return videos.slice(0, end).filter((v) => !seen.has(v.id));
+}
+
+/** Newest of every tab first, so ten older videos are not ten Shorts and no video. */
+function alternate(pages: readonly ProfileVideo[][]): ProfileVideo[] {
+  const videos: ProfileVideo[] = [];
+  for (let i = 0; pages.some((p) => i < p.length); i += 1) {
+    for (const page of pages) if (page[i]) videos.push(page[i]);
+  }
+  return videos;
 }
 
 function statusFor(err: unknown): CreatorStatus {
@@ -91,7 +108,7 @@ export class CreatorService {
 
   list(): Creator[] {
     return this.store.getCreators().map((c) => {
-      const { seen: _seen, ...creator } = c;
+      const { seen: _seen, listed: _listed, ...creator } = c;
       return { ...creator, checking: this.checking.has(c.id) };
     });
   }
@@ -189,13 +206,13 @@ export class CreatorService {
       this.lastTried.set(id, Date.now());
       const settings = this.store.getSettings();
       const firstCheck = creator.lastCheckedAt === null;
-      const pages: ProfileVideo[][] = [];
+      const pages: { url: string; videos: ProfileVideo[] }[] = [];
       let displayName = '';
       let failure: unknown = null;
       for (const url of profileListUrls(creator)) {
         try {
           const listing = await this.lister.listProfile(url, CHECK_LIMIT, settings);
-          pages.push(listing.videos);
+          pages.push({ url, videos: listing.videos });
           displayName ||= listing.displayName.replace(/ - (?:Shorts|Videos)$/, '');
         } catch (err) {
           // A channel without Shorts has no Shorts page; that is only a failure when nothing works.
@@ -203,22 +220,24 @@ export class CreatorService {
         }
       }
       const now = new Date().toISOString();
+      const status = statusFor(failure);
+      if (failure && status === 'rate_limited') this.cooldowns.set(creator.platform, Date.now() + COOLDOWN_MS);
       if (pages.length === 0) {
-        const status = statusFor(failure);
-        if (status === 'rate_limited') this.cooldowns.set(creator.platform, Date.now() + COOLDOWN_MS);
         // A first check that failed stays "first", so the chosen older videos still come next time.
         this.patch(id, { status, lastNewCount: 0, ...(firstCheck ? {} : { lastCheckedAt: now }) });
         return 0;
       }
-      // Newest of every tab first, so a backfill of 10 is not ten Shorts and no video.
-      const videos: ProfileVideo[] = [];
-      for (let i = 0; pages.some((p) => i < p.length); i += 1) {
-        for (const page of pages) if (page[i]) videos.push(page[i]);
-      }
       // Unfollowed while the list was loading.
       const current = this.store.getCreators().find((c) => c.id === id);
       if (!current || this.stopped) return 0;
-      const fresh = pickNew(videos, new Set(current.seen), firstCheck, current.backfill);
+      // The first list of a tab only says what was there before; if that request failed or came back
+      // empty, a later one does. Without this the whole back catalogue would arrive as "new".
+      const listed = new Set(current.listed ?? []);
+      const seen = new Set(current.seen);
+      const fresh = firstCheck
+        ? alternate(pages.map((p) => p.videos)).slice(0, Math.max(0, current.backfill))
+        : alternate(pages.filter((p) => listed.has(p.url)).map((p) => pickNew(p.videos, seen)));
+      for (const page of pages) if (page.videos.length > 0) listed.add(page.url);
       // Oldest first into the queue, so the archive ends up in the order they were posted.
       for (const video of [...fresh].reverse()) {
         this.enqueue({ url: video.url, collection: current.collection, format: 'mp4', source: 'follow' });
@@ -229,7 +248,8 @@ export class CreatorService {
         lastCheckedAt: now,
         lastNewCount: fresh.length,
         savedCount: current.savedCount + fresh.length,
-        seen: Array.from(new Set([...videos.map((v) => v.id), ...current.seen])).slice(0, MAX_SEEN)
+        listed: [...listed],
+        seen: Array.from(new Set([...pages.flatMap((p) => p.videos.map((v) => v.id)), ...current.seen])).slice(0, MAX_SEEN)
       });
       if (updated && fresh.length > 0) for (const cb of this.newListeners) cb(updated, fresh.length);
       return fresh.length;

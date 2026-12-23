@@ -1,5 +1,6 @@
 import { ArrowDownToLine, ArrowUpRight, Compass, Ellipsis, Folder, Heart, LayoutGrid, Plus, Settings2, Smartphone, UserRoundPlus } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { fold } from '../../shared/search';
 import { draggedIds } from '../lib/drag';
 import { isActive } from '../lib/format';
 import { useGlide } from '../lib/motion';
@@ -163,7 +164,7 @@ function CollectionRow({ name, label, active, badge }: { name: string; label: st
 function NameField({ initial, taken, onDone }: { initial: string; taken: readonly string[]; onDone: (name: string | null) => void }) {
   const { t } = useVault();
   const [value, setValue] = useState(initial);
-  const clash = taken.some((c) => c.toLocaleLowerCase('tr') === value.trim().toLocaleLowerCase('tr')) || value.trim().toLocaleLowerCase('tr') === t.inbox.toLocaleLowerCase('tr');
+  const clash = Boolean(value.trim()) && [...taken, t.inbox].some((c) => fold(c) === fold(value.trim()));
   const finish = (keep: boolean) => onDone(keep && value.trim() && !clash ? value.trim() : null);
   return (
     <form

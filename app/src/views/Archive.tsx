@@ -24,7 +24,7 @@ const OVERSCAN = 900;
 
 export function ArchiveView({ view }: { view: { collection?: string; favorites?: boolean } }) {
   const { t, lang, library, query, setQuery, collectionName, openClip, moveItems, removeItems, settings } = useVault();
-  const [platform, setPlatform] = useState<Platform | 'all'>('all');
+  const [chosen, setPlatform] = useState<Platform | 'all'>('all');
   const [sort, setSort] = useState<Sort>('newest');
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [picking, setPicking] = useState(false);
@@ -42,6 +42,8 @@ export function ArchiveView({ view }: { view: { collection?: string; favorites?:
     [library, view.favorites, view.collection]
   );
   const platforms = useMemo(() => [...new Set(inScope.map((item) => item.platform))], [inScope]);
+  // The last clip of a site can leave while only that site is shown.
+  const platform = platforms.includes(chosen as Platform) ? chosen : 'all';
   const shown = useMemo(() => {
     const list = inScope.filter((item) => (platform === 'all' || item.platform === platform) && matches(item, query));
     const byDate = (a: LibraryItem, b: LibraryItem) => b.downloadedAt.localeCompare(a.downloadedAt);
@@ -55,7 +57,9 @@ export function ArchiveView({ view }: { view: { collection?: string; favorites?:
 
   // Clips that left the list (deleted, moved away) are no longer selected.
   const selected = useMemo(() => shown.filter((item) => picked.has(item.id)), [shown, picked]);
+  const selectedIds = useMemo(() => new Set(selected.map((item) => item.id)), [selected]);
   const selecting = picking || selected.length > 0;
+  const open = useCallback((clip: OpenClip) => openClip({ ...clip, order: order.current.map((item) => item.id) }), [openClip]);
 
   const pick = useCallback((id: string, range: boolean) => {
     setPicked((before) => {
@@ -102,7 +106,7 @@ export function ArchiveView({ view }: { view: { collection?: string; favorites?:
             <Segmented
               label={t.all}
               testId="platforms"
-              value={platforms.includes(platform as Platform) ? platform : 'all'}
+              value={platform}
               onChange={setPlatform}
               options={[{ value: 'all' as const, label: t.all }, ...platforms.map((p) => ({ value: p, label: PLATFORM_NAMES[p] }))]}
             />
@@ -132,7 +136,7 @@ export function ArchiveView({ view }: { view: { collection?: string; favorites?:
           {query && <Button onClick={() => setQuery('')}>{t.clear}</Button>}
         </div>
       ) : (
-        <Wall items={shown} sort={sort} picked={picked} selecting={selecting} pick={pick} open={openClip} />
+        <Wall items={shown} sort={sort} picked={selectedIds} selecting={selecting} pick={pick} open={open} />
       )}
       {selected.length > 0 && (
         <div className="selection" role="toolbar" aria-label={t.selected(selected.length)} data-testid="selection">

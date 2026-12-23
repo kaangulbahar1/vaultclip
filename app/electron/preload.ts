@@ -41,7 +41,8 @@ const api = {
   updateSettings: call<[patch: Partial<AppSettings>], AppSettings>('settings:update'),
 
   getLibrary: call<[], LibraryItem[]>('library:get'),
-  updateItems: call<[ids: string[], patch: { collection?: string; favorite?: boolean }], void>('library:update'),
+  hasFile: call<[id: string], boolean>('library:hasFile'),
+  updateItems: call<[ids: string[], patch: { collection?: string; favorite?: boolean }], string[]>('library:update'),
   /** Returns the ids that could not be removed. */
   removeItems: call<[ids: string[], deleteFiles: boolean], string[]>('library:remove'),
   trimItem: call<[id: string, start: number, end: number], LibraryItem>('library:trim'),

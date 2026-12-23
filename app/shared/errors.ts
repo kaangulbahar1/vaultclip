@@ -146,8 +146,8 @@ export function errorText(code: JobErrorCode, lang: 'tr' | 'en'): string {
         : 'The site is rate-limiting requests. Try again in a few minutes.';
     case 'unsupported_site':
       return tr
-        ? 'Bu link desteklenmiyor. VaultClip X, TikTok ve Instagram videolarını indirir.'
-        : "This link isn't supported. VaultClip downloads X, TikTok and Instagram videos.";
+        ? 'Bu link desteklenmiyor. VaultClip X, Instagram, TikTok, YouTube ve Reddit videolarını kaydeder.'
+        : "This link isn't supported. VaultClip saves videos from X, Instagram, TikTok, YouTube and Reddit.";
     case 'not_a_video':
       return notAVideoText(lang);
     case 'invalid_url':

@@ -264,6 +264,32 @@ describe('Arşiv', () => {
     await ui.key('Escape');
   });
 
+  test('sıradaki video ekrandaki sıraya uyar; kapanınca klavye o videoya döner', async () => {
+    await ui.click('$platforms [data-value=instagram]');
+    await waitFor(async () => (await ids()).join() === 'b,f', { label: 'yalnız Instagram' });
+    await ui.click('$clip[data-id=b] .clip-open');
+    await ui.waitText('$clip-title', 'Sütü');
+    assert.equal(await ui.run(() => document.querySelector('.topbar').inert), true, 'örtülen arama kutusuna sekmeyle gidilmez');
+    await ui.key('ArrowDown');
+    await ui.waitText('$clip-title', 'Kayıp dosya');
+    await ui.key('ArrowUp');
+    await ui.waitText('$clip-title', 'Sütü');
+    await ui.key('Escape');
+    await ui.gone('$clipview');
+    await waitFor(() => ui.run(() => document.activeElement?.closest('[data-testid=clip]')?.dataset.id === 'b'), { label: 'odak videoya döner' });
+    await ui.click('$platforms [data-value=all]');
+  });
+
+  test('dosyası kaybolan video yeniden inince eskisinin yerine geçer', { skip: packaged }, async () => {
+    await ui.click('$clip[data-id=f] .clip-open');
+    await ui.waitText('$missing', 'Dosya yerinde değil');
+    const { url } = (await libraryOf(ui)).find((i) => i.id === 'f');
+    await ui.click('$missing button');
+    await waitFor(async () => (await libraryOf(ui)).some((i) => i.url === url && i.id !== 'f'), { timeoutMs: 40000, label: 'yeniden inmeli' });
+    assert.equal((await libraryOf(ui)).filter((i) => i.url === url).length, 1, 'arşivde tek kayıt kalır');
+    await ui.click('$nav-archive');
+  });
+
   test('bir parça kesilir ve yeni video olur', async () => {
     await ui.click('$clip[data-id=a] .clip-open');
     await waitFor(() => s.cdp.evaluate(`document.querySelector('[data-testid=player]').duration > 1`), { label: 'süre' });
@@ -312,8 +338,20 @@ describe('Arşiv', () => {
     await ui.gone('$selection');
     await ui.click('$collection[data-name=Bitkiler]');
     await waitFor(async () => (await ids()).join() === 'a,b', { label: 'koleksiyonda iki video' });
+    await waitFor(
+      () =>
+        ui.run(() => {
+          const row = document.querySelector('[data-testid=collection][data-name=Bitkiler]').getBoundingClientRect();
+          const pill = document.querySelector('.sidebar > .glide').getBoundingClientRect();
+          return Math.abs(row.y - pill.y) < 1 && Math.abs(row.width - pill.width) < 1;
+        }),
+      { label: 'gösterge koleksiyonun altında' }
+    );
     await ui.hover('$collection[data-name=Bitkiler]');
     await ui.click('.nav-row:has([data-name=Bitkiler]) $collection-more');
+    await ui.wait('$collection-remove');
+    await ui.key('End');
+    assert.equal(await ui.run(() => document.activeElement?.dataset.testid), 'collection-remove', 'kaldırma düğmesine ok tuşuyla ulaşılır');
     await ui.click('$collection-rename');
     await ui.fill('$collection-name', 'Balkon');
     await ui.key('Enter');
@@ -384,7 +422,7 @@ describe('Ayarlar, dil, görünüm ve güvenlik', () => {
     await ui.click('$layout');
     await ui.click('$option-date_platform');
     await waitFor(async () => (await settingsOf(ui)).organizationPreset === 'date_platform', { label: 'klasör düzeni' });
-    await ui.waitText('$layout', 'Gün, site');
+    await ui.waitText('$layout', 'Ay, site');
     assert.equal(await ui.count('$licence'), 0, 'satış açılmadan lisans alanı görünmez');
   });
 

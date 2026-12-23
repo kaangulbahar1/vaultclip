@@ -68,7 +68,10 @@ export interface RecoveryEvent {
 
 /** A followed creator plus the video ids it already dealt with (never sent to the window). */
 export interface StoredCreator extends Creator {
+  /** Ids already listed: a video that is here is not new. */
   seen: string[];
+  /** The profile's lists (a channel has two) that answered at least once. */
+  listed?: string[];
 }
 
 export class AppStore {
@@ -277,25 +280,20 @@ export class AppStore {
     return this.getLibrary();
   }
 
-  removeLibraryItem(id: string, deleteFile = false): LibraryItem[] {
-    const target = this.library.find((item) => item.id === id);
-    if (target && deleteFile && fs.existsSync(target.filePath)) {
-      try {
-        fs.unlinkSync(target.filePath);
-      } catch {
-        // ignore unlink error
+  /** Takes clips out of the library, with their thumbnails. Their files are the caller's business. */
+  removeLibraryItems(ids: ReadonlySet<string>): void {
+    if (ids.size === 0) return;
+    for (const item of this.library) {
+      if (ids.has(item.id) && item.thumbnailPath) {
+        try {
+          fs.rmSync(item.thumbnailPath, { force: true });
+        } catch {
+          // a thumbnail left behind harms nothing
+        }
       }
     }
-    if (target?.thumbnailPath && fs.existsSync(target.thumbnailPath)) {
-      try {
-        fs.unlinkSync(target.thumbnailPath);
-      } catch {
-        // ignore thumbnail unlink error
-      }
-    }
-    this.library = this.library.filter((item) => item.id !== id);
+    this.library = this.library.filter((item) => !ids.has(item.id));
     this.writeJson(this.libraryPath, this.library);
-    return this.getLibrary();
   }
 
   getCreators(): StoredCreator[] {
@@ -343,7 +341,7 @@ export class AppStore {
   replaceCollection(from: string, to: string | null): void {
     const target = to ?? 'Inbox';
     const s = this.settings;
-    const names = s.collections.map((c) => (c === from ? target : c));
+    const names = [...s.collections.map((c) => (c === from ? target : c)), target];
     this.settings = {
       ...s,
       collections: Array.from(new Set(names)),

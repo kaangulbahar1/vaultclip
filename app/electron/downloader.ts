@@ -64,8 +64,14 @@ export function moveFileSafe(src: string, dest: string): void {
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === 'EXDEV') {
-      fs.copyFileSync(src, dest);
-      fs.unlinkSync(src);
+      try {
+        fs.copyFileSync(src, dest);
+        fs.unlinkSync(src);
+      } catch (failed: unknown) {
+        // Half a copy, or a second copy of a file that is in use: the original stays the only one.
+        fs.rmSync(dest, { force: true });
+        throw failed;
+      }
     } else {
       throw err;
     }
@@ -228,10 +234,11 @@ export class DownloadManager {
     this.emit();
   }
 
-  /** Stops a waiting or running job. Its staging folder is removed when the run ends. */
+  /** Stops a waiting or running job. Its staging folder is removed when the run ends. Once the file is
+   *  being filed there is nothing left to stop: the clip arrives a moment later. */
   cancelJob(id: string): void {
     const job = this.jobs.find((j) => j.id === id);
-    if (!job || !ACTIVE_STATUSES.has(job.status)) return;
+    if (!job || !ACTIVE_STATUSES.has(job.status) || job.status === 'organizing') return;
     const controller = this.running.get(id);
     this.updateJob(id, { status: 'cancelled', speed: undefined, eta: undefined });
     controller?.abort();
@@ -560,6 +567,15 @@ export class DownloadManager {
           }
         }
 
+        // Downloaded again because the file was gone: the new clip takes the old one's place.
+        const lost = this.store
+          .getLibrary()
+          .find((x) => (x.videoKey === videoKey || (totalFiles === 1 && x.url === job.url && x.format === job.format)) && !fs.existsSync(x.filePath));
+        if (lost) {
+          item.favorite = lost.favorite;
+          item.transcript ??= lost.transcript;
+          this.store.removeLibraryItems(new Set([lost.id]));
+        }
         this.store.addLibraryItem(item);
         lastItem = item;
       }

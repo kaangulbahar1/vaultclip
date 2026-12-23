@@ -358,6 +358,7 @@ app.on('before-quit', () => {
   // because of this must not start the next queued job's yt-dlp).
   downloader?.stop();
   engine?.processes.stopAll();
+  browse?.removeLeftoverCookieFiles();
 });
 
 // Last chance for paths that skip before-quit (an OS session end, app.exit()).

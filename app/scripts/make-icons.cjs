@@ -1,8 +1,9 @@
 // VaultClip ikon üreticisi: SVG çizimlerinden PNG/ICO ve gömülü ikon verisi üretir.
 // Çalıştırma: app dizininde `npx electron scripts/make-icons.cjs`.
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, nativeImage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const zlib = require('node:zlib');
 
 const appRoot = path.resolve(__dirname, '..');
 
@@ -33,6 +34,36 @@ async function renderSvgToDataUrl(webContents, svgRelativePath, size) {
 
 function dataUrlToBuffer(dataUrl) {
   return Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64');
+}
+
+// App Store, saydamlık kanalı olan simgeyi (hepsi dolu olsa da) kabul etmez: aynı resim, kanalsız.
+function opaquePng(dataUrl) {
+  const image = nativeImage.createFromDataURL(dataUrl);
+  const { width, height } = image.getSize();
+  const bgra = image.toBitmap();
+  const rows = Buffer.alloc(height * (1 + width * 3));
+  for (let y = 0, to = 0; y < height; y += 1) {
+    to += 1; // satır süzgeci: yok
+    for (let x = 0; x < width; x += 1) {
+      const from = (y * width + x) * 4;
+      rows[to++] = bgra[from + 2];
+      rows[to++] = bgra[from + 1];
+      rows[to++] = bgra[from];
+    }
+  }
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(zlib.crc32(body), body.length + 4);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(rows, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
 // PNG gömdü içeren ICO dosyasını elle oluşturur.
@@ -101,7 +132,7 @@ async function main() {
 
   // Phones round the corners themselves: a full square, no transparency.
   writeOutput('phone/public/phone-icon.png', dataUrlToBuffer(await renderSvgToDataUrl(win.webContents, 'build/icon-phone.svg', 512)));
-  writeOutput('../mobile/ios/VaultClip/Assets.xcassets/AppIcon.appiconset/icon-1024.png', dataUrlToBuffer(await renderSvgToDataUrl(win.webContents, 'build/icon-phone.svg', 1024)));
+  writeOutput('../mobile/ios/VaultClip/Assets.xcassets/AppIcon.appiconset/icon-1024.png', opaquePng(await renderSvgToDataUrl(win.webContents, 'build/icon-phone.svg', 1024)));
 
   const extension16 = pngBySize.get(16);
   const extension32 = pngBySize.get(32);

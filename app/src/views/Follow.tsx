@@ -1,5 +1,5 @@
 import { Ellipsis, RefreshCw, UserRoundPlus } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Creator } from '../../shared/types';
 import { ago, PLATFORM_NAMES } from '../lib/format';
 import { api, useVault } from '../state';
@@ -16,6 +16,10 @@ export function FollowView({ link }: { link?: string }) {
   const [problem, setProblem] = useState('');
   const [phase, run] = usePhase();
   const collections = settings.collections.map((c) => ({ value: c, label: collectionName(c) }));
+  // A profile link pasted into the box at the top while this view is open.
+  useEffect(() => {
+    if (link) setValue(link);
+  }, [link]);
 
   return (
     <section className="page follow" aria-label={t.follow}>

@@ -66,7 +66,13 @@ export class LocalBridgeServer {
     let index = 0;
 
     const server = http.createServer((req, res) => {
-      const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+      let reqUrl: URL;
+      try {
+        reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+      } catch {
+        this.sendJson(res, 400, { ok: false, error: 'Bad request' });
+        return;
+      }
       const isTokenRoute = reqUrl.pathname === '/media' || reqUrl.pathname === '/thumb';
       const origin = req.headers.origin;
 
@@ -204,7 +210,8 @@ export class LocalBridgeServer {
           const job = this.downloader.enqueue({
             // Same normalization the check used, so `x.com/u/status/1` (no scheme) is queued, not failed.
             url: normalizeLinkToken(parsed.url) ?? parsed.url,
-            collection: parsed.collection,
+            // The extension remembers its choice; the collection may have been renamed or removed since.
+            collection: this.store.getSettings().collections.find((c) => c === parsed.collection),
             format: parsed.format,
             tags: parsed.tags,
             force: Boolean(parsed.force),

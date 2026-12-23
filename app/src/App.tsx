@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { api, isMac, useVault, VaultProvider, type View } from './state';
 import { Toasts } from './ui/Toasts';
 import { ArchiveView } from './views/Archive';
@@ -18,12 +18,14 @@ function Shell() {
     () =>
       api.onCommand((command) => {
         if (command === 'search') {
-          document.querySelector<HTMLInputElement>('#omnibox')?.focus();
+          // An open clip covers the box.
+          openClip(null);
+          requestAnimationFrame(() => document.querySelector<HTMLInputElement>('#omnibox')?.focus());
           return;
         }
         go({ name: command } as View);
       }),
-    [go]
+    [go, openClip]
   );
   useEffect(
     () =>
@@ -35,11 +37,20 @@ function Shell() {
   );
 
   const opened = clip && library?.find((item) => item.id === clip.id);
+  const openedId = opened ? opened.id : null;
+  // Closing a clip gives the keyboard back to where it was: the clip on the wall.
+  const before = useRef<string | null>(null);
+  useEffect(() => {
+    if (before.current && !openedId && document.activeElement === document.body) {
+      document.querySelector<HTMLElement>(`.clip[data-id="${CSS.escape(before.current)}"] .clip-open`)?.focus({ preventScroll: true });
+    }
+    before.current = openedId;
+  }, [openedId]);
   return (
     <div className="shell" data-mac={isMac} data-toasts={toasts.length > 0}>
       <Sidebar />
       <main className="main">
-        <Omnibox />
+        <Omnibox covered={Boolean(opened)} />
         <div className="stage" key={view.name} data-view={view.name} inert={Boolean(opened)}>
           {view.name === 'archive' && <ArchiveView view={view} />}
           {view.name === 'downloads' && <DownloadsView />}
@@ -48,7 +59,7 @@ function Shell() {
           {view.name === 'phone' && <PhoneView />}
           {view.name === 'settings' && <SettingsView section={view.section} />}
         </div>
-        {opened && <ClipView item={opened} from={clip.from} />}
+        {opened && <ClipView item={opened} from={clip.from} order={clip.order} />}
       </main>
       <Toasts toasts={toasts} close={closeToast} label={t.notifications_region} closeLabel={t.close} />
     </div>

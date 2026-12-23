@@ -10,21 +10,23 @@ import { useCover } from '../ui/cover';
 
 const MIN_PIECE = 0.5;
 
-export function ClipView({ item, from }: { item: LibraryItem; from?: DOMRect }) {
-  const { t, lang, library, media, thumb, openClip, moveItems, removeItems, settings, collectionName, save, toast, go } = useVault();
+export function ClipView({ item, from, order }: { item: LibraryItem; from?: DOMRect; order?: readonly string[] }) {
+  const { t, lang, library, media, thumb, openClip, moveItems, removeItems, settings, collectionName, toast, go } = useVault();
   const root = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const side = useRef<HTMLElement>(null);
   const player = useRef<HTMLVideoElement>(null);
-  const [missing, setMissing] = useState(false);
+  const [missing, setMissing] = useState<false | 'gone' | 'unplayable'>(false);
   useCover(true);
 
-  // The archive underneath decides what "next" means; this keeps to the newest-first order.
+  // The wall it was opened from decides what "next" means; without one, newest first.
   const neighbours = useMemo(() => {
-    const list = library ?? [];
-    const at = list.findIndex((x) => x.id === item.id);
-    return { previous: list[at - 1], next: list[at + 1] };
-  }, [library, item.id]);
-  const show = useCallback((next: LibraryItem | undefined) => next && openClip({ id: next.id }), [openClip]);
+    const byId = new Map((library ?? []).map((x) => [x.id, x]));
+    const list = (order?.includes(item.id) ? order : [...byId.keys()]).filter((id) => byId.has(id));
+    const at = list.indexOf(item.id);
+    return { previous: byId.get(list[at - 1]), next: byId.get(list[at + 1]) };
+  }, [library, item.id, order]);
+  const show = useCallback((next: LibraryItem | undefined) => next && openClip({ id: next.id, order }), [openClip, order]);
   const close = useCallback(() => openClip(null), [openClip]);
 
   useLayoutEffect(() => {
@@ -47,6 +49,9 @@ export function ClipView({ item, from }: { item: LibraryItem; from?: DOMRect }) 
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.target instanceof HTMLInputElement || document.querySelector('.menu')) return;
       if (e.key === 'Escape') close();
+      // Up and down also move a trim handle, and scroll the words beside the player when they don't fit.
+      else if (e.target instanceof Element && e.target.closest('[role="slider"]')) return;
+      else if (side.current!.contains(e.target as Node) && side.current!.scrollHeight > side.current!.clientHeight) return;
       else if (e.key === 'ArrowUp') show(neighbours.previous);
       else if (e.key === 'ArrowDown') show(neighbours.next);
       else return;
@@ -56,6 +61,7 @@ export function ClipView({ item, from }: { item: LibraryItem; from?: DOMRect }) 
     return () => window.removeEventListener('keydown', onKey);
   }, [close, show, neighbours]);
 
+  const failed = () => void api.hasFile(item.id).then((there) => setMissing(there ? 'unplayable' : 'gone'));
   const facts: [string, string][] = [
     [t.savedOn, longDate(item.downloadedAt, lang)],
     ...(item.duration ? ([[t.length, clock(item.duration)]] as [string, string][]) : []),
@@ -64,7 +70,7 @@ export function ClipView({ item, from }: { item: LibraryItem; from?: DOMRect }) 
   const creator = item.creatorHandle && item.creatorHandle !== 'unknown' ? item.creatorHandle : '';
 
   return (
-    <div className="clipview" role="dialog" aria-modal="true" aria-label={item.title} tabIndex={-1} ref={root} data-testid="clipview">
+    <div className="clipview" role="dialog" aria-label={item.title} tabIndex={-1} ref={root} data-testid="clipview">
       <div className="clipview-player">
         <div className="clipview-bar">
           <IconButton label={t.close} data-testid="clip-close" onClick={close}>
@@ -81,28 +87,35 @@ export function ClipView({ item, from }: { item: LibraryItem; from?: DOMRect }) 
         <div className="clipview-stage" ref={stage}>
           {missing ? (
             <div className="empty" data-testid="missing">
-              <h2>{t.missingTitle}</h2>
-              <p>{t.missingText}</p>
-              <Button
-                kind="primary"
-                icon={<ArrowDownToLine />}
-                onClick={() => {
-                  void removeItems([item.id], false).then(() => save(item.url, item.format));
-                  go({ name: 'downloads' });
-                }}
-              >
-                {t.downloadAgain}
-              </Button>
+              <h2>{missing === 'gone' ? t.missingTitle : t.unplayableTitle}</h2>
+              <p>{missing === 'gone' ? t.missingText : t.unplayableText}</p>
+              {missing === 'gone' ? (
+                <Button
+                  kind="primary"
+                  icon={<ArrowDownToLine />}
+                  onClick={() => {
+                    // The clip stays as it is until the new file is here; then it takes its place.
+                    void api.enqueue({ url: item.url, format: item.format, collection: item.collection });
+                    go({ name: 'downloads' });
+                  }}
+                >
+                  {t.downloadAgain}
+                </Button>
+              ) : (
+                <Button kind="primary" icon={<FileVideo />} onClick={() => void api.openFile(item.filePath).catch(() => setMissing('gone'))}>
+                  {t.openWith}
+                </Button>
+              )}
             </div>
           ) : item.format === 'gif' ? (
-            <img src={media(item.id)} alt={item.title} onError={() => setMissing(true)} />
+            <img src={media(item.id)} alt={item.title} onError={failed} />
           ) : (
-            <Player key={item.id} item={item} src={media(item.id)} poster={thumb(item) ?? undefined} video={player} onMissing={() => setMissing(true)} />
+            <Player key={item.id} item={item} src={media(item.id)} poster={thumb(item) ?? undefined} video={player} onMissing={failed} />
           )}
         </div>
       </div>
 
-      <aside className="clipview-side">
+      <aside className="clipview-side" ref={side}>
         <div className="clip-heading">
           <h2 data-testid="clip-title">{item.title}</h2>
           <HeartButton on={Boolean(item.favorite)} testId="view-heart" labels={{ on: t.unfavorite, off: t.favorite }} onChange={(favorite) => void api.updateItems([item.id], { favorite })} />
@@ -140,7 +153,7 @@ export function ClipView({ item, from }: { item: LibraryItem; from?: DOMRect }) 
             {t.copyFile}
           </Button>
           <Button icon={<Link2 />} onClick={() => void navigator.clipboard.writeText(item.url).then(() => toast(t.copied))}>{t.copyLink}</Button>
-          <Button icon={<FileVideo />} onClick={() => void api.openFile(item.filePath).catch(() => setMissing(true))}>{t.openWith}</Button>
+          <Button icon={<FileVideo />} onClick={() => void api.openFile(item.filePath).catch(() => setMissing('gone'))}>{t.openWith}</Button>
         </div>
         {item.transcript && (
           <details className="transcript">

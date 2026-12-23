@@ -44,7 +44,7 @@ export function useSaveLinks(onSaved: () => void) {
   return { phase, saveAll };
 }
 
-export function Omnibox() {
+export function Omnibox({ covered }: { covered: boolean }) {
   const { t, query, setQuery, view, go, settings } = useVault();
   const [links, setLinks] = useState('');
   const [format, setFormat] = useState<DownloadFormat | null>(null);
@@ -68,7 +68,7 @@ export function Omnibox() {
   };
 
   return (
-    <header className="topbar">
+    <header className="topbar" inert={covered}>
       <form
         className="omnibox"
         role="search"

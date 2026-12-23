@@ -144,7 +144,14 @@
     const info = known(url);
     if (info.state === 'busy') return;
     if (info.state === 'saved' && info.itemId) {
-      void host.open(info.itemId);
+      if ((await host.open(info.itemId))?.ok) return;
+      const check = await host.check(url);
+      if (!check?.ok) {
+        showBubble(entry, msg('openAppTitle'));
+        return;
+      }
+      // It was taken out of the archive since: the button saves again.
+      setLink(url, ...(check.data?.exists ? ['saved', 'saved', { itemId: check.data.itemId || null }] : ['idle', 'save']));
       return;
     }
     setLink(url, 'busy', 'queueing');

@@ -15,7 +15,7 @@ interface Common {
 }
 
 /** The archive as a full-screen reel: swipe up for the next clip. */
-export function Feed({ clips, start, onClose, onNear, ...common }: Common & { clips: PhoneClip[]; start: number; onClose: () => void; onNear: () => void }) {
+export function Feed({ clips, start, onClose, onNear, onSeen, ...common }: Common & { clips: PhoneClip[]; start: number; onClose: () => void; onNear: () => void; onSeen: (id: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(start);
   const [muted, setMuted] = useState(false);
@@ -25,6 +25,15 @@ export function Feed({ clips, start, onClose, onNear, ...common }: Common & { cl
     el.scrollTop = start * el.clientHeight;
     el.focus({ preventScroll: true });
   }, [start]);
+
+  // The page behind is out of reach while the reel covers it.
+  useLayoutEffect(() => {
+    const root = document.getElementById('root')!;
+    root.inert = true;
+    return () => {
+      root.inert = false;
+    };
+  }, []);
 
   // The page leans with the speed of the swipe and comes to rest upright.
   useEffect(() => {
@@ -60,6 +69,13 @@ export function Feed({ clips, start, onClose, onNear, ...common }: Common & { cl
   useEffect(() => {
     if (index >= clips.length - 4) onNear();
   }, [index, clips.length, onNear]);
+  const current = clips[index]?.id;
+  useEffect(() => {
+    if (current) onSeen(current);
+    // A control of the clip before went out of reach with it; the keyboard stays in the reel.
+    if (!box.current!.contains(document.activeElement)) box.current!.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current]);
 
   return (
     <div
@@ -72,6 +88,10 @@ export function Feed({ clips, start, onClose, onNear, ...common }: Common & { cl
       data-testid="feed"
       onKeyDown={(e) => {
         if (e.key === 'Escape') onClose();
+        const step = e.target instanceof HTMLInputElement ? 0 : e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+        if (!step) return;
+        e.preventDefault();
+        box.current!.scrollTo({ top: (index + step) * box.current!.clientHeight, behavior: calm() ? 'auto' : 'smooth' });
       }}
     >
       {clips.map((clip, i) => (
@@ -167,7 +187,7 @@ function Page({ clip, active, muted, setMuted, t, lang, onFavorite }: Common & {
             phase !== 'busy' &&
             void run(async () => {
               const ok = await saveToPhone(clip.id, clip.title, clip.format);
-              setKept(ok);
+              setKept(ok === true);
               return ok;
             })
           }

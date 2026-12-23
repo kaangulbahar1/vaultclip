@@ -10,8 +10,10 @@ import { thumbPathFor } from './thumbs';
 // Changes to clips already in the archive (window, phone). Paths are always worked out here, never
 // taken from the caller.
 
-/** Moves clips to a collection. With the "by collection" folder layout their files move too. */
-export function moveToCollection(store: AppStore, ids: readonly string[], collection: string): void {
+/** Moves clips to a collection. With the "by collection" folder layout their files move too; a clip
+ *  whose file cannot be moved (open in another program) stays where it is. Returns those ids. */
+export function moveToCollection(store: AppStore, ids: readonly string[], collection: string): string[] {
+  const kept: string[] = [];
   const settings = store.getSettings();
   const patches = new Map<string, Partial<LibraryItem>>();
   for (const item of store.getLibrary()) {
@@ -29,13 +31,20 @@ export function moveToCollection(store: AppStore, ids: readonly string[], collec
         extension: path.extname(item.filePath) || `.${item.format}`
       });
       const dest = getUniqueFilePath(path.join(organized.dir, item.fileName));
-      moveFileSafe(item.filePath, dest);
+      try {
+        moveFileSafe(item.filePath, dest);
+      } catch (err) {
+        console.error('[library] could not move:', err);
+        kept.push(item.id);
+        continue;
+      }
       patch.filePath = dest;
       patch.fileName = path.basename(dest);
     }
     patches.set(item.id, patch);
   }
   store.patchLibrary(patches);
+  return kept;
 }
 
 export interface Trimmer {
@@ -81,9 +90,11 @@ export async function trimItem(store: AppStore, trimmer: Trimmer, thumbsDir: str
  *  cannot be moved there keeps its clip in the archive. Returns the ids that are still there. */
 export async function removeItems(store: AppStore, ids: readonly string[], trash: ((file: string) => Promise<void>) | null): Promise<string[]> {
   const kept: string[] = [];
-  for (const id of ids) {
-    const item = store.getLibrary().find((x) => x.id === id);
-    if (!item) continue;
+  const gone = new Set<string>();
+  const wanted = new Set(ids);
+  for (const item of store.getLibrary()) {
+    const { id } = item;
+    if (!wanted.has(id)) continue;
     if (trash && fs.existsSync(item.filePath)) {
       try {
         await trash(item.filePath);
@@ -93,7 +104,9 @@ export async function removeItems(store: AppStore, ids: readonly string[], trash
         continue;
       }
     }
-    store.removeLibraryItem(id);
+    gone.add(id);
   }
+  // Written once: with thousands of clips every write of the library takes a while.
+  store.removeLibraryItems(gone);
   return kept;
 }

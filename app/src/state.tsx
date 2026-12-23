@@ -20,6 +20,8 @@ export interface OpenClip {
   id: string;
   /** Where it was pressed, so the clip can grow out of that spot. */
   from?: DOMRect;
+  /** The clips as they stood on screen: what "next" and "previous" mean. */
+  order?: readonly string[];
 }
 
 export interface Vault {
@@ -96,6 +98,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const [clip, setClip] = useState<OpenClip | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const nextToast = useRef(1);
+  const latest = useRef(loaded);
+  latest.current = loaded;
 
   useEffect(() => {
     const patch = (part: Partial<Loaded>) => setLoaded((l) => (l ? { ...l, ...part } : l));
@@ -164,9 +168,12 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       media: (id) => `${info.mediaBase}/media?id=${encodeURIComponent(id)}&token=${token}`,
       save: (url, format) => api.enqueue({ url, format }),
       moveItems: async (items, collection) => {
-        const moving = items.filter((item) => item.collection !== collection);
+        const chosen = items.filter((item) => item.collection !== collection);
+        if (chosen.length === 0) return;
+        const kept = await api.updateItems(chosen.map((item) => item.id), { collection });
+        if (kept.length > 0) toast(t.notMoved(kept.length), { problem: true });
+        const moving = chosen.filter((item) => !kept.includes(item.id));
         if (moving.length === 0) return;
-        await api.updateItems(moving.map((item) => item.id), { collection });
         const name = collectionName(collection);
         const creators = new Set(moving.map((item) => item.creatorHandle));
         const [creator] = creators;
@@ -176,7 +183,10 @@ export function VaultProvider({ children }: { children: ReactNode }) {
             action: {
               label: t.ruleAccept,
               run: () => {
-                void update({ rules: [...settings.rules, { id: crypto.randomUUID(), match: creator, collection }] }).then(() => toast(t.ruleAdded(creator, name)));
+                // The rules of this moment: another offer may have been accepted since this one appeared.
+                const rules = latest.current?.settings.rules ?? settings.rules;
+                const match = creator.startsWith('@') ? creator : `@${creator}`;
+                void update({ rules: [...rules.filter((r) => r.match.toLowerCase() !== match.toLowerCase()), { id: crypto.randomUUID(), match, collection }] }).then(() => toast(t.ruleAdded(creator, name)));
               }
             }
           });

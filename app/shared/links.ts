@@ -191,8 +191,8 @@ export function linkProblem(rawUrl: string, language: 'tr' | 'en'): string | nul
       // keep the raw text
     }
     return tr
-      ? `Bu link desteklenmiyor: ${host}. VaultClip X, TikTok ve Instagram videolarını indirir.`
-      : `This link isn't supported: ${host}. VaultClip downloads X, TikTok and Instagram videos.`;
+      ? `Bu link desteklenmiyor: ${host}. VaultClip X, Instagram, TikTok, YouTube ve Reddit videolarını kaydeder.`
+      : `This link isn't supported: ${host}. VaultClip saves videos from X, Instagram, TikTok, YouTube and Reddit.`;
   }
   if (status === 'not_a_video') {
     return notAVideoText(language);

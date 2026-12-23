@@ -76,7 +76,10 @@ async function init() {
       opt.textContent = col === 'Inbox' ? msg('inboxName') : col;
       collectionSelect.appendChild(opt);
     }
-    collectionSelect.value = stored.selectedCollection || health.data.defaultCollection || collections[0];
+    // A collection that was renamed or removed in the app is not a choice any more.
+    const chosen = collections.includes(stored.selectedCollection) ? stored.selectedCollection : null;
+    if (stored.selectedCollection && !chosen) await chrome.storage.local.remove('selectedCollection');
+    collectionSelect.value = chosen || health.data.defaultCollection || collections[0];
     formatSelect.value = stored.selectedFormat || health.data.defaultFormat || 'mp4';
     downloadTabBtn.disabled = false;
   } else {

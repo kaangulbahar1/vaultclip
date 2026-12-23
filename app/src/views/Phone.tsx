@@ -55,7 +55,7 @@ export function PhoneView() {
       ) : (
         <Switch testId="phone-switch" label={t.phoneSwitch} hint={t.phoneNetwork} checked={phone.enabled} onChange={(on) => void api.phone.enable(on)} />
       )}
-      {phone.enabled && phone.error && <p className="form-problem" role="alert">{t.phoneError}</p>}
+      {phone.error && <p className="form-problem" role="alert">{t.phoneError}</p>}
       {phone.running && phone.addresses.length === 0 && <p className="form-problem">{t.phoneNoNetwork}</p>}
       {phone.running && phone.blocked && <p className="form-problem" role="alert" data-testid="phone-blocked">{t.phoneBlocked}</p>}
       {showCode && (

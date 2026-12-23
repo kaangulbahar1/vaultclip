@@ -262,29 +262,62 @@ function Archive({ t, me, version, asked, onAsked, onLost, onSend }: { t: String
   const run = useRef(0);
   const loading = useRef(false);
 
+  // While a clip is open the list under it stays as it is: a new clip at the top would push the reel.
+  const watching = open !== null;
+  const stale = useRef(false);
+  /** The clip "Watch" asked for, until the list that should hold it is here. */
+  const wanted = useRef<string | null>(null);
+  const [again, setAgain] = useState(0);
+
   const filter = useMemo(() => ({ q: query.trim(), favorites: scope === FAVORITES, collection: scope && scope !== FAVORITES ? scope : undefined }), [query, scope]);
 
+  // The back button of the phone closes the clip, not the page.
+  const show = useCallback((index: number) => {
+    window.history.pushState({ clip: true }, '');
+    setOpen(index);
+  }, []);
+  const load = useCallback(
+    async (onError?: (err: unknown) => void) => {
+      const mine = ++run.current;
+      try {
+        const first = await server.library(filter);
+        if (mine !== run.current) return;
+        setPage(first);
+        const index = first.items.findIndex((c) => c.id === wanted.current);
+        wanted.current = null;
+        if (index >= 0) show(index);
+      } catch (err) {
+        if (mine === run.current) onError?.(err);
+      }
+    },
+    [filter, show]
+  );
   useEffect(() => {
-    const mine = ++run.current;
-    const timer = window.setTimeout(
-      () =>
-        server.library(filter).then(
-          (first) => mine === run.current && setPage(first),
-          (err) => mine === run.current && onLost(err)
-        ),
-      filter.q ? 220 : 0
-    );
+    if (watching) {
+      stale.current = true;
+      return;
+    }
+    stale.current = false;
+    run.current += 1; // what is still on its way belongs to the list before
+    const timer = window.setTimeout(() => void load(onLost), filter.q ? 220 : 0);
     return () => window.clearTimeout(timer);
-  }, [filter, version, onLost]);
+    // `watching` is read, not listened to: closing the clip is handled below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [load, version, again, onLost]);
+  useEffect(() => {
+    if (watching || !stale.current) return;
+    stale.current = false;
+    void load();
+  }, [watching, load]);
 
   // Coming back to the page after a while shows what arrived meanwhile.
   useEffect(() => {
     const back = () => {
-      if (!document.hidden && open === null) void server.library(filter).then(setPage, () => {});
+      if (!document.hidden && !watching) void load();
     };
     document.addEventListener('visibilitychange', back);
     return () => document.removeEventListener('visibilitychange', back);
-  }, [filter, open]);
+  }, [load, watching]);
 
   const more = useCallback(() => {
     if (!page?.next || loading.current) return;
@@ -313,25 +346,30 @@ function Archive({ t, me, version, asked, onAsked, onLost, onSend }: { t: String
     return () => watch.disconnect();
   }, [more]);
 
-  // The back button of the phone closes the clip, not the page.
-  const show = (index: number) => {
-    window.history.pushState({ clip: true }, '');
-    setOpen(index);
-  };
+  const lastSeen = useRef<string | null>(null);
   useEffect(() => {
     const back = () => setOpen(null);
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);
   }, []);
 
-  // "Watch" next to a sent link: the archive holds it once the first page has been read again.
+  // The keyboard and the screen reader come back to the clip that was watched last, also when the list
+  // is read again and that clip moves to another row.
   useEffect(() => {
-    if (!asked || !page) return;
-    const index = page.items.findIndex((c) => c.id === asked);
-    if (index < 0) return;
+    if (watching || !lastSeen.current || document.activeElement !== document.body) return;
+    document.querySelector<HTMLElement>(`.tile[data-id="${CSS.escape(lastSeen.current)}"]`)?.focus();
+  }, [watching, page]);
+
+  // "Watch" next to a sent link: the whole archive, newest first, holds it on its first page.
+  useEffect(() => {
+    if (!asked) return;
+    wanted.current = asked;
+    setScope(ALL);
+    setQuery('');
+    setSearching(false);
+    setAgain((n) => n + 1);
     onAsked();
-    show(index);
-  }, [asked, page, onAsked]);
+  }, [asked, onAsked]);
 
   const setFavorite = (clip: PhoneClip) => {
     const on = !clip.favorite;
@@ -356,6 +394,8 @@ function Archive({ t, me, version, asked, onAsked, onLost, onSend }: { t: String
           <IconButton
             label={searching ? t.closeSearch : t.openSearch}
             data-testid="search-open"
+            // Leaving the field closes it; pressing the button must not count as leaving first.
+            onPointerDown={(e) => e.preventDefault()}
             onClick={() => {
               if (searching) setQuery('');
               else field.current?.focus();
@@ -423,7 +463,7 @@ function Archive({ t, me, version, asked, onAsked, onLost, onSend }: { t: String
       </div>
       {open !== null &&
         items[open] &&
-        createPortal(<Feed clips={items} start={open} t={t} lang={me.language} onNear={more} onFavorite={setFavorite} onClose={() => window.history.back()} />, document.body)}
+        createPortal(<Feed clips={items} start={open} t={t} lang={me.language} onNear={more} onFavorite={setFavorite} onSeen={(id) => (lastSeen.current = id)} onClose={() => window.history.back()} />, document.body)}
     </main>
   );
 }

@@ -70,7 +70,8 @@ export function sanitizeSegment(input: string, fallback = 'unknown', maxLen = 70
     .trim();
 
   if (!cleaned) return fallback;
-  return cleaned.slice(0, maxLen).trim() || fallback;
+  // A cut in the middle of an emoji would leave half a character in the file name.
+  return cleaned.slice(0, maxLen).replace(/[\uD800-\uDBFF]$/, '').trim() || fallback;
 }
 
 export function normalizeCreatorHandle(rawHandle: string | undefined, platform: Platform): string {

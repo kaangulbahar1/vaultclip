@@ -129,7 +129,7 @@ async function main() {
 
   // 5. Removing the item removes its thumbnail.
   const thumbFile = after.thumbnailPath;
-  store.removeLibraryItem(item.id, true);
+  store.removeLibraryItems(new Set([item.id]));
   check('removing the item deletes its thumbnail', !fs.existsSync(thumbFile));
 
   bridge.stop();

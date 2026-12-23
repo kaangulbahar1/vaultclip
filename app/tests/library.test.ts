@@ -54,6 +54,19 @@ describe('changes to the archive', () => {
     expect(fs.existsSync(path.join(dirs.videos, '2.mp4'))).toBe(false);
   });
 
+  it('a file that cannot be moved stays put, and the others are still recorded', () => {
+    const store = storeWith([item('1'), item('2'), item('3')], { organizationPreset: 'collection_platform_creator' });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const rename = fs.renameSync;
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (String(from).endsWith('2.mp4')) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      rename(from, to);
+    });
+    expect(moveToCollection(store, ['1', '2', '3'], 'Tarif')).toEqual(['2']);
+    vi.restoreAllMocks();
+    expect(store.getLibrary().map((i) => [i.id, i.collection, fs.existsSync(i.filePath)])).toEqual([['1', 'Tarif', true], ['2', 'Inbox', true], ['3', 'Tarif', true]]);
+  });
+
   it('keeps a clip whose file the trash refused', async () => {
     const store = storeWith([item('1'), item('2'), item('3')]);
     vi.spyOn(console, 'error').mockImplementation(() => {});

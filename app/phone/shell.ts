@@ -11,11 +11,11 @@ type Message =
 interface ShellWindow extends Window {
   webkit?: { messageHandlers?: { vaultclip?: { postMessage(message: Message): void } } };
   VaultClipAndroid?: { post(message: string): void };
-  vaultclipShell?: { saved(id: string, ok: boolean): void };
+  vaultclipShell?: { saved(id: string, ok: boolean | null): void };
 }
 
 const w = window as unknown as ShellWindow;
-const waiting = new Map<string, (ok: boolean) => void>();
+const waiting = new Map<string, (ok: boolean | null) => void>();
 
 export const inShell = (): boolean => Boolean(w.webkit?.messageHandlers?.vaultclip || w.VaultClipAndroid);
 
@@ -32,8 +32,9 @@ w.vaultclipShell = {
   }
 };
 
-/** Puts a clip into the phone: the app saves it to the photo library, a browser downloads it. */
-export function saveToPhone(id: string, name: string, format: string): Promise<boolean> {
+/** Puts a clip into the phone: the app saves it to the photo library, a browser downloads it.
+ *  `null`: the person closed the phone's own sheet without choosing a place. */
+export function saveToPhone(id: string, name: string, format: string): Promise<boolean | null> {
   if (inShell()) {
     return new Promise((resolve) => {
       waiting.set(id, resolve);

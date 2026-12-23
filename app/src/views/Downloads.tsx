@@ -113,7 +113,7 @@ function JobRow({ job }: { job: DownloadJob }) {
             {t.open}
           </Button>
         )}
-        <IconButton label={active ? t.cancel : t.dismiss} data-testid={active ? 'job-cancel' : 'job-remove'} onClick={() => void (active ? api.cancelJob(job.id) : api.removeJob(job.id))}>
+        <IconButton disabled={job.status === 'organizing'} label={active ? t.cancel : t.dismiss} data-testid={active ? 'job-cancel' : 'job-remove'} onClick={() => void (active ? api.cancelJob(job.id) : api.removeJob(job.id))}>
           <X />
         </IconButton>
       </div>

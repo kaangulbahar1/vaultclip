@@ -12,6 +12,28 @@ export function animate(el: Element | null, frames: Keyframe[], ms: number, easi
   return el.animate(frames, { duration: ms, easing, fill: 'none' });
 }
 
+/** Where an element stands inside a positioned box, whatever is moving or scaled at the moment. */
+function placeIn(box: HTMLElement, target: HTMLElement): { x: number; y: number; w: number; h: number; seen: boolean } {
+  let x = 0;
+  let y = 0;
+  for (let el: HTMLElement | null = target; el && el !== box; el = el.offsetParent as HTMLElement | null) {
+    x += el.offsetLeft;
+    y += el.offsetTop;
+  }
+  let seen = true;
+  for (let el = target.parentElement; el && el !== box; el = el.parentElement) {
+    x -= el.scrollLeft;
+    y -= el.scrollTop;
+    // Scrolled out of its list: a pill there would lie over what surrounds the list.
+    if (el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).overflowY !== 'visible') {
+      const list = el.getBoundingClientRect();
+      const own = target.getBoundingClientRect();
+      seen &&= own.top >= list.top - 1 && own.bottom <= list.bottom + 1;
+    }
+  }
+  return { x, y, w: target.offsetWidth, h: target.offsetHeight, seen };
+}
+
 /** The active pill travels from the old choice to the new one. Mark the choice with data-on="true". */
 export function useGlide(container: RefObject<HTMLElement | null>, active: string): RefObject<HTMLSpanElement | null> {
   const pill = useRef<HTMLSpanElement>(null);
@@ -27,8 +49,8 @@ export function useGlide(container: RefObject<HTMLElement | null>, active: strin
         last.current = null;
         return;
       }
-      const at = { x: target.offsetLeft, y: target.offsetTop, w: target.offsetWidth, h: target.offsetHeight };
-      Object.assign(el.style, { opacity: '1', left: `${at.x}px`, top: `${at.y}px`, width: `${at.w}px`, height: `${at.h}px` });
+      const at = placeIn(box, target);
+      Object.assign(el.style, { opacity: at.seen ? '1' : '0', left: `${at.x}px`, top: `${at.y}px`, width: `${at.w}px`, height: `${at.h}px` });
       const from = last.current;
       if (move && from && at.w && at.h && (from.x !== at.x || from.y !== at.y)) {
         animate(
@@ -45,7 +67,12 @@ export function useGlide(container: RefObject<HTMLElement | null>, active: strin
     place(true);
     const watch = new ResizeObserver(() => place(false));
     watch.observe(box);
-    return () => watch.disconnect();
+    const scrolled = () => place(false);
+    box.addEventListener('scroll', scrolled, { capture: true, passive: true });
+    return () => {
+      watch.disconnect();
+      box.removeEventListener('scroll', scrolled, { capture: true });
+    };
   }, [container, active]);
   return pill;
 }

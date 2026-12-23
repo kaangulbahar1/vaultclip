@@ -3,7 +3,7 @@
 import { waitFor } from './harness.mjs';
 
 const KEYS = {
-  Enter: [13, '\r'], Escape: [27], ArrowLeft: [37], ArrowUp: [38], ArrowRight: [39], ArrowDown: [40], Tab: [9], ' ': [32, ' '], Backspace: [8], a: [65]
+  Enter: [13, '\r'], Escape: [27], ArrowLeft: [37], ArrowUp: [38], ArrowRight: [39], ArrowDown: [40], Tab: [9], ' ': [32, ' '], Backspace: [8], End: [35], a: [65]
 };
 
 export class Ui {

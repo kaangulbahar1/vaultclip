@@ -1,8 +1,9 @@
-import { app, clipboard, dialog, ipcMain, nativeImage, shell, type BrowserWindow } from 'electron';
+import { app, clipboard, dialog, ipcMain as channels, nativeImage, shell, type BrowserWindow, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { fold } from '../shared/search';
 import type { AppInfo, AppSettings, DownloadJob, EnqueueRequest, StorageInfo } from '../shared/types';
 import { readAppVersion } from './appVersion';
 import type { LocalBridgeServer } from './bridge';
@@ -60,6 +61,23 @@ async function toTrash(file: string): Promise<void> {
 export function registerIpc(s: Services): void {
   const { store, engine, downloader, bridge, browse, creators, phone, license, thumbsDir } = s;
   const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+  // The app also shows other people's sites (browse.ts). Their preload offers them none of this, and even
+  // a page that broke out of its sandbox is not answered here: only the app's own window is.
+  const own = (event: IpcMainEvent | IpcMainInvokeEvent): boolean => {
+    const window = s.window();
+    return window !== null && !window.isDestroyed() && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame;
+  };
+  const ipcMain = {
+    handle: <A extends unknown[]>(channel: string, answer: (event: IpcMainInvokeEvent, ...args: A) => unknown) =>
+      channels.handle(channel, (event, ...args) => {
+        if (!own(event)) throw new Error('Not allowed');
+        return answer(event, ...(args as A));
+      }),
+    on: <A extends unknown[]>(channel: string, listen: (event: IpcMainEvent, ...args: A) => void) =>
+      channels.on(channel, (event, ...args) => {
+        if (own(event)) listen(event, ...(args as A));
+      })
+  };
 
   // ---- settings and app ----
   // Paths the app's own dialogs returned this session: the only new paths settings:update accepts.
@@ -90,12 +108,14 @@ export function registerIpc(s: Services): void {
 
   // ---- archive ----
   ipcMain.handle('library:get', () => store.getLibrary());
+  ipcMain.handle('library:hasFile', (_e, id: unknown) => fs.existsSync(store.getLibrary().find((x) => x.id === id)?.filePath ?? ''));
   ipcMain.handle('library:update', (_e, rawIds: unknown, raw: unknown) => {
     const ids = cleanIds(rawIds);
     const { collection, favorite } = cleanLibraryPatch(raw);
-    if (collection) moveToCollection(store, ids, collection);
+    const kept = collection ? moveToCollection(store, ids, collection) : [];
     if (favorite !== undefined) store.patchLibrary(new Map(ids.map((id) => [id, { favorite }])));
     s.broadcastLibrary();
+    return kept;
   });
   ipcMain.handle('library:remove', async (_e, rawIds: unknown, deleteFiles: unknown) => {
     const kept = await removeItems(store, cleanIds(rawIds), deleteFiles === true ? toTrash : null);
@@ -116,12 +136,13 @@ export function registerIpc(s: Services): void {
     event.sender.startDrag({ file: items[0].filePath, files: items.map((item) => item.filePath), icon });
   });
 
+  // A clip can sit in a collection that is not in the list (1.x, older extensions); it can be tidied too.
+  const collectionNames = (): string[] => [...new Set([...store.getSettings().collections, ...store.getLibrary().map((item) => item.collection)])];
   ipcMain.handle('collections:rename', (_e, rawFrom: unknown, rawTo: unknown) => {
     const from = text(rawFrom);
     const to = text(rawTo).trim();
-    const { collections } = store.getSettings();
-    const taken = collections.some((c) => c !== from && c.toLocaleLowerCase('tr') === to.toLocaleLowerCase('tr'));
-    if (from === INBOX || !collections.includes(from) || !to || to.length > MAX_COLLECTION_NAME || taken) return false;
+    const taken = collectionNames().some((c) => c !== from && fold(c) === fold(to));
+    if (from === INBOX || !collectionNames().includes(from) || !to || to.length > MAX_COLLECTION_NAME || taken) return false;
     store.replaceCollection(from, to);
     s.broadcastLibrary();
     s.settingsChanged({ collections: store.getSettings().collections });
@@ -129,7 +150,7 @@ export function registerIpc(s: Services): void {
   });
   ipcMain.handle('collections:remove', (_e, rawName: unknown) => {
     const name = text(rawName);
-    if (name === INBOX || !store.getSettings().collections.includes(name)) return false;
+    if (name === INBOX || !collectionNames().includes(name)) return false;
     store.replaceCollection(name, null);
     s.broadcastLibrary();
     s.settingsChanged({ collections: store.getSettings().collections });

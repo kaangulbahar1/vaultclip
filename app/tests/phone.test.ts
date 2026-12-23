@@ -1,10 +1,11 @@
+import { createHash, createHmac } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DownloadJob, EnqueueRequest, LibraryItem } from '../shared/types';
-import { isLanHost, lanAddresses, PhoneServer } from '../electron/phone';
+import { isLanHost, isNearby, lanAddresses, PhoneServer } from '../electron/phone';
 import { parseRange } from '../electron/serveFile';
 
 vi.mock('electron', () => ({ app: { getPath: () => '' } }));
@@ -69,6 +70,24 @@ async function pair(name = 'iPhone'): Promise<Record<string, string>> {
 }
 
 describe('phone server', () => {
+  it('answers only the same network, whatever the caller claims', () => {
+    for (const ip of ['127.0.0.1', '::ffff:192.168.1.20', '10.0.0.4', '172.20.1.1', '169.254.3.3', '100.101.1.1', '::1', 'fe80::1', 'fd12:3456::1']) expect(isNearby(ip), ip).toBe(true);
+    for (const ip of ['8.8.8.8', '::ffff:88.240.1.2', '172.32.0.1', '192.169.1.1', '100.128.0.1', '2a02:e0::1', '', undefined]) expect(isNearby(ip), String(ip)).toBe(false);
+  });
+
+  it('a name with half an emoji can still be copied to the phone, and a write that fails is an answer, not a crash', async () => {
+    const auth = await pair();
+    library[1].fileName = 'Gece \ud83c.mp4';
+    const res = await fetch(`${base}/api/media/c1?download`, { headers: auth });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-disposition')).toContain('Gece');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    Object.defineProperty(library[2], 'favorite', { set: () => { throw new Error('ENOSPC'); }, get: () => true });
+    expect((await post('/api/favorite', { id: 'c2', favorite: false }, auth)).status).toBe(500);
+    expect((await fetch(`${base}/api/me`, { headers: auth })).status).toBe(200);
+    vi.restoreAllMocks();
+  });
+
   it('shows only its own page to a phone that is not paired', async () => {
     expect(await (await fetch(`${base}/`)).text()).toContain('telefon');
     for (const url of ['/api/me', '/api/library', '/api/media/c0', '/api/thumb/c0', '/api/jobs']) expect((await fetch(base + url)).status, url).toBe(401);
@@ -116,6 +135,17 @@ describe('phone server', () => {
     expect(cookie).toMatch(/HttpOnly; SameSite=Strict/);
     expect((await fetch(`${base}/api/me`, { headers: { Cookie: cookie.split(';')[0] } })).status).toBe(200);
     expect((await fetch(`${base}/api/session`, { method: 'POST', headers: { Authorization: `Bearer ${'0'.repeat(64)}` } })).status).toBe(401);
+  });
+
+  it('proves to a phone app that it is its computer before the app shows its token', async () => {
+    const token = (await pair()).Authorization.slice(7);
+    const hash = createHash('sha256').update(token).digest('hex');
+    const id = createHash('sha256').update(hash).digest('hex').slice(0, 16);
+    const nonce = 'ab'.repeat(16);
+    const ask = async (query: string) => (await fetch(`${base}/api/hello?${query}`)).json();
+    expect(await ask(`id=${id}&nonce=${nonce}`)).toEqual({ ok: true, app: 'VaultClip', known: true, proof: createHmac('sha256', hash).update(nonce).digest('hex') });
+    expect(await ask(`id=${'0'.repeat(16)}&nonce=${nonce}`)).toEqual({ ok: true, app: 'VaultClip', known: false });
+    expect(await ask(`id=${id}`)).toEqual({ ok: false });
   });
 
   it('uses a code once, for ten minutes, for ten wrong tries', async () => {

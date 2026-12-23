@@ -70,6 +70,9 @@ function createFakeStore(downloadRoot: string, initial: LibraryItem[] = []): Fak
       if (idx === -1) return null;
       library[idx] = { ...library[idx], ...patch };
       return library[idx];
+    },
+    removeLibraryItems: (ids: ReadonlySet<string>) => {
+      library.splice(0, library.length, ...library.filter((item) => !ids.has(item.id)));
     }
   };
   return store as unknown as FakeStore;
@@ -250,6 +253,46 @@ describe('DownloadManager', () => {
 
     expect(job.status).toBe('completed');
     expect(engine.downloadToDir).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts a clip downloaded again in the place of the one whose file is gone', async () => {
+    const lost = makeItem({ id: 'lost', videoKey: 'tiktok:7300000000000000001:mp4', filePath: path.join(tmpDir, 'gone.mp4'), favorite: true });
+    const store = createFakeStore(tmpDir, [lost]);
+    const engine = createFakeEngine(makeMeta('7300000000000000001'), true);
+    const manager = new DownloadManager(store, engine as unknown as DownloadEngine, path.join(tmpDir, 'thumbs'));
+
+    const queued = manager.enqueue({ url: 'https://www.tiktok.com/@a/video/7300000000000000001', source: 'app' });
+    expect((await waitForJob(manager, queued.id)).status).toBe('completed');
+    expect(store.library).toHaveLength(1);
+    expect(store.library[0].id).not.toBe('lost');
+    expect(store.library[0].favorite).toBe(true);
+  });
+
+  it('keeps the record of a lost clip when downloading it again fails', async () => {
+    const lost = makeItem({ id: 'lost', videoKey: 'tiktok:7300000000000000001:mp4', filePath: path.join(tmpDir, 'gone.mp4') });
+    const store = createFakeStore(tmpDir, [lost]);
+    const engine = createFakeEngine(makeMeta('7300000000000000001'), true);
+    engine.downloadToDir.mockRejectedValue(new Error('ERROR: Video unavailable'));
+    const manager = new DownloadManager(store, engine as unknown as DownloadEngine, path.join(tmpDir, 'thumbs'));
+
+    const queued = manager.enqueue({ url: 'https://www.tiktok.com/@a/video/7300000000000000001', source: 'app' });
+    expect((await waitForJob(manager, queued.id)).status).toBe('failed');
+    expect(store.library.map((x) => x.id)).toEqual(['lost']);
+  });
+
+  it.each([
+    ['@tester', 'Tarif'], // the account itself
+    ['@test', 'Inbox'], // a rule made for another account whose name starts the same
+    ['test', 'Tarif'] // a plain word also matches a part of a name
+  ])('rule "%s" sends a clip of @tester to %s', async (match, expected) => {
+    const store = createFakeStore(tmpDir);
+    const settings = store.getSettings();
+    store.getSettings = () => ({ ...settings, collections: ['Inbox', 'Tarif'], rules: [{ id: 'r', match, collection: 'Tarif' }] });
+    const manager = new DownloadManager(store, createFakeEngine(makeMeta('5'), true) as unknown as DownloadEngine, path.join(tmpDir, 'thumbs'));
+
+    const queued = manager.enqueue({ url: 'https://x.com/tester/status/5', source: 'app' });
+    expect((await waitForJob(manager, queued.id)).status).toBe('completed');
+    expect(store.library[0].collection).toBe(expected);
   });
 
   it('stores the yt-dlp thumbnail for a fresh download without calling extractFrame', async () => {

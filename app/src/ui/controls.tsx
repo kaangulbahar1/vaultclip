@@ -53,7 +53,8 @@ export function ActionButton({
 }
 
 /** Runs something behind an ActionButton and brings the button back afterwards. */
-export function usePhase(): [Phase, (work: () => Promise<boolean | void>) => Promise<void>] {
+/** What the work answers: `false` failed, `null` called off (nothing to show), anything else done. */
+export function usePhase(): [Phase, (work: () => Promise<boolean | null | void>) => Promise<void>] {
   const [phase, setPhase] = useState<Phase>('idle');
   const timer = useRef(0);
   const alive = useRef(true);
@@ -64,16 +65,16 @@ export function usePhase(): [Phase, (work: () => Promise<boolean | void>) => Pro
       window.clearTimeout(timer.current);
     };
   }, []);
-  const run = async (work: () => Promise<boolean | void>) => {
+  const run = async (work: () => Promise<boolean | null | void>) => {
     window.clearTimeout(timer.current);
     setPhase('busy');
-    let ok = true;
-    try {
-      ok = (await work()) !== false;
-    } catch {
-      ok = false;
-    }
+    const result = await work().catch(() => false);
     if (!alive.current) return;
+    if (result === null) {
+      setPhase('idle');
+      return;
+    }
+    const ok = result !== false;
     setPhase(ok ? 'done' : 'error');
     timer.current = window.setTimeout(() => setPhase('idle'), ok ? 1400 : 2600);
   };

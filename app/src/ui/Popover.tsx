@@ -80,7 +80,7 @@ export function Popover({ label, trigger, items, footer }: { label: string; trig
     }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
     e.preventDefault();
-    const all = [...(panel.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
+    const all = [...(panel.current?.querySelectorAll<HTMLElement>('[role^="menuitem"], .menu-hold button') ?? [])];
     const at = all.indexOf(document.activeElement as HTMLElement);
     const next = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : (at + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length;
     all[next]?.focus();

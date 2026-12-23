@@ -81,6 +81,17 @@ export function isLanHost(host: string | undefined, port: number | null): boolea
   return /^\d{1,3}(\.\d{1,3}){3}$/.test(m[1]) || /^[a-z0-9-]+\.local$/i.test(m[1]) || m[1] === 'localhost';
 }
 
+/** Only devices of the same network (or a VPN of one's own, 100.64/10) are answered, whatever they put
+ *  in their Host header: a forwarded port or a public address must not open the archive to the internet. */
+export function isNearby(address: string | undefined): boolean {
+  const ip = (address ?? '').replace(/^::ffff:/i, '');
+  if (ip === '::1' || /^f[cd][0-9a-f]{2}:/i.test(ip) || /^fe[89ab][0-9a-f]:/i.test(ip)) return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(ip);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+}
+
 function cookieToken(header: string | undefined): string {
   for (const part of (header || '').split(';')) {
     const [name, ...rest] = part.trim().split('=');
@@ -311,7 +322,7 @@ export class PhoneServer {
   private handle(req: http.IncomingMessage, res: http.ServerResponse): void {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    if (!isLanHost(req.headers.host, this.port)) {
+    if (!isNearby(req.socket.remoteAddress) || !isLanHost(req.headers.host, this.port)) {
       this.json(res, 403, { ok: false });
       return;
     }
@@ -331,12 +342,32 @@ export class PhoneServer {
       this.pair(req, res);
       return;
     }
+    if (req.method === 'GET' && url.pathname === '/api/hello') {
+      this.hello(res, url);
+      return;
+    }
     const device = this.deviceOf(req);
     if (!device) {
       this.json(res, 401, { ok: false });
       return;
     }
     this.api(req, res, url, device);
+  }
+
+  /**
+   * A phone app asks this before it sends its token anywhere: on another network something else can sit at
+   * this computer's address. The phone names itself with a part of a hash of its token's hash; the answer is
+   * signed with that hash, which only the computer it was paired with has. (D-050)
+   */
+  private hello(res: http.ServerResponse, url: URL): void {
+    const [id, nonce] = [url.searchParams.get('id') ?? '', url.searchParams.get('nonce') ?? ''];
+    if (!/^[0-9a-f]{16}$/.test(id) || !/^[0-9a-f]{32}$/.test(nonce)) {
+      this.json(res, 400, { ok: false });
+      return;
+    }
+    const device = this.devices.find((d) => sha256(d.tokenHash).startsWith(id));
+    const proof = device && crypto.createHmac('sha256', device.tokenHash).update(nonce).digest('hex');
+    this.json(res, 200, { ok: true, app: 'VaultClip', known: Boolean(device), proof });
   }
 
   private pair(req: http.IncomingMessage, res: http.ServerResponse): void {
@@ -391,7 +422,7 @@ export class PhoneServer {
       }
       const headers: Record<string, string> = { 'Cache-Control': 'private, max-age=3600' };
       if (url.searchParams.has('download')) {
-        headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(item.fileName).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`;
+        headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(Buffer.from(item.fileName).toString()).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`;
       }
       sendFile(req, res, file, headers, mimeOf(file, 'video/mp4'));
       return;
@@ -517,8 +548,16 @@ export class PhoneServer {
       } catch {
         body = null;
       }
-      if (body && typeof body === 'object') done(body);
-      else this.json(res, 400, { ok: false });
+      if (!body || typeof body !== 'object') {
+        this.json(res, 400, { ok: false });
+        return;
+      }
+      try {
+        done(body);
+      } catch (err: unknown) {
+        console.error('[phone]', err);
+        if (!res.headersSent) this.json(res, 500, { ok: false });
+      }
     });
   }
 

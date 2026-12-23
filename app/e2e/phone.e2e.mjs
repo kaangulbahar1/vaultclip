@@ -118,6 +118,21 @@ describe('Telefon', { skip: packaged }, () => {
     await phone.run(() => (document.querySelector('.screen').scrollTop = 0));
   });
 
+  test('çentikli telefonda başlık ve arama düğmesi örtülmez', async () => {
+    await phone.cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 62, bottom: 34 } });
+    const hit = await phone.run(() => {
+      const over = (sel) => {
+        const el = document.querySelector(sel);
+        const r = el.getBoundingClientRect();
+        return { top: r.top, seen: el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) };
+      };
+      return { title: over('.top h1'), search: over('[data-testid=search-open]'), tab: over('[data-testid=tab-send]') };
+    });
+    assert.ok(hit.title.top >= 62, `başlık durum çubuğunun altında olmalı: ${hit.title.top}`);
+    assert.deepEqual([hit.title.seen, hit.search.seen, hit.tab.seen], [true, true, true]);
+    await phone.cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: {} });
+  });
+
   test('arama ve koleksiyon süzgeci', async () => {
     await phone.click('$search-open');
     await phone.fill('$search', 'isikli gece');
@@ -170,6 +185,24 @@ describe('Telefon', { skip: packaged }, () => {
     await phone.click('$feed-close');
     await phone.gone('$feed');
     assert.ok((await phone.count('$tile')) >= 60, 'arşiv yerinde durur');
+  });
+
+  test('izlerken yeni video gelince ekrandaki değişmez; kapanınca odak izlenen videoya döner', async () => {
+    await phone.click('$tile[data-id=clip-1]');
+    await phone.wait('$feed-video');
+    assert.equal(await phone.run(() => document.getElementById('root').inert), true, 'arkadaki sayfaya ulaşılmaz');
+    await ui.run(() => window.vaultclip.enqueue({ url: 'https://x.com/baskasi/status/9100000' }));
+    await waitFor(async () => (await jobsOf(ui)).some((j) => j.url.includes('9100000') && j.status === 'completed'), { timeoutMs: 40000, label: 'yeni video' });
+    await pause(6500); // the page asks the computer every five seconds
+    assert.equal(await phone.run(() => document.querySelector('.feed-page[aria-hidden=false]').dataset.id), 'clip-1');
+    await phone.click('$feed-close');
+    await phone.gone('$feed');
+    await waitFor(() => phone.run(() => document.activeElement?.dataset.id === 'clip-1'), { label: 'odak' });
+    await phone.waitText('$count', '86 video');
+    // "Watch" has to find the clip whatever the archive was showing.
+    const chip = await phone.run(() => [...document.querySelectorAll('[data-testid=chip]')].findIndex((c) => c.textContent === 'Gezi'));
+    await phone.click('$chip', { index: chip });
+    await waitFor(async () => (await phone.count('$tile')) === 1, { label: 'Gezi' });
   });
 
   test('gönderilen link bilgisayara iner ve telefonda izlenir', async () => {

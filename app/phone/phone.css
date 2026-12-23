@@ -184,6 +184,8 @@ h1 {
 /* ---- archive ---- */
 .top {
   position: relative;
+  /* Above the row under it, whose background reaches up behind the status bar. */
+  z-index: 4;
   display: flex;
   align-items: center;
   height: 48px;

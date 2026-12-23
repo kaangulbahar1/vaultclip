@@ -91,11 +91,16 @@ describe('when to check', () => {
     expect(due.map((c) => c.id)).toEqual(['older', 'old']);
   });
 
-  it('takes the newest few on the first check and only unseen ones later', () => {
-    const list = [5, 4, 3, 2, 1].map((n) => video(n));
-    expect(pickNew(list, new Set(), true, 0)).toEqual([]);
-    expect(pickNew(list, new Set(), true, 2).map((v) => v.id)).toEqual(['v5', 'v4']);
-    expect(pickNew(list, new Set(['v3', 'v2', 'v1']), false, 0).map((v) => v.id)).toEqual(['v5', 'v4']);
+  it('takes only unseen ones, and not the old one that slides in when another is deleted', () => {
+    const ids = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => from - i);
+    const seen = (list: number[]) => new Set(list.map((n) => `v${n}`));
+    expect(pickNew([5, 4, 3, 2, 1].map((n) => video(n)), seen([3, 2, 1])).map((v) => v.id)).toEqual(['v5', 'v4']);
+    // 40 videos, the newest 30 known (40..11); 25 is deleted, so 10 slides in. 41 is really new.
+    const shifted = ids(41, 11).filter((n) => n !== 25);
+    expect(pickNew(shifted.map((n) => video(n)), seen(ids(40, 11))).map((v) => v.id)).toEqual(['v41']);
+    expect(pickNew(ids(40, 10).filter((n) => n !== 25).map((n) => video(n)), seen(ids(40, 11)))).toEqual([]);
+    // More was posted than fits: only three pinned ones are known, everything below them is new.
+    expect(pickNew([3, 2, 1, ...ids(90, 64)].map((n) => video(n)), seen([3, 2, 1])).length).toBe(27);
   });
 });
 
@@ -169,6 +174,28 @@ describe('CreatorService', () => {
     listings.set('https://www.youtube.com/@kanal/videos', list([video(13)]));
     expect(await service.check(stored[0].id)).toBe(1);
     expect(stored[0].status).toBe('ok');
+  });
+
+  it('never mistakes older videos for new ones after a first list that failed or came back empty', async () => {
+    const shorts = 'https://www.youtube.com/@kanal/shorts';
+    listings.set(shorts, new Error('HTTP Error 429: Too Many Requests'));
+    listings.set('https://www.youtube.com/@kanal/videos', list([video(2), video(1)]));
+    service.add('youtube.com/@kanal');
+    await settled();
+    expect(queued).toEqual([]);
+    listings.set(shorts, list([video(3, 's'), video(2, 's'), video(1, 's')]));
+    expect(await service.check(stored[0].id)).toBe(0);
+    listings.set(shorts, list([video(4, 's'), video(3, 's'), video(2, 's'), video(1, 's')]));
+    expect(await service.check(stored[0].id)).toBe(1);
+    expect(queued.map((q) => q.url.split('/').pop())).toEqual(['4']);
+
+    queued.length = 0;
+    listings.set('https://www.tiktok.com/@bos', list([]));
+    const added = service.add('tiktok.com/@bos');
+    await settled();
+    listings.set('https://www.tiktok.com/@bos', list(Array.from({ length: 30 }, (_, i) => video(30 - i))));
+    expect(await service.check(added.ok ? added.creator.id : '')).toBe(0);
+    expect(queued).toEqual([]);
   });
 
   it('refuses a second time, over the limit, and other sites', async () => {
